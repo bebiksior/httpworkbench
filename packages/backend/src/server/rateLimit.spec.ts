@@ -23,6 +23,17 @@ describe("createFixedWindowRateLimiter", () => {
     expect(limiter.check("k", 1000)).toBe(true);
   });
 
+  test("reports the time left until the window resets", () => {
+    const limiter = createFixedWindowRateLimiter({
+      maxRequests: 1,
+      windowMs: 1000,
+    });
+    expect(limiter.retryAfterMs("k", 0)).toBe(0);
+    limiter.check("k", 100);
+    expect(limiter.retryAfterMs("k", 400)).toBe(700);
+    expect(limiter.retryAfterMs("k", 2000)).toBe(0);
+  });
+
   test("tracks each key independently", () => {
     const limiter = createFixedWindowRateLimiter({
       maxRequests: 1,

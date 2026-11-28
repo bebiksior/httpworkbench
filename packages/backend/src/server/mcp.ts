@@ -9,13 +9,24 @@ import { createFixedWindowRateLimiter } from "./rateLimit";
 
 const mcpRateLimitWindowMs = 60_000;
 const mcpRateLimiter = createFixedWindowRateLimiter({
-  maxRequests: 120,
+  maxRequests: 600,
   windowMs: mcpRateLimitWindowMs,
 });
 const unauthMcpRateLimiter = createFixedWindowRateLimiter({
   maxRequests: 600,
   windowMs: mcpRateLimitWindowMs,
 });
+
+const rateLimitResponse = (
+  limiter: typeof mcpRateLimiter,
+  key: string,
+): Response => {
+  const seconds = Math.max(Math.ceil(limiter.retryAfterMs(key) / 1000), 1);
+  return new Response(`Rate limit exceeded; retry in ${seconds} s`, {
+    status: 429,
+    headers: { "Retry-After": String(seconds) },
+  });
+};
 
 const instancesDomain = dnsConfig.instancesDomain;
 
@@ -101,7 +112,7 @@ export const handleMcpRequest = async (request: Request): Promise<Response> => {
   const auth = authenticateApiKeyRequest(request);
   if (auth === undefined) {
     if (!unauthMcpRateLimiter.check("unauthenticated")) {
-      return new Response("Rate limit exceeded", { status: 429 });
+      return rateLimitResponse(unauthMcpRateLimiter, "unauthenticated");
     }
     return new Response("Unauthorized", {
       status: 401,
@@ -109,7 +120,7 @@ export const handleMcpRequest = async (request: Request): Promise<Response> => {
     });
   }
   if (!mcpRateLimiter.check(auth.apiKey.id)) {
-    return new Response("Rate limit exceeded", { status: 429 });
+    return rateLimitResponse(mcpRateLimiter, auth.apiKey.id);
   }
 
   return mcpHandler.fetch(request, {

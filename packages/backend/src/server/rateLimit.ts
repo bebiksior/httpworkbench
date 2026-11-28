@@ -5,6 +5,7 @@ type RateLimitBucket = {
 
 type FixedWindowRateLimiter = {
   check: (key: string, now?: number) => boolean;
+  retryAfterMs: (key: string, now?: number) => number;
 };
 
 export const createFixedWindowRateLimiter = ({
@@ -42,6 +43,12 @@ export const createFixedWindowRateLimiter = ({
       }
       current.count += 1;
       return true;
+    },
+    retryAfterMs: (key, now = Date.now()) => {
+      const current = buckets.get(key);
+      return current === undefined
+        ? 0
+        : Math.max(current.windowStart + windowMs - now, 0);
     },
   };
 };

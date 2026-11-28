@@ -272,6 +272,32 @@ describe("MCP instance tools", () => {
     }
   });
 
+  test("tells a rate-limited key when to retry", async () => {
+    const request = () =>
+      handleMcpRequest(
+        new Request("http://test.local/mcp", {
+          method: "POST",
+          headers: {
+            host: "test.local",
+            authorization: `Bearer ${apiKey}`,
+            "content-type": "application/json",
+          },
+          body: "{}",
+        }),
+      );
+    for (let index = 0; index < 600; index += 1) {
+      expect((await request()).status).toBe(400);
+    }
+    const limited = await request();
+    expect(limited.status).toBe(429);
+    const retryAfter = Number(limited.headers.get("retry-after"));
+    expect(retryAfter).toBeGreaterThanOrEqual(1);
+    expect(retryAfter).toBeLessThanOrEqual(60);
+    expect(await limited.text()).toBe(
+      `Rate limit exceeded; retry in ${retryAfter} s`,
+    );
+  });
+
   test("filters and pages list_instances", async () => {
     const readKey = createApiKeyForUser({
       userId: "owner-1",
