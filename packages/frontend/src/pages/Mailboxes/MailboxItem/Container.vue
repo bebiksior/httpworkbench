@@ -4,7 +4,7 @@ import Button from "primevue/button";
 import InputText from "primevue/inputtext";
 import Tag from "primevue/tag";
 import type { MailboxSummary } from "shared";
-import { computed } from "vue";
+import { computed, onBeforeUnmount, useTemplateRef } from "vue";
 import { useConfirmInline, useNotify } from "@/composables";
 import { useDeleteMailbox } from "@/queries/domains/useMailboxes";
 
@@ -31,6 +31,25 @@ const formattedDate = computed(() =>
 const { copy, copied } = useClipboard({ copiedDuring: 1200, legacy: true });
 const copyAddress = () => copy(props.mailbox.address);
 
+const card = useTemplateRef<HTMLElement>("card");
+let isDeleting = false;
+// The delete button is disabled while pending, which drops focus to the body
+// before this card unmounts; hand it to a neighbouring card instead.
+onBeforeUnmount(() => {
+  const item = card.value?.closest("li");
+  const active = document.activeElement;
+  if (
+    !isDeleting ||
+    item === null ||
+    item === undefined ||
+    (active !== document.body && !item.contains(active))
+  ) {
+    return;
+  }
+  const neighbour = item.nextElementSibling ?? item.previousElementSibling;
+  neighbour?.querySelector<HTMLElement>("a[href]")?.focus();
+});
+
 const deleteMailbox = (event: Event) => {
   if (props.mailbox.locked) {
     notify.error("Mailbox is locked");
@@ -43,16 +62,22 @@ const deleteMailbox = (event: Event) => {
         ? `Delete ${displayName.value}?`
         : `Delete ${displayName.value} and its ${count} ${count === 1 ? "message" : "messages"}?`,
     acceptLabel: "Delete",
-    accept: () =>
+    accept: () => {
+      isDeleting = true;
       deleteMutation.mutate(props.mailbox.id, {
-        onError: (err) => notify.error("Failed to delete mailbox", err),
-      }),
+        onError: (err) => {
+          isDeleting = false;
+          notify.error("Failed to delete mailbox", err);
+        },
+      });
+    },
   });
 };
 </script>
 
 <template>
   <article
+    ref="card"
     class="relative select-none rounded-lg border border-surface-200 bg-white p-3 transition-colors hover:border-primary sm:p-5 dark:border-surface-700 dark:bg-surface-800"
   >
     <RouterLink
