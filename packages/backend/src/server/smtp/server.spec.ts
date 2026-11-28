@@ -239,6 +239,42 @@ describe("createSmtpSession", () => {
     expect(replies.at(-1)).toBe("452 4.5.3 Too many recipients\r\n");
   });
 
+  test("defers a rate-limited mailbox at RCPT so other recipients are not resent", async () => {
+    const { stored, deps } = createCapturingDeps("abc", "busy");
+    const deliver = (to: string[]) =>
+      drive(
+        createSmtpSession({
+          clientAddress: "9.9.9.11",
+          config: runtimeConfig,
+          deps,
+        }),
+        [
+          "EHLO x",
+          "MAIL FROM:<a@b.com>",
+          ...to.map((address) => `RCPT TO:<${address}>`),
+          "DATA",
+          "Hi",
+          ".",
+        ],
+      );
+
+    for (let index = 0; index < 120; index += 1) {
+      await deliver(["x@busy.instances.example.com"]);
+    }
+    stored.length = 0;
+
+    const replies = await deliver([
+      "x@busy.instances.example.com",
+      "poc@abc.instances.example.com",
+    ]);
+
+    expect(replies).toContain(
+      "451 4.7.1 Too much mail for this mailbox, try again later\r\n",
+    );
+    expect(replies.at(-1)).toBe("250 2.0.0 OK: queued\r\n");
+    expect(stored).toHaveLength(0);
+  });
+
   test("defers mailbox mail that could not be stored", async () => {
     const { deps } = createCapturingDeps("abc");
     deps.storeMailboxMessage = async () => {

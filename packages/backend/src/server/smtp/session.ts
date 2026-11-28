@@ -112,18 +112,8 @@ export const createSmtpSession = ({
     let mailboxDeferred = false;
 
     for (const recipient of recipients) {
-      const withinRateLimit = shouldPersistSmtpLog({
-        instanceId: recipient.targetId,
-        clientAddress,
-        now: timestamp,
-      });
-
       if (recipient.kind === "mailbox") {
         if (dataTruncated) {
-          continue;
-        }
-        if (!withinRateLimit) {
-          mailboxDeferred = true;
           continue;
         }
         try {
@@ -142,7 +132,13 @@ export const createSmtpSession = ({
         continue;
       }
 
-      if (!withinRateLimit) {
+      if (
+        !shouldPersistSmtpLog({
+          instanceId: recipient.targetId,
+          clientAddress,
+          now: timestamp,
+        })
+      ) {
         continue;
       }
 
@@ -294,6 +290,18 @@ export const createSmtpSession = ({
           (entry) => entry.targetId === resolution.instanceId,
         );
         if (existing === undefined) {
+          if (
+            kind === "mailbox" &&
+            !shouldPersistSmtpLog({
+              instanceId: resolution.instanceId,
+              clientAddress,
+              now: deps.now(),
+            })
+          ) {
+            return reply(
+              "451 4.7.1 Too much mail for this mailbox, try again later",
+            );
+          }
           recipients.push({
             addresses: [to],
             targetId: resolution.instanceId,
