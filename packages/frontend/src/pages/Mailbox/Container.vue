@@ -3,10 +3,7 @@ import Button from "primevue/button";
 import { useMediaQuery } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import {
-  useMailboxes,
-  usePrefetchMailMessage,
-} from "@/queries/domains/useMailboxes";
+import { usePrefetchMailMessage } from "@/queries/domains/useMailboxes";
 import { useAuthStore } from "@/stores/auth";
 import { ComposeDialog } from "./components/ComposeDialog";
 import { EditDialog } from "./components/EditDialog";
@@ -28,6 +25,7 @@ const {
   mailbox,
   isOwner,
   isNotFound,
+  unreadCount,
   mailboxError,
   refetchMailbox,
   messages,
@@ -41,13 +39,7 @@ const {
   setFolder,
 } = useMailboxPage(mailboxId);
 
-const { data: mailboxes } = useMailboxes(isOwner);
 const prefetchMessage = usePrefetchMailMessage(mailboxId);
-const unreadCount = computed(
-  () =>
-    mailboxes.value?.find((entry) => entry.id === mailboxId.value)
-      ?.unreadCount ?? 0,
-);
 
 const isWide = useMediaQuery("(min-width: 1024px)");
 

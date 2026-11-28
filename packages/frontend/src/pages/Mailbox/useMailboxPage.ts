@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import { NotFoundError } from "@/api/errors";
 import {
   useMailbox,
+  useMailboxes,
   useMailMessages,
   useMarkMessageRead,
 } from "@/queries/domains/useMailboxes";
@@ -11,6 +12,9 @@ import { useAuthStore } from "@/stores/auth";
 
 const readQuery = (value: unknown) =>
   typeof value === "string" && value !== "" ? value : undefined;
+
+// New mail already refreshes the list, so this only catches reads from other clients.
+const MAILBOX_LIST_REFETCH_INTERVAL_MS = 60_000;
 
 export const useMailboxPage = (mailboxId: Ref<string>) => {
   const route = useRoute();
@@ -36,6 +40,34 @@ export const useMailboxPage = (mailboxId: Ref<string>) => {
     () =>
       mailboxQuery.data.value !== undefined &&
       mailboxQuery.data.value.ownerId === authStore.user?.id,
+  );
+
+  const mailboxes = useMailboxes(isOwner, MAILBOX_LIST_REFETCH_INTERVAL_MS);
+  const unreadCount = computed(
+    () =>
+      mailboxes.data.value?.find((entry) => entry.id === mailboxId.value)
+        ?.unreadCount ?? 0,
+  );
+  const newestInboxId = computed(() => {
+    const data = messagesQuery.data.value;
+    if (folder.value !== "inbox" || data === undefined) {
+      return undefined;
+    }
+    return data.pages[0]?.messages[0]?.id ?? "";
+  });
+  watch(
+    [mailboxId, newestInboxId],
+    ([id, newest], [previousId, previousNewest]) => {
+      if (
+        id === previousId &&
+        previousNewest !== undefined &&
+        newest !== undefined &&
+        newest !== "" &&
+        isOwner.value
+      ) {
+        void mailboxes.refetch();
+      }
+    },
   );
 
   const messages = computed(
@@ -83,6 +115,7 @@ export const useMailboxPage = (mailboxId: Ref<string>) => {
     mailbox: mailboxQuery.data,
     isOwner,
     isNotFound,
+    unreadCount,
     mailboxError: mailboxQuery.error,
     refetchMailbox: () => mailboxQuery.refetch(),
     messages,

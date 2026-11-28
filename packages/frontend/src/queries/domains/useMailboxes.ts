@@ -38,11 +38,14 @@ export const messagesRefetchInterval = (state: {
     : MESSAGES_REFETCH_INTERVAL_MS;
 };
 
-export const useMailboxes = (enabled: MaybeRefOrGetter<boolean> = true) =>
+export const useMailboxes = (
+  enabled: MaybeRefOrGetter<boolean> = true,
+  refetchInterval = MAILBOXES_REFETCH_INTERVAL_MS,
+) =>
   useQuery({
     queryKey: queryKeys.mailboxes.all,
     queryFn: mailboxesApi.getAll,
-    refetchInterval: MAILBOXES_REFETCH_INTERVAL_MS,
+    refetchInterval,
     enabled: computed(() => toValue(enabled)),
   });
 
