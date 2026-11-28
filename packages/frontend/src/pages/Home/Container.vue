@@ -52,6 +52,7 @@ const { page, pageCount, pageSlice, rangeText, showPager, goTo } =
   usePagination({
     list: useTemplateRef<HTMLElement>("list"),
     cards: useTemplateRef<HTMLElement>("cards"),
+    scroller: useTemplateRef<HTMLElement>("scroller"),
     items: filteredInstances,
     isReady: () => !isLoading.value && instances.value !== undefined,
     resetOn: searchQuery,
@@ -60,6 +61,7 @@ const { page, pageCount, pageSlice, rangeText, showPager, goTo } =
 
 <template>
   <div
+    ref="scroller"
     class="flex h-full flex-col overflow-y-auto bg-surface-50 dark:bg-surface-900"
   >
     <PageHeader title="Instances" :subtitle="countText">
@@ -83,7 +85,7 @@ const { page, pageCount, pageSlice, rangeText, showPager, goTo } =
     </PageHeader>
 
     <div
-      class="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col px-3 pt-4 pb-6 sm:px-6 sm:pt-2"
+      class="mx-auto flex w-full max-w-7xl flex-1 flex-col px-3 pt-4 pb-6 sm:px-6 sm:pt-2"
     >
       <div
         class="mb-4 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
@@ -104,14 +106,14 @@ const { page, pageCount, pageSlice, rangeText, showPager, goTo } =
             outlined
             :loading="isDeletingAll"
             :disabled="!canDeleteAll"
-            class="flex-1 sm:flex-none"
+            class="flex-1 whitespace-nowrap sm:flex-none"
             @click="handleDeleteAll"
           />
           <Button
             label="Create Instance"
             icon="pi pi-plus"
             :loading="isCreating"
-            class="flex-1 sm:flex-none"
+            class="flex-1 whitespace-nowrap sm:flex-none"
             @click="handleCreateInstance"
           />
         </div>
@@ -145,7 +147,7 @@ const { page, pageCount, pageSlice, rangeText, showPager, goTo } =
       </div>
 
       <template v-else-if="filteredInstances.length > 0">
-        <div ref="list" class="min-h-0 flex-1 overflow-hidden">
+        <div ref="list" class="flex-1">
           <ul ref="cards" class="space-y-3 sm:space-y-4" aria-label="Instances">
             <li v-for="instance in pageSlice" :key="instance.id">
               <InstanceItem :instance="instance" />

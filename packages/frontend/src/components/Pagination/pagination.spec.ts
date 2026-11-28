@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { clampPage, pageItems, parsePage } from "./pagination";
+import { clampPage, fittingPageSize, pageItems, parsePage } from "./pagination";
 
 describe("parsePage", () => {
   test("accepts positive integers and falls back to 1", () => {
@@ -18,6 +18,20 @@ describe("clampPage", () => {
     expect(clampPage(5, 3)).toBe(3);
     expect(clampPage(0, 3)).toBe(1);
     expect(clampPage(4, 0)).toBe(1);
+  });
+});
+
+describe("fittingPageSize", () => {
+  test("fits as many cards with gaps as the space holds", () => {
+    expect(fittingPageSize(500, 100, 16)).toBe(4);
+    expect(fittingPageSize(564, 100, 16)).toBe(5);
+    expect(fittingPageSize(40, 100, 16)).toBe(1);
+  });
+
+  test("never goes below the minimum page size", () => {
+    expect(fittingPageSize(240, 116, 12, 5)).toBe(5);
+    expect(fittingPageSize(0, 116, 12, 5)).toBe(5);
+    expect(fittingPageSize(1200, 116, 12, 5)).toBe(9);
   });
 });
 

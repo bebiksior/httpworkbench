@@ -5,6 +5,13 @@ export const parsePage = (raw: unknown): number => {
   return Math.max(1, Number(raw));
 };
 
+export const fittingPageSize = (
+  space: number,
+  cardHeight: number,
+  gap: number,
+  minSize = 1,
+) => Math.max(minSize, 1, Math.floor((space + gap) / (cardHeight + gap)));
+
 export const clampPage = (page: number, pageCount: number) =>
   Math.min(Math.max(page, 1), Math.max(pageCount, 1));
 

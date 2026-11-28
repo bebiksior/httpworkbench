@@ -8,20 +8,25 @@ import {
   type ShallowRef,
 } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { clampPage, parsePage } from "./pagination";
+import { clampPage, fittingPageSize, parsePage } from "./pagination";
+
+const MIN_SCROLLING_PAGE_SIZE = 5;
 
 type Options<T> = {
   list: Readonly<ShallowRef<HTMLElement | null>>;
   cards: Readonly<ShallowRef<HTMLElement | null>>;
+  // Pages keep a minimum size and this scrolls when they do not fit.
+  scroller?: Readonly<ShallowRef<HTMLElement | null>>;
   items: MaybeRefOrGetter<T[]>;
   isReady: MaybeRefOrGetter<boolean>;
   resetOn: MaybeRefOrGetter<unknown>;
 };
 
-// Sizes pages to the cards that fit in the list, so the page never scrolls.
+// Sizes pages to the cards that fit in the list.
 export const usePagination = <T>({
   list,
   cards,
+  scroller,
   items,
   isReady,
   resetOn,
@@ -39,12 +44,30 @@ export const usePagination = <T>({
     if (height !== undefined && height > 0) cardHeight.value = height;
   });
 
-  const size = computed(() => {
-    const gap = isDesktop.value ? 16 : 12;
-    const card = cardHeight.value || (isDesktop.value ? 100 : 116);
-    return Math.max(1, Math.floor((listHeight.value + gap) / (card + gap)));
-  });
-  const ready = computed(() => toValue(isReady) && listHeight.value > 0);
+  // Excludes the list's own height, which grows past the viewport on a minimum page.
+  const scrollerSpace = ref(0);
+  if (scroller !== undefined) {
+    useResizeObserver([scroller, list], () => {
+      if (scroller.value === null || list.value === null) return;
+      scrollerSpace.value =
+        scroller.value.clientHeight -
+        scroller.value.scrollHeight +
+        list.value.getBoundingClientRect().height;
+    });
+  }
+  const space = computed(() =>
+    scroller === undefined ? listHeight.value : scrollerSpace.value,
+  );
+
+  const size = computed(() =>
+    fittingPageSize(
+      space.value,
+      cardHeight.value || (isDesktop.value ? 100 : 116),
+      isDesktop.value ? 16 : 12,
+      scroller === undefined ? 1 : MIN_SCROLLING_PAGE_SIZE,
+    ),
+  );
+  const ready = computed(() => toValue(isReady) && space.value > 0);
 
   const total = computed(() => toValue(items).length);
   const pageCount = computed(() =>
