@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { createServer } from "node:net";
-import { dotStuff, sendSmtp, SmtpConnectionError } from "./client";
+import {
+  dotStuff,
+  sendSmtp,
+  SmtpConnectionError,
+  SmtpUnknownOutcomeError,
+} from "./client";
 import { createSmtpServer } from "./server";
 import type { InboundMailDelivery } from "./session";
 
@@ -213,6 +218,59 @@ describe("sendSmtp", () => {
       ).catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(SmtpConnectionError);
       expect(Date.now() - startedAt).toBeLessThan(1000);
+    } finally {
+      server.close();
+    }
+  });
+
+  test("reports an unknown outcome when the connection drops after the data", async () => {
+    let receivedData = "";
+    const server = createServer((socket) => {
+      let inData = false;
+      socket.write("220 drop.test\r\n");
+      socket.on("data", (chunk) => {
+        const text = chunk.toString();
+        if (inData) {
+          receivedData += text;
+          if (receivedData.endsWith("\r\n.\r\n")) {
+            socket.destroy();
+          }
+          return;
+        }
+        if (text.startsWith("EHLO")) {
+          socket.write("250 drop.test\r\n");
+        } else if (text.startsWith("DATA")) {
+          inData = true;
+          socket.write("354 Go ahead\r\n");
+        } else {
+          socket.write("250 OK\r\n");
+        }
+      });
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    const address = server.address();
+    const port =
+      typeof address === "object" && address !== null ? address.port : 0;
+
+    try {
+      const error = await sendSmtp(
+        {
+          host: "127.0.0.1",
+          port,
+          tls: "none",
+          verifyCertificate: false,
+          heloName: "client.test",
+          timeoutMs: 2000,
+          deadlineMs: 5000,
+        },
+        { from: "a@b.c", to: ["x@y.z"], data: "hello" },
+      ).catch((caught: unknown) => caught);
+
+      expect(receivedData).toBe("hello\r\n.\r\n");
+      expect(error).toBeInstanceOf(SmtpUnknownOutcomeError);
+      expect(error).not.toBeInstanceOf(SmtpConnectionError);
     } finally {
       server.close();
     }

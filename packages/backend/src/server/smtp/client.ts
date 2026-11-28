@@ -30,6 +30,10 @@ type SmtpReply = { code: number; lines: string[] };
 
 export class SmtpConnectionError extends Error {}
 
+// Once the end of data is sent the server may already have queued the
+// message, so losing its reply must not lead to sending the message again.
+export class SmtpUnknownOutcomeError extends Error {}
+
 const maxReplyBufferBytes = 64 * 1024;
 
 const serverName = (host: string) => (isIP(host) === 0 ? host : undefined);
@@ -328,7 +332,12 @@ export const sendSmtp = async (
 
     requireReply(await session.command("DATA"), [354], "DATA");
     session.send(`${dotStuff(envelope.data)}.\r\n`);
-    const dataReply = await session.read();
+    const dataReply = await session.read().catch((error: unknown) => {
+      const reason = error instanceof Error ? error.message : "No reply";
+      throw new SmtpUnknownOutcomeError(
+        `${reason} after the message was sent; it may still be delivered`,
+      );
+    });
     if (dataReply.code !== 250) {
       const error = formatReply(dataReply);
       return {

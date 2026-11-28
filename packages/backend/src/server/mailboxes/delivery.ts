@@ -3,6 +3,7 @@ import { BlockList, isIP } from "node:net";
 import type { SmtpRelay } from "../../config";
 import {
   SmtpConnectionError,
+  SmtpUnknownOutcomeError,
   sendSmtp,
   type SmtpClientOptions,
   type SmtpDeliveryResult,
@@ -180,6 +181,9 @@ const deliverToDomain = async (
         envelope,
       );
     } catch (error) {
+      if (error instanceof SmtpUnknownOutcomeError) {
+        return rejectAll(envelope.to, `${host}: ${error.message}`);
+      }
       if (!(error instanceof SmtpConnectionError)) {
         return rejectAll(envelope.to, errorMessage(error));
       }

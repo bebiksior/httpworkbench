@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { SmtpConnectionError, type SmtpClientOptions } from "../smtp/client";
+import {
+  SmtpConnectionError,
+  SmtpUnknownOutcomeError,
+  type SmtpClientOptions,
+} from "../smtp/client";
 import { deliverMail, isPublicAddress, type DeliveryDeps } from "./delivery";
 
 const config = {
@@ -106,6 +110,34 @@ describe("deliverMail", () => {
       "mx2.target.com",
     ]);
     expect(result.accepted).toEqual(["victim@target.com"]);
+  });
+
+  test("does not try the next MX host once the message may have been queued", async () => {
+    const { attempts, deps } = createDeps();
+    deps.send = async (options) => {
+      attempts.push(options);
+      throw new SmtpUnknownOutcomeError(
+        "Connection lost after the message was sent; it may still be delivered",
+      );
+    };
+
+    const result = await deliverMail(
+      config,
+      envelope(["victim@target.com"]),
+      deps,
+    );
+
+    expect(attempts.map(({ host }) => host)).toEqual(["mx1.target.com"]);
+    expect(result).toEqual({
+      accepted: [],
+      rejected: [
+        {
+          address: "victim@target.com",
+          error:
+            "mx1.target.com: Connection lost after the message was sent; it may still be delivered",
+        },
+      ],
+    });
   });
 
   test("rejects domains whose mail servers are all private", async () => {
