@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import Button from "primevue/button";
 import Dialog from "primevue/dialog";
-import InputText from "primevue/inputtext";
+import Textarea from "primevue/textarea";
 import { PHONE_NOTES_MAX_LENGTH, type Phone } from "shared";
 import { ref } from "vue";
 import { useNotify } from "@/composables";
@@ -38,20 +38,34 @@ const save = () =>
     :style="{ width: 'min(480px, calc(100vw - 2rem))' }"
   >
     <form class="flex flex-col gap-5" @submit.prevent="save">
-      <label class="flex flex-col gap-1.5">
-        <span class="text-sm font-medium text-surface-700 dark:text-surface-200"
-          >Notes</span
+      <div class="flex flex-col gap-1.5">
+        <label
+          for="phone-notes"
+          class="text-sm font-medium text-surface-700 dark:text-surface-200"
+          >Notes</label
         >
-        <InputText
+        <Textarea
+          id="phone-notes"
           v-model="notes"
+          rows="3"
+          auto-resize
           :maxlength="PHONE_NOTES_MAX_LENGTH"
           placeholder="Site and account that use this number"
+          class="w-full"
+          aria-describedby="phone-notes-hint"
           autofocus
+          @keydown.enter.exact.prevent="save"
         />
-        <span class="text-xs text-surface-500 dark:text-surface-400"
-          >Saved with the provider.</span
+        <span
+          id="phone-notes-hint"
+          class="flex justify-between gap-3 text-xs text-surface-500 dark:text-surface-400"
         >
-      </label>
+          Saved with the provider.
+          <span class="tabular-nums"
+            >{{ notes.length }}/{{ PHONE_NOTES_MAX_LENGTH }}</span
+          >
+        </span>
+      </div>
       <div class="flex justify-end gap-2">
         <Button
           label="Cancel"
