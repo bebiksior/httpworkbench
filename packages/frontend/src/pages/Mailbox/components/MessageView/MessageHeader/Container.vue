@@ -91,13 +91,19 @@ const date = computed(() =>
             >{{ sender.address }}</span
           >
         </p>
-        <p
-          class="mt-0.5 truncate text-xs text-surface-500 dark:text-surface-400"
-        >
-          to
-          {{ message.to.join(", ") || message.envelope.rcptTo.join(", ") }}
-          <span class="mx-1.5 text-surface-300 dark:text-surface-600">·</span>
-          <span class="tabular-nums">{{ date }}</span>
+        <p class="mt-0.5 flex text-xs text-surface-500 dark:text-surface-400">
+          <span class="truncate"
+            >to
+            {{
+              message.to.join(", ") || message.envelope.rcptTo.join(", ")
+            }}</span
+          >
+          <span
+            class="mx-1.5 shrink-0 text-surface-300 dark:text-surface-600"
+            aria-hidden="true"
+            >·</span
+          >
+          <span class="shrink-0 tabular-nums">{{ date }}</span>
         </p>
       </div>
       <div
