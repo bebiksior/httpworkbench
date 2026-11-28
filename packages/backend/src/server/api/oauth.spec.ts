@@ -1,15 +1,21 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Elysia } from "elysia";
-import { closeDb, initDb, setLocalPassword } from "../../storage";
+import {
+  closeDb,
+  getLocalCredentialsByUsername,
+  initDb,
+  setLocalPassword,
+} from "../../storage";
 
 process.env.AUTH_MODE = "password";
 process.env.JWT_SECRET = "oauth-routes-test-secret";
 process.env.FRONTEND_URL = "https://workbench.example";
 
 const { oauthRoutes } = await import("./oauth");
+const { createApiKeyForUser } = await import("../apiKeyAuth");
 const { userRoutes } = await import("./user");
 
 const password = "correct horse battery staple";
@@ -117,6 +123,64 @@ describe("password sign-in", () => {
       );
     }
     expect(attempts).toEqual([401, 401, 401, 401, 401, 429]);
+  });
+
+  test("checks a password hash even for unknown usernames", async () => {
+    const verify = spyOn(Bun.password, "verify");
+    try {
+      const response = await signIn({ username: "ghost", password }, "6.6.6.6");
+      expect(response.status).toBe(401);
+      expect(verify).toHaveBeenCalledTimes(1);
+    } finally {
+      verify.mockRestore();
+    }
+  });
+
+  test("limits concurrent password checks", async () => {
+    let release: (valid: boolean) => void = () => undefined;
+    const pending = new Promise<boolean>((resolve) => {
+      release = resolve;
+    });
+    const verify = spyOn(Bun.password, "verify").mockImplementation(
+      () => pending,
+    );
+    try {
+      const inFlight = [1, 2, 3, 4].map((index) =>
+        signIn({ username: "admin", password }, `7.7.7.${index}`),
+      );
+      await Bun.sleep(0);
+      expect(
+        (await signIn({ username: "admin", password }, "7.7.7.5")).status,
+      ).toBe(429);
+      release(false);
+      expect(
+        (await Promise.all(inFlight)).map((response) => response.status),
+      ).toEqual([401, 401, 401, 401]);
+    } finally {
+      verify.mockRestore();
+    }
+  });
+
+  test("rejects API key sign-in from another origin", async () => {
+    const credentials = getLocalCredentialsByUsername("admin");
+    if (credentials === undefined) {
+      throw new Error("Expected seeded credentials");
+    }
+    const { secret } = createApiKeyForUser({
+      userId: credentials.userId,
+      name: "dashboard",
+    });
+    const apiKeySignIn = (origin: string) =>
+      call("/api/auth/api-key", {
+        method: "POST",
+        headers: { "content-type": "application/json", origin },
+        body: JSON.stringify({ apiKey: secret }),
+      });
+
+    const crossOrigin = await apiKeySignIn("https://evil.example");
+    expect(crossOrigin.status).toBe(403);
+    expect(crossOrigin.headers.get("set-cookie")).toBeNull();
+    expect((await apiKeySignIn("https://workbench.example")).status).toBe(200);
   });
 
   test("disables Google sign-in", async () => {

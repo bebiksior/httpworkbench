@@ -64,6 +64,34 @@ const passwordSignInRateLimiter = createBoundedProtocolRateLimiter({
   maxEntries: 10_000,
 });
 
+// Bounds memory and CPU: each verification allocates Argon2's 64 MiB.
+const maxConcurrentPasswordChecks = 4;
+let passwordChecksInFlight = 0;
+
+let unknownUserPasswordHash: Promise<string> | undefined;
+
+// Verifying against a throwaway hash keeps unknown usernames as slow as wrong
+// passwords, so response time does not reveal which usernames exist.
+const verifyPassword = async (
+  password: string,
+  passwordHash: string | undefined,
+) => {
+  unknownUserPasswordHash ??= Bun.password.hash(crypto.randomUUID());
+  const valid = await Bun.password.verify(
+    password,
+    passwordHash ?? (await unknownUserPasswordHash),
+  );
+  return valid && passwordHash !== undefined;
+};
+
+const isTrustedSignInRequest = (request: Request) => {
+  const origin = request.headers.get("origin");
+  return (
+    (origin === null || origin === frontendOrigin) &&
+    request.headers.get("sec-fetch-site") !== "cross-site"
+  );
+};
+
 const cookieSchema = t.Cookie({
   auth_token: t.Optional(t.String()),
   oauth_state: t.Optional(t.String()),
@@ -75,7 +103,10 @@ export const oauthRoutes = new Elysia({ name: "routes/oauth" })
   .guard({ detail: { hide: true } })
   .post(
     "/api/auth/api-key",
-    async ({ body, cookie, status }) => {
+    async ({ body, cookie, request, status }) => {
+      if (!isTrustedSignInRequest(request)) {
+        return status(403, { error: "Invalid origin" });
+      }
       const auth = authenticateApiKeyValue(body.apiKey.trim());
       if (auth === undefined) {
         return status(401, { error: "Invalid API key" });
@@ -98,25 +129,27 @@ export const oauthRoutes = new Elysia({ name: "routes/oauth" })
     "/api/auth/password",
     async ({ body, cookie, request, status }) => {
       if (authMode !== "password") return status(404, { error: "Not found" });
-      const origin = request.headers.get("origin");
-      if (
-        (origin !== null && origin !== frontendOrigin) ||
-        request.headers.get("sec-fetch-site") === "cross-site"
-      ) {
+      if (!isTrustedSignInRequest(request)) {
         return status(403, { error: "Invalid origin" });
       }
       const address = request.headers.get("x-internal-real-ip") ?? "unknown";
       if (!passwordSignInRateLimiter.check(address, Date.now())) {
         return status(429, { error: "Too many sign-in attempts" });
       }
+      if (passwordChecksInFlight >= maxConcurrentPasswordChecks) {
+        return status(429, { error: "Too many sign-in attempts" });
+      }
       const credentials = getLocalCredentialsByUsername(body.username);
+      passwordChecksInFlight += 1;
+      let valid: boolean;
+      try {
+        valid = await verifyPassword(body.password, credentials?.passwordHash);
+      } finally {
+        passwordChecksInFlight -= 1;
+      }
       const user =
         credentials === undefined ? undefined : getUserById(credentials.userId);
-      if (
-        credentials === undefined ||
-        user === undefined ||
-        !(await Bun.password.verify(body.password, credentials.passwordHash))
-      ) {
+      if (!valid || credentials === undefined || user === undefined) {
         return status(401, { error: "Invalid username or password" });
       }
       cookie.auth_token.set({
