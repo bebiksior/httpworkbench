@@ -5,10 +5,20 @@ import type { InstanceSummary } from "shared";
 import { useInstances } from "@/queries/domains/useInstances";
 import { matchesInstanceQuery } from "@/utils/instanceSearch";
 
+const MAX_COMMAND_RESULTS = 50;
+
 export const filterCommandInstances = (
   instances: readonly InstanceSummary[],
   query: string,
-) => instances.filter((instance) => matchesInstanceQuery(instance, query));
+  limit = MAX_COMMAND_RESULTS,
+) => {
+  const matches: InstanceSummary[] = [];
+  for (const instance of instances) {
+    if (matches.length === limit) break;
+    if (matchesInstanceQuery(instance, query)) matches.push(instance);
+  }
+  return matches;
+};
 
 export const moveCommandSelection = (
   current: number,

@@ -43,6 +43,10 @@ describe("command palette helpers", () => {
     ).toEqual([instances[1]]);
   });
 
+  test("stops at the result limit", () => {
+    expect(filterCommandInstances(instances, "", 1)).toEqual([instances[0]]);
+  });
+
   test("wraps keyboard selection in both directions", () => {
     expect(moveCommandSelection(1, 2, 1)).toBe(0);
     expect(moveCommandSelection(0, 2, -1)).toBe(1);
