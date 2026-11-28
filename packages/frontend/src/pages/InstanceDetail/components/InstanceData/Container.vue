@@ -150,7 +150,7 @@ const openWebhooksDialog = () => {
 
       <div
         class="mb-2 grid gap-2"
-        :class="canOpenResponses ? 'grid-cols-4' : 'grid-cols-3'"
+        :class="canOpenResponses ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'"
       >
         <input
           v-if="canManageInstance"
