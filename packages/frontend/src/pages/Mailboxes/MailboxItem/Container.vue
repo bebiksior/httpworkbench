@@ -64,7 +64,7 @@ const deleteMailbox = (event: Event) => {
     <div
       class="pointer-events-none relative flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
     >
-      <div class="min-w-0 shrink-0">
+      <div class="min-w-0 sm:flex-1">
         <div class="mb-1 flex items-center gap-2">
           <h2
             class="min-w-0 truncate text-base font-semibold text-surface-900 dark:text-surface-0 sm:text-lg"
