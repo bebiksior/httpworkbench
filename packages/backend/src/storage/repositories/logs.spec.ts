@@ -22,6 +22,7 @@ import {
   getLogsForInstancePage,
   getRecentLogsForInstance,
   getRecentLogsForInstancePage,
+  queueLog,
 } from "./logs";
 import {
   addInstance,
@@ -218,6 +219,63 @@ describe("addLog", () => {
       instanceLabel: "ssrf probe",
       requestsInWindow15m: abusePolicy.immediateTombstoneRequests5m,
     });
+  });
+
+  test("commits logs queued in the same turn together", async () => {
+    seedStorage({ instances: [createInstance()] });
+
+    const outcomes = await Promise.all([
+      queueLog(createLog({ id: "log-1" })),
+      queueLog(createLog({ id: "log-2", route: "/a" })),
+    ]);
+
+    expect(outcomes.map(({ tombstoned }) => tombstoned)).toEqual([
+      false,
+      false,
+    ]);
+    expect(getLogsForInstance("inst-1")).toEqual([
+      createLog({ id: "log-1" }),
+      createLog({ id: "log-2", route: "/a" }),
+    ]);
+    expect(getModerationForInstance("inst-1")?.requestsInWindow5m).toBe(2);
+  });
+
+  test("fails only the bad log of a queued batch", async () => {
+    seedStorage({ instances: [createInstance()] });
+
+    const results = await Promise.allSettled([
+      queueLog(createLog({ id: "log-1" })),
+      queueLog(createLog({ id: "log-1" })),
+      queueLog(createLog({ id: "log-3" })),
+    ]);
+
+    expect(results.map(({ status }) => status)).toEqual([
+      "fulfilled",
+      "rejected",
+      "fulfilled",
+    ]);
+    expect(getLogsForInstance("inst-1").map(({ id }) => id)).toEqual([
+      "log-1",
+      "log-3",
+    ]);
+  });
+
+  test("drops queued logs for instances removed before the batch commits", async () => {
+    seedNoisyInstance(createInstance());
+
+    const outcomes = await Promise.all([
+      queueLog(createLog({ id: "log-1" })),
+      queueLog(createLog({ id: "log-2" })),
+      queueLog(createLog({ id: "log-3", instanceId: "deleted" })),
+    ]);
+
+    expect(outcomes.map(({ tombstoned }) => tombstoned)).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(getInstanceById("inst-1")).toBeUndefined();
+    expect(getDb().select().from(logsTable).all()).toEqual([]);
   });
 
   test("never removes locked instances", () => {

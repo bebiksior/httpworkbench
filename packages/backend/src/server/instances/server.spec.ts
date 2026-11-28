@@ -20,11 +20,14 @@ mock.module("../../config", () => ({
   },
 }));
 
+const addLogWithOutcome = (log: unknown) => {
+  addLogMock(log);
+  return { log, tombstoned: addLogTombstoned };
+};
+
 mock.module("../../storage", () => ({
-  addLogWithOutcome: (log: unknown) => {
-    addLogMock(log);
-    return { log, tombstoned: addLogTombstoned };
-  },
+  addLogWithOutcome,
+  queueLog: async (log: unknown) => addLogWithOutcome(log),
 }));
 
 mock.module("../../storage/repositories/instances", () => ({

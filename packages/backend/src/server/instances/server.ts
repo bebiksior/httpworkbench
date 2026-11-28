@@ -6,7 +6,7 @@ import {
   routeLabel,
   type Log,
 } from "shared";
-import { addLogWithOutcome } from "../../storage";
+import { addLogWithOutcome, queueLog } from "../../storage";
 import {
   getServableInstanceById,
   type ServableInstance,
@@ -233,7 +233,7 @@ export const createInstancesServer = (
             response.route,
           );
 
-          const outcome = addLogWithOutcome(log);
+          const outcome = await queueLog(log);
           if (!outcome.tombstoned) {
             broadcastLog(log);
           }

@@ -2,10 +2,12 @@ import { Elysia, status } from "elysia";
 import { GUEST_OWNER_ID, INSTANCE_RAW_LIMIT_BYTES } from "shared";
 import {
   addLogWithOutcome,
+  flushPendingLogs,
   flushPendingWebhookNotifications,
   getInstanceAccessMetadata,
   hasActiveInstance,
   hasActiveMailbox,
+  queueLog,
 } from "../storage";
 import { dnsConfig, mailSendingConfig, smtpConfig } from "../config";
 import {
@@ -172,7 +174,7 @@ export const initServer = async () => {
         deps: {
           hasActiveInstance: async (id) => hasActiveInstance(id),
           hasActiveMailbox: async (id) => hasActiveMailbox(id),
-          addLog: addLogWithOutcome,
+          addLog: queueLog,
           broadcastLog,
           createId: () => crypto.randomUUID(),
           now: () => Date.now(),
@@ -223,6 +225,7 @@ export const initServer = async () => {
   };
 
   const drainBackgroundWork = async () => {
+    flushPendingLogs();
     await closeMcpHandler();
     await flushPendingWebhookNotifications();
   };

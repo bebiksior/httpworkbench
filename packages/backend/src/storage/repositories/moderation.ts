@@ -124,11 +124,11 @@ export const recordRequestAndMaybeTombstoneInTransaction = (
   tx: DbTransaction,
   instanceId: string,
   now: number,
-): { tombstoned: boolean } => {
+): "counted" | "tombstoned" | "inactive" => {
   const instance = getActiveInstanceState(instanceId, now);
   if (instance === undefined) {
     deleteModerationStatement().run({ instanceId });
-    return { tombstoned: false };
+    return "inactive";
   }
 
   let moderation =
@@ -231,11 +231,11 @@ export const recordRequestAndMaybeTombstoneInTransaction = (
     }
 
     tx.delete(instances).where(eq(instances.id, instanceId)).run();
-    return { tombstoned: true };
+    return "tombstoned";
   }
 
   upsertModerationStatement().run(toModerationRow(moderation));
-  return { tombstoned: false };
+  return "counted";
 };
 
 export function isDiscordMutedForInstance(

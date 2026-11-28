@@ -56,27 +56,84 @@ const insertLogStatement = preparedStatement((db) =>
     .prepare(),
 );
 
+type LogTransaction = Parameters<
+  typeof recordRequestAndMaybeTombstoneInTransaction
+>[0];
+
+const recordLogInTransaction = (tx: LogTransaction, log: Log): boolean => {
+  const outcome = recordRequestAndMaybeTombstoneInTransaction(
+    tx,
+    log.instanceId,
+    log.timestamp,
+  );
+  if (outcome === "counted") {
+    insertLogStatement().run({ ...log, route: log.route ?? null });
+  }
+  return outcome !== "counted";
+};
+
+const completeLog = (log: Log, tombstoned: boolean): AddLogOutcome => {
+  if (!tombstoned) {
+    notifyWebhooks(log, log.timestamp);
+  }
+  return { log, tombstoned };
+};
+
 export function addLogWithOutcome(log: Log): AddLogOutcome {
   const parsed = LogSchema.parse(log);
-  const now = parsed.timestamp;
-  const { tombstoned } = getDb().transaction(
-    (tx) => {
-      insertLogStatement().run({ ...parsed, route: parsed.route ?? null });
-      return recordRequestAndMaybeTombstoneInTransaction(
-        tx,
-        parsed.instanceId,
-        now,
-      );
-    },
+  const tombstoned = getDb().transaction(
+    (tx) => recordLogInTransaction(tx, parsed),
     { behavior: "immediate" },
   );
-  if (tombstoned) {
-    return { log: parsed, tombstoned: true };
+  return completeLog(parsed, tombstoned);
+}
+
+type PendingLog = {
+  log: Log;
+  resolve: (outcome: AddLogOutcome) => void;
+  reject: (error: unknown) => void;
+};
+
+let pendingLogs: PendingLog[] = [];
+
+// A WAL commit costs more than the inserts it carries, so logs queued in the
+// same event-loop turn share one transaction. A failed batch is retried one
+// log at a time so a single bad log only fails itself.
+export function flushPendingLogs(): void {
+  const batch = pendingLogs;
+  pendingLogs = [];
+  if (batch.length === 0) {
+    return;
   }
+  let tombstoned: boolean[];
+  try {
+    tombstoned = getDb().transaction(
+      (tx) => batch.map(({ log }) => recordLogInTransaction(tx, log)),
+      { behavior: "immediate" },
+    );
+  } catch {
+    for (const { log, resolve, reject } of batch) {
+      try {
+        resolve(addLogWithOutcome(log));
+      } catch (error) {
+        reject(error);
+      }
+    }
+    return;
+  }
+  batch.forEach(({ log, resolve }, index) => {
+    resolve(completeLog(log, tombstoned[index] === true));
+  });
+}
 
-  notifyWebhooks(parsed, now);
-
-  return { log: parsed, tombstoned: false };
+export function queueLog(log: Log): Promise<AddLogOutcome> {
+  const parsed = LogSchema.parse(log);
+  return new Promise((resolve, reject) => {
+    if (pendingLogs.length === 0) {
+      setImmediate(flushPendingLogs);
+    }
+    pendingLogs.push({ log: parsed, resolve, reject });
+  });
 }
 
 export function addLog(log: Log): Log {
