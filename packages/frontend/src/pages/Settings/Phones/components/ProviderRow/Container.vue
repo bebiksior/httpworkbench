@@ -169,6 +169,7 @@ const remove = () =>
           v-model="draft[field.key]"
           :input-id="`phone-${providerId}-${field.key}`"
           :feedback="false"
+          :prompt-label="field.label"
           :placeholder="field.placeholder ?? field.label"
           :input-props="{ autocomplete: 'off', spellcheck: false }"
           input-class="w-full font-mono"
