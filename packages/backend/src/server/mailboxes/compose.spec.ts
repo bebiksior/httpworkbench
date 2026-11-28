@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { composeMessage, encodeHeaderValue } from "./compose";
 import {
   buildPreview,
+  extractCode,
   htmlToText,
   extractLinks,
   inlineImages,
@@ -162,5 +163,55 @@ describe("buildPreview", () => {
     expect(
       buildPreview({ html: "<style>p{}</style><p>Hi&nbsp;<b>there</b></p>" }),
     ).toBe("Hi there");
+  });
+
+  test("drops invisible pre-header padding", () => {
+    expect(
+      buildPreview({
+        text: "Your code\u00AD is ready \u200C\u00A0\u034F \u200B\u2060 \uFEFF\u200D \u200C Open the app",
+      }),
+    ).toBe("Your code is ready Open the app");
+  });
+});
+
+describe("extractCode", () => {
+  test.each([
+    ["123456 is your verification code", "", "123456"],
+    ["Your Acme login code is 4821", "", "4821"],
+    ["Your OTP: 12345678.", "", "12345678"],
+    ["Confirmation code: 123-456", "", "123456"],
+    ["Verify your email", "Enter 482 913 to finish signing up.", "482913"],
+    [
+      "Sign in to Acme",
+      "Your one-time passcode is 904512. It expires in 15 minutes. © 2026 Acme",
+      "904512",
+    ],
+    ["Welcome", "Hi, (774411) is your security code", "774411"],
+  ])("finds the code in %j / %j", (subject, preview, code) => {
+    expect(extractCode(subject, preview)).toBe(code);
+  });
+
+  test.each([
+    ["Your 2026 security report", ""],
+    ["Order #48213377 confirmed", ""],
+    ["Your order number: 48213377 is confirmed", ""],
+    ["Confirm your payment of $1299.00", ""],
+    ["Confirm your payment of 1299 USD", ""],
+    ["Security alert: new login", "Call +1 555 123 4567 or 800-555-0199"],
+    ["Security alert", "Call +48 123 456 now"],
+    ["Verify your phone 5551234567", ""],
+    ["Login on 28-11-2026 at 12:34 from 192.168.1.1", ""],
+    ["Confirm your account", "Open https://x.example/confirm?code=123456"],
+    ["Verify", "Use 123456 or 654321"],
+    ["Welcome to Acme", "Invoice total 123456"],
+    ["Security code", "abc123456, v1234 or 12345678901"],
+  ])("finds no code in %j / %j", (subject, preview) => {
+    expect(extractCode(subject, preview)).toBeUndefined();
+  });
+
+  test("ignores a number cut off by the preview limit", () => {
+    const preview = `Your code is ${"x".repeat(183)}1234`;
+    expect(preview).toHaveLength(200);
+    expect(extractCode("Verify your email", preview)).toBeUndefined();
   });
 });

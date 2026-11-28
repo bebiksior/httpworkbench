@@ -6,6 +6,7 @@ import {
   SendMailSchema,
   SendRawMailSchema,
   type MailboxSummary,
+  type MailMessageSummary,
 } from "shared";
 import * as z from "zod/v4";
 import { instancePolicies, mailSendingConfig, smtpConfig } from "../../config";
@@ -32,7 +33,7 @@ import {
   waitForMailboxMessage,
   type MailboxServiceResult,
 } from "../mailboxes";
-import { extractLinks } from "../mailboxes/parse";
+import { cleanPreview, extractCode, extractLinks } from "../mailboxes/parse";
 import { decodeLogsCursor, encodeLogsCursor } from "../utils";
 import {
   getAuthContext,
@@ -77,6 +78,12 @@ const mailboxResult = <T extends Parameters<typeof serializeMailbox>[0]>(
     ? jsonToolResult({ mailbox: serializeMailbox(result.value) })
     : toolError(result.error.message);
 
+const serializeMessage = (message: MailMessageSummary) => ({
+  ...message,
+  preview: cleanPreview(message.preview),
+  code: extractCode(message.subject, message.preview),
+});
+
 const decodeCursor = (cursor: string | undefined) => {
   if (cursor === undefined) {
     return undefined;
@@ -89,6 +96,15 @@ const decodeCursor = (cursor: string | undefined) => {
 };
 
 const mailboxIdInput = z.string().min(1);
+
+const messageQueryInput = z
+  .string()
+  .trim()
+  .max(200)
+  .optional()
+  .describe(
+    "Only messages whose sender, recipients or subject contain this text, case-insensitive.",
+  );
 
 const ttlDaysInput = z.number().int().min(1).max(maxTtlDays);
 
@@ -131,19 +147,34 @@ export const registerMailboxTools = (server: McpServer) => {
     {
       title: "List Mailboxes",
       description:
-        "List owned temporary mailboxes, newest first, with unread inbox counts.",
-      inputSchema: z.object({}),
+        "List owned temporary mailboxes, newest first, with unread inbox counts. total appears only when more mailboxes match than were returned.",
+      inputSchema: z.object({
+        query: z
+          .string()
+          .trim()
+          .max(200)
+          .optional()
+          .describe("Case-insensitive substring of the ID, address or label."),
+        limit: z.number().int().min(1).max(200).default(50),
+      }),
       annotations: {
         readOnlyHint: true,
         idempotentHint: true,
         openWorldHint: false,
       },
     },
-    async (_input, extra) => {
+    async ({ query = "", limit }, extra) => {
       const auth = getAuthContext(extra);
       requireScope(auth, "mailboxes:read");
+      const needle = query.toLowerCase();
+      const matching = listOwnedMailboxes(auth.user.id).filter((mailbox) =>
+        [mailbox.id, mailbox.address, mailbox.label ?? ""].some((value) =>
+          value.toLowerCase().includes(needle),
+        ),
+      );
       return jsonToolResult({
-        mailboxes: listOwnedMailboxes(auth.user.id).map((mailbox) => ({
+        total: matching.length > limit ? matching.length : undefined,
+        mailboxes: matching.slice(0, limit).map((mailbox) => ({
           ...serializeMailbox(mailbox),
           messageCount: mailbox.messageCount,
           unreadCount: mailbox.unreadCount,
@@ -334,10 +365,11 @@ export const registerMailboxTools = (server: McpServer) => {
     {
       title: "List Messages",
       description:
-        "List messages in a mailbox folder, newest first, without bodies. Page older messages with nextCursor.",
+        "List messages in a mailbox folder, newest first, without bodies. code is the verification code found in the subject or preview. Page older messages with nextCursor.",
       inputSchema: z.object({
         mailboxId: mailboxIdInput,
         folder: MailFolderSchema.default("inbox"),
+        query: messageQueryInput,
         limit: z.number().int().min(1).max(100).default(20),
         cursor: z.string().max(256).optional(),
       }),
@@ -347,18 +379,19 @@ export const registerMailboxTools = (server: McpServer) => {
         openWorldHint: false,
       },
     },
-    async ({ mailboxId, folder, limit, cursor }, extra) => {
+    async ({ mailboxId, folder, query, limit, cursor }, extra) => {
       const auth = getAuthContext(extra);
       requireScope(auth, "mailboxes:read");
       requireOwnedMailbox(mailboxId, auth);
       const page = listMailMessages({
         mailboxId,
         direction: folderDirection(folder),
+        query,
         limit,
         beforeSeq: decodeCursor(cursor),
       });
       return jsonToolResult({
-        messages: page.messages,
+        messages: page.messages.map(serializeMessage),
         nextCursor:
           page.nextSeq === undefined
             ? undefined
@@ -380,7 +413,7 @@ export const registerMailboxTools = (server: McpServer) => {
           .boolean()
           .default(false)
           .describe(
-            "Include the HTML body. It is always included when there is no text body.",
+            "Include the HTML body. Leave it off unless the markup itself is needed: the text body and links are always returned, and the HTML too when there is no text body.",
           ),
         includeHeaders: z.boolean().default(false),
       }),
@@ -404,11 +437,12 @@ export const registerMailboxTools = (server: McpServer) => {
       if (!message.read) {
         setMailMessageRead(mailboxId, messageId, true);
       }
-      const { headers, html, preview: _preview, ...rest } = message;
+      const { headers, html, preview, ...rest } = message;
       return jsonToolResult({
         message: {
           ...rest,
           read: true,
+          code: extractCode(message.subject, preview),
           html: includeHtml || message.text === undefined ? html : undefined,
           headers: includeHeaders ? headers : undefined,
           links: extractLinks(message),
@@ -425,6 +459,7 @@ export const registerMailboxTools = (server: McpServer) => {
         "Wait for new inbox messages. Without cursor, waits for mail arriving after the call. Pass the returned resumeCursor as cursor on the next call.",
       inputSchema: z.object({
         mailboxId: mailboxIdInput,
+        query: messageQueryInput,
         cursor: z.string().max(256).optional(),
       }),
       annotations: {
@@ -433,7 +468,7 @@ export const registerMailboxTools = (server: McpServer) => {
         openWorldHint: false,
       },
     },
-    async ({ mailboxId, cursor }, extra) => {
+    async ({ mailboxId, query, cursor }, extra) => {
       const auth = getAuthContext(extra);
       requireScope(auth, "mailboxes:read");
       requireOwnedMailbox(mailboxId, auth);
@@ -443,7 +478,8 @@ export const registerMailboxTools = (server: McpServer) => {
         return toolError("Too many concurrent watches");
       }
 
-      const waiter = waitForMailboxMessage(
+      const deadline = Date.now() + mcpWatchTimeoutMs;
+      let waiter = waitForMailboxMessage(
         mailboxId,
         mcpWatchTimeoutMs,
         extra.mcpReq.signal,
@@ -453,19 +489,25 @@ export const registerMailboxTools = (server: McpServer) => {
           listMailMessagesAfter({
             mailboxId,
             direction: "inbound",
+            query,
             afterSeq,
             limit: 20,
           });
         let page = readNew();
-        if (page.messages.length === 0) {
+        while (page.messages.length === 0 && Date.now() < deadline) {
           await waiter.promise;
           if (extra.mcpReq.signal.aborted) {
             return toolError("Watch cancelled");
           }
+          waiter = waitForMailboxMessage(
+            mailboxId,
+            deadline - Date.now(),
+            extra.mcpReq.signal,
+          );
           page = readNew();
         }
         return jsonToolResult({
-          messages: page.messages,
+          messages: page.messages.map(serializeMessage),
           resumeCursor: encodeLogsCursor({ seq: page.lastSeq }),
           pollAfterMs: 1000,
         });

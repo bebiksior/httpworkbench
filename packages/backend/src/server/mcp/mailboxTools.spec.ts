@@ -23,7 +23,14 @@ process.env.SMTP_SENDING_ENABLED = "true";
 process.env.SMTP_PORT = String(smtpPort);
 
 const [
-  { addUser, closeDb, getMailboxById, hasActiveMailbox, initDb },
+  {
+    addMailMessage,
+    addUser,
+    closeDb,
+    getMailboxById,
+    hasActiveMailbox,
+    initDb,
+  },
   { createApiKeyForUser },
   { closeMcpHandler, handleMcpRequest },
   { createSmtpServer },
@@ -145,6 +152,137 @@ describe("MCP mailbox tools", () => {
       const listed = await call("list_mailboxes", {});
       expect(listed.structuredContent?.mailboxes).toMatchObject([
         { id: mailbox.id, messageCount: 1, unreadCount: 0 },
+      ]);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("filters messages by query, cleans previews and reports codes", async () => {
+    const { client, call } = await connectClient(apiKey);
+    try {
+      const created = await call("create_mailbox", {});
+      const { id } = created.structuredContent?.mailbox as { id: string };
+      const host = `${id}.instances.example.com`;
+      const store = (to: string, subject: string, preview: string) => {
+        const messageId = crypto.randomUUID();
+        addMailMessage({
+          id: messageId,
+          mailboxId: id,
+          direction: "inbound",
+          timestamp: 1,
+          isRead: false,
+          fromName: "Acme",
+          fromAddress: "no-reply@acme.example",
+          toJson: [to],
+          subject,
+          preview,
+          attachmentCount: 0,
+          sizeBytes: 10,
+          messageId: null,
+          mailFrom: "bounce@acme.example",
+          rcptToJson: [to],
+          clientAddress: null,
+          raw: `Subject: ${subject}\r\n\r\n${preview}\r\n`,
+        });
+        return messageId;
+      };
+      store(
+        `alice@${host}`,
+        "Weekly news",
+        "Deals \u200C\u00A0\u034F \u200C inside",
+      );
+      const bobs = store(
+        `bob@${host}`,
+        "Verify your email",
+        "Your code is 482913.",
+      );
+
+      const all = await call("list_messages", { mailboxId: id });
+      expect(all.structuredContent?.messages).toMatchObject([
+        { id: bobs, code: "482913" },
+        { subject: "Weekly news", preview: "Deals inside" },
+      ]);
+      expect(
+        (all.structuredContent?.messages as { code?: string }[])[1]?.code,
+      ).toBeUndefined();
+
+      const filtered = await call("list_messages", {
+        mailboxId: id,
+        query: "BOB@",
+        limit: 1,
+      });
+      expect(filtered.structuredContent).toMatchObject({
+        messages: [{ id: bobs }],
+      });
+      expect(filtered.structuredContent?.nextCursor).toBeUndefined();
+
+      const read = await call("read_message", {
+        mailboxId: id,
+        messageId: bobs,
+      });
+      expect(read.structuredContent?.message).toMatchObject({ code: "482913" });
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("watches only for mail matching a query", async () => {
+    const { client, call } = await connectClient(apiKey);
+    try {
+      const created = await call("create_mailbox", {});
+      const { id } = created.structuredContent?.mailbox as { id: string };
+      const host = `${id}.instances.example.com`;
+      const send = (to: string, subject: string) =>
+        call("send_email", { mailboxId: id, to: [to], subject, text: "x" });
+
+      const watch = call("watch_mailbox", { mailboxId: id, query: "bob@" });
+      await send(`alice@${host}`, "For Alice");
+      await send(`bob@${host}`, "For Bob");
+      const watched = await watch;
+      expect(watched.structuredContent?.messages).toMatchObject([
+        { subject: "For Bob" },
+      ]);
+
+      await send(`alice@${host}`, "Alice again");
+      await send(`bob@${host}`, "Bob again");
+      const resumed = await call("watch_mailbox", {
+        mailboxId: id,
+        query: "bob@",
+        cursor: watched.structuredContent?.resumeCursor,
+      });
+      expect(resumed.structuredContent?.messages).toMatchObject([
+        { subject: "Bob again" },
+      ]);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("filters and limits list_mailboxes", async () => {
+    addUser({ id: "owner-3", googleId: "google-3", createdAt: 1 });
+    const { client, call } = await connectClient(
+      createApiKeyForUser({ userId: "owner-3", name: "lister" }).secret,
+    );
+    try {
+      for (const label of ["Acme signup", "acme reset", "Other"]) {
+        await call("create_mailbox", { label });
+      }
+
+      const matching = await call("list_mailboxes", { query: "ACME" });
+      expect(matching.structuredContent?.mailboxes).toHaveLength(2);
+      expect(matching.structuredContent?.total).toBeUndefined();
+
+      const limited = await call("list_mailboxes", { limit: 1 });
+      expect(limited.structuredContent).toMatchObject({
+        total: 3,
+        mailboxes: [{ label: "Other" }],
+      });
+
+      const [newest] = limited.structuredContent?.mailboxes as { id: string }[];
+      const byId = await call("list_mailboxes", { query: newest?.id });
+      expect(byId.structuredContent?.mailboxes).toMatchObject([
+        { id: newest?.id },
       ]);
     } finally {
       await client.close();

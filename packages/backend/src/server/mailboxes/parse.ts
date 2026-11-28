@@ -38,10 +38,45 @@ export const htmlToText = (html: string) =>
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
+const invisiblePadding =
+  /[\u034F\u00AD\u061C\u180E\u200B-\u200F\u2060-\u2064\u2800\u3164\uFEFF]/g;
+
+export const cleanPreview = (text: string) =>
+  text.replace(invisiblePadding, "").replace(/\s+/g, " ").trim();
+
 export const buildPreview = (email: Pick<Email, "text" | "html">): string => {
   const source =
     email.text ?? (email.html === undefined ? "" : htmlToText(email.html));
-  return source.replace(/\s+/g, " ").trim().slice(0, previewLength);
+  return cleanPreview(source).slice(0, previewLength);
+};
+
+const codeWord =
+  /\b(?:codes?|passcode|verif\w*|otp|pin|confirm\w*|security|one[- ]time|log[- ]?in|sign[- ]?in)\b/i;
+
+const codeCandidate =
+  /(?<![\p{L}\p{N}_#$€£¥+@/=.,-]|[\d$€£¥]\s|\b(?:order|invoice|ticket|case|ref|reference|tracking|receipt|booking|account|customer|transaction)(?:\s(?:number|no|id))?[\s:.#]*)(?:\d{3}[ -]\d{3}|\d{4,8})(?![\p{L}\p{N}_@/%-]|[.,: -]\d|\s?(?:[$€£¥]|(?:USD|EUR|GBP)\b))/giu;
+
+const looksLikeYear = /^(?:19|20)\d\d$/;
+
+const findCode = (source: string, context = source) => {
+  if (!codeWord.test(context)) {
+    return undefined;
+  }
+  const codes = new Set(
+    [...source.matchAll(codeCandidate)]
+      .map(([match]) => match.replace(/\D/g, ""))
+      .filter((code) => !looksLikeYear.test(code)),
+  );
+  return codes.size === 1 ? [...codes][0] : undefined;
+};
+
+export const extractCode = (
+  subject: string,
+  preview: string,
+): string | undefined => {
+  const head =
+    preview.length < previewLength ? preview : preview.replace(/[\d -]+$/, "");
+  return findCode(subject) ?? findCode(head, `${subject} ${head}`);
 };
 
 const attachmentSize = (attachment: Attachment) =>
