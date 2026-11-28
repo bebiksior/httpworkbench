@@ -56,7 +56,7 @@ const readJson = async <T>(
 
 const providerUrl = (link: string, relativeTo = baseUrl) => {
   const url = URL.parse(link, relativeTo);
-  if (url?.origin !== baseUrl || url.username || url.password) {
+  if (url?.origin !== baseUrl || url.username !== "" || url.password !== "") {
     throw new PhoneProviderError("Textverified returned an unexpected link");
   }
   return url.href;
@@ -175,10 +175,14 @@ export const createTextverifiedProvider = (
       );
     }
     const body = await readJson(response, tokenSchema);
+    // expiresIn holds even when the local clock disagrees with Textverified's.
+    const expiries = [
+      toTimestamp(body.expiresAt),
+      body.expiresIn == null ? undefined : now() + body.expiresIn * 1000,
+    ].filter((at) => at !== undefined);
     token = {
       value: body.token,
-      expiresAt:
-        toTimestamp(body.expiresAt) ?? now() + (body.expiresIn ?? 0) * 1000,
+      expiresAt: expiries.length === 0 ? now() : Math.min(...expiries),
     };
     return token.value;
   };

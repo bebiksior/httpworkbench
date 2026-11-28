@@ -300,6 +300,56 @@ describe("Textverified provider", () => {
     expect(auths).toBe(2);
   });
 
+  test("renews the token by its lifetime when the local clock runs behind", async () => {
+    let auths = 0;
+    let now = 0;
+    const { fetchStub } = stubFetch((request) =>
+      request.url.endsWith("/auth")
+        ? json({
+            token: `token-${++auths}`,
+            expiresIn: 900,
+            expiresAt: new Date(now + 3_600_000).toISOString(),
+          })
+        : json(page([])),
+    );
+    const client = createTextverifiedProvider(
+      { username: "user", apiKey: "key" },
+      { fetch: fetchStub, now: () => now },
+    );
+    await client.listPhones();
+    now += 900_000;
+    await client.listPhones();
+    expect(auths).toBe(2);
+  });
+
+  test("sends the API key only to the Textverified sign-in endpoint", async () => {
+    const { fetchStub, requests } = stubFetch(
+      route("GET", "/api/pub/v2/reservations/rental/renewable", () =>
+        json(page([], "/api/pub/v2/reservations/rental/renewable?page=2")),
+      ),
+      route(
+        "GET",
+        "/api/pub/v2/reservations/rental/renewable?page=2",
+        () =>
+          new Response("", {
+            status: 302,
+            headers: { location: "https://evil.example/steal" },
+          }),
+      ),
+      route("GET", "/api/pub/v2/reservations/rental/nonrenewable", () =>
+        json(page([])),
+      ),
+    );
+
+    await expect(provider(fetchStub).listPhones()).rejects.toThrow("HTTP 302");
+    for (const request of requests) {
+      expect(new URL(request.url).origin).toBe(base);
+      expect(request.redirect).toBe("manual");
+      const signIn = new URL(request.url).pathname === "/api/pub/v2/auth";
+      expect(request.headers.get("x-api-key")).toBe(signIn ? "key-123" : null);
+    }
+  });
+
   test("paginates through archived rentals beyond twenty pages", async () => {
     const { fetchStub } = stubFetch((request) => {
       const url = new URL(request.url);
