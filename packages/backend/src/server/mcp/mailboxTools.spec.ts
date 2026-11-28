@@ -413,6 +413,8 @@ describe("MCP mailbox tools", () => {
         `From: me@${host}\nSender: ceo@example.org`,
         `From: me@${host}\nResent-From: ceo@example.org`,
         `Sender: me@${host}`,
+        `From: me@${host}\nBad Header Line\nFrom: ceo@example.org`,
+        `From: me@${host}\n\tFrom: ceo@example.org`,
       ]) {
         const spoofed = await call("send_raw_email", {
           mailboxId: id,

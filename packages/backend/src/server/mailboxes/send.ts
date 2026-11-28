@@ -134,9 +134,19 @@ const originatorHeaders = new Set([
   "resent-sender",
 ]);
 
+const countRawOriginatorLines = (raw: string) => {
+  const headerEnd = raw.indexOf("\r\n\r\n");
+  return (
+    raw
+      .slice(0, headerEnd === -1 ? raw.length : headerEnd)
+      .match(/^[ \t]*(?:resent-)?(?:from|sender)[ \t]*:/gim)?.length ?? 0
+  );
+};
+
 // Recipients' mail clients may show any From, Sender or Resent-* address, and
 // parsers disagree on which of several From headers wins, so every one is checked.
-const sendsOnlyFrom = (email: Email, host: string) => {
+// The raw line count catches headers the parser dropped after a malformed line.
+const sendsOnlyFrom = (email: Email, raw: string, host: string) => {
   const originators = email.headers.filter(({ key }) =>
     originatorHeaders.has(key.trim()),
   );
@@ -144,6 +154,7 @@ const sendsOnlyFrom = (email: Email, host: string) => {
     flattenAddresses(addressParser(value)),
   );
   return (
+    originators.length === countRawOriginatorLines(raw) &&
     originators.filter(({ key }) => key.trim() === "from").length === 1 &&
     addresses.length > 0 &&
     addresses.every(
@@ -160,7 +171,7 @@ export const sendRawMailFromMailbox = async (
   const raw = input.raw.replace(/\r\n|\r|\n/g, "\r\n");
   const email = await parseEmail(raw).catch(() => undefined);
   const host = mailboxHost(mailbox).toLowerCase();
-  if (email === undefined || !sendsOnlyFrom(email, host)) {
+  if (email === undefined || !sendsOnlyFrom(email, raw, host)) {
     return fail(
       `Use one From header, and only addresses at ${host} in From and Sender`,
       400,
