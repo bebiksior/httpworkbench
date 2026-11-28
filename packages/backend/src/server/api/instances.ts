@@ -4,19 +4,16 @@ import {
   CreateInstanceSchema,
   GUEST_OWNER_ID,
   InstanceDetailResponseSchema,
-  RecentLogsPageResponseSchema,
   RenameInstanceSchema,
   SetInstanceLockedSchema,
   SetInstancePublicSchema,
   UpdateInstanceSchema,
 } from "shared";
 import {
-  clearLogsForInstance,
   deleteUnlockedInstancesMatching,
   getInstanceById,
   getInstanceSummariesByOwner,
   getRecentLogsForInstancePage,
-  getLogsForInstancePage,
 } from "../../storage";
 import {
   apiKeyMissingScope,
@@ -31,27 +28,13 @@ import {
   createInstance,
   deleteOwnedInstance,
   extendInstance,
-  getOwnedInstance,
   renameInstance,
   replaceInstance,
   setInstanceLocked,
   setInstancePublic,
 } from "../instances/service";
 import type { InstanceServiceError } from "../instances/validation";
-import { clampLogLimit, decodeLogsCursor, encodeLogsCursor } from "../utils";
-
-const LogsQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(500).optional(),
-  cursor: z.string().max(256).optional(),
-  type: z.enum(["http", "dns", "smtp"]).optional(),
-  sinceTimestamp: z.coerce.number().int().min(0).optional(),
-});
-
-const RecentLogsQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(500).optional(),
-  cursor: z.string().max(256).optional(),
-  type: z.enum(["http", "dns", "smtp"]).optional(),
-});
+import { encodeLogsCursor } from "../utils";
 
 const booleanQuery = z
   .enum(["true", "false"])
@@ -70,7 +53,7 @@ const BulkDeleteQuerySchema = z.object({
 
 const INSTANCE_DETAIL_LOG_LIMIT = 100;
 
-const serviceErrorResponse = (error: InstanceServiceError) =>
+export const serviceErrorResponse = (error: InstanceServiceError) =>
   status(error.status, { error: error.message });
 
 export const instancesRoutes = new Elysia({ name: "routes/instances" })
@@ -258,119 +241,6 @@ export const instancesRoutes = new Elysia({ name: "routes/instances" })
         summary: "Extend instance expiration",
         description:
           "Extend the instance's expiration to the maximum lifetime from now. Instances without an expiration are unchanged.",
-      },
-    },
-  )
-  .get(
-    "/api/instances/:id/logs/recent",
-    async ({ params, query, request, cookie }) => {
-      const instance = getInstanceById(params.id);
-      if (instance === undefined || instance.ownerId === GUEST_OWNER_ID) {
-        return status(404, { error: "Not found" });
-      }
-      const access = await resolveOptionalAccess(
-        request,
-        readSessionCookie(cookie),
-      );
-      if (!canReadInstance({ instance, user: access?.user })) {
-        return status(404, { error: "Not found" });
-      }
-      if (!enforceApiKeyRateLimit(access)) {
-        return status(429, { error: "Rate limit exceeded" });
-      }
-      const publiclyReadable = canReadInstance({
-        instance,
-        user: undefined,
-      });
-      if (!publiclyReadable && apiKeyMissingScope(access, "logs:read")) {
-        return insufficientScopeResponse("logs:read");
-      }
-
-      const before =
-        query.cursor === undefined ? undefined : decodeLogsCursor(query.cursor);
-      if (query.cursor !== undefined && before === undefined) {
-        return status(400, { error: "Invalid cursor" });
-      }
-      const page = getRecentLogsForInstancePage({
-        instanceId: instance.id,
-        limit: clampLogLimit(query.limit),
-        before,
-        type: query.type,
-      });
-      return RecentLogsPageResponseSchema.parse({
-        logs: page.logs,
-        olderLogsCursor:
-          page.olderCursor === undefined
-            ? undefined
-            : encodeLogsCursor(page.olderCursor),
-      });
-    },
-    {
-      query: RecentLogsQuerySchema,
-      detail: {
-        tags: ["Logs"],
-        summary: "Read recent instance logs",
-        description:
-          "Read logs newest-page first and follow olderLogsCursor backward.",
-      },
-    },
-  )
-  .get(
-    "/api/instances/:id/logs",
-    ({ params, query, user }) => {
-      const current = getInstanceById(params.id);
-      if (current?.ownerId !== user.id) {
-        return status(404, { error: "Not found" });
-      }
-
-      const cursor =
-        query.cursor === undefined ? undefined : decodeLogsCursor(query.cursor);
-      if (query.cursor !== undefined && cursor === undefined) {
-        return status(400, { error: "Invalid cursor" });
-      }
-
-      const page = getLogsForInstancePage({
-        instanceId: params.id,
-        limit: clampLogLimit(query.limit),
-        cursor,
-        type: query.type,
-        sinceTimestamp: query.sinceTimestamp,
-      });
-      return {
-        logs: page.logs,
-        nextCursor:
-          page.nextCursor === undefined
-            ? undefined
-            : encodeLogsCursor(page.nextCursor),
-      };
-    },
-    {
-      scope: "logs:read",
-      query: LogsQuerySchema,
-      detail: {
-        tags: ["Logs"],
-        summary: "Read instance logs",
-        description:
-          "Read a page of HTTP/DNS/SMTP logs (oldest first). Page with nextCursor.",
-      },
-    },
-  )
-  .delete(
-    "/api/instances/:id/logs",
-    ({ params, user }) => {
-      const owned = getOwnedInstance(params.id, user.id);
-      if (!owned.ok) {
-        return serviceErrorResponse(owned.error);
-      }
-      clearLogsForInstance(params.id);
-      return { message: "Logs cleared" };
-    },
-    {
-      scope: "instances:write",
-      detail: {
-        tags: ["Logs"],
-        summary: "Clear instance logs",
-        description: "Permanently remove all logs for an owned instance.",
       },
     },
   )

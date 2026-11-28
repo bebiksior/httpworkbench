@@ -14,6 +14,7 @@ import {
   aiRoutes,
   apiKeysRoutes,
   guestInstancesRoutes,
+  instanceLogsRoutes,
   instancesRoutes,
   mailboxesRoutes,
   oauthRoutes,
@@ -93,6 +94,7 @@ export const buildApiServer = (port: number) => {
     .use(aiRoutes)
     .use(userRoutes)
     .use(instancesRoutes)
+    .use(instanceLogsRoutes)
     .use(guestInstancesRoutes)
     .use(webhooksRoutes)
     .use(apiKeysRoutes)

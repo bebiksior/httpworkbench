@@ -18,7 +18,8 @@ process.env.JWT_SECRET = "instance-routes-test-secret";
 const { issueAuthToken } = await import("../auth");
 const { createGuestInstance } = await import("../instances/guestService");
 const { instancesRoutes } = await import("./instances");
-const app = new Elysia().use(instancesRoutes);
+const { instanceLogsRoutes } = await import("./instanceLogs");
+const app = new Elysia().use(instancesRoutes).use(instanceLogsRoutes);
 let dataDir = "";
 
 const call = async (
