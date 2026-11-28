@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import type { Log } from "shared";
-import { computed, toRefs } from "vue";
+import { computed, defineAsyncComponent, toRefs } from "vue";
 import { useTimeAgo } from "@vueuse/core";
 import dayjs from "dayjs";
 import { HTTPLog } from "./components/HTTPLog";
 import { DNSLog } from "./components/DNSLog";
 import {
-  SMTPLog,
   smtpLogDisplayModes,
   useSmtpLogDisplay,
-} from "./components/SMTPLog";
+} from "./components/SMTPLog/useSmtpLogDisplay";
+
+const SMTPLog = defineAsyncComponent(() =>
+  import("./components/SMTPLog").then((module) => module.SMTPLog),
+);
 
 const props = defineProps<{
   log: Log;
