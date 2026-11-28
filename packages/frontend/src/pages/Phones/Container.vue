@@ -1,61 +1,31 @@
 <script setup lang="ts">
 import Button from "primevue/button";
 import Message from "primevue/message";
-import { useMediaQuery } from "@vueuse/core";
 import type { Phone, PhoneWake } from "shared";
-import { computed, ref } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { ref } from "vue";
+import { useRouter } from "vue-router";
 import { useNotify } from "@/composables";
-import {
-  usePhoneProviders,
-  usePhones,
-  useWakePhone,
-} from "@/queries/domains/usePhones";
+import { useWakePhone } from "@/queries/domains/usePhones";
 import { NotesDialog } from "./components/NotesDialog";
 import { PhoneList } from "./components/PhoneList";
 import { SmsList } from "./components/SmsList";
 import { Toolbar } from "./components/Toolbar";
 import { formatWakeWindow } from "./phone";
+import { usePhonesPage } from "./usePhonesPage";
 
-const route = useRoute();
 const router = useRouter();
 const notify = useNotify();
-const isWide = useMediaQuery("(min-width: 1024px)");
 
-const providersQuery = usePhoneProviders();
-const hasProvider = computed(
-  () => (providersQuery.data.value?.length ?? 0) > 0,
-);
-const { data: phones, isLoading, error, refetch } = usePhones(hasProvider);
-const phoneList = computed(() => phones.value ?? []);
-
-const selectedId = computed(() => {
-  const requested = route.query.phone;
-  if (typeof requested === "string" && requested !== "") {
-    return requested;
-  }
-  return isWide.value ? phoneList.value[0]?.id : undefined;
-});
-const selected = computed(() =>
-  phoneList.value.find((phone) => phone.id === selectedId.value),
-);
-
-// On the stacked phone layout an open number gets its own history entry so
-// Back returns to the list; the two-pane layout replaces it to keep history short.
-const selectPhone = (id: string | undefined) => {
-  const location = { query: id === undefined ? {} : { phone: id } };
-  if (isWide.value || selectedId.value === id) {
-    return router.replace(location);
-  }
-  if (id !== undefined) {
-    return selectedId.value === undefined
-      ? router.push(location)
-      : router.replace(location);
-  }
-  return router.options.history.state.back === router.resolve(location).fullPath
-    ? router.back()
-    : router.replace(location);
-};
+const {
+  showNoProvider,
+  phoneList,
+  isLoading,
+  error,
+  retry,
+  selectedId,
+  selected,
+  selectPhone,
+} = usePhonesPage();
 
 const wakeMutation = useWakePhone();
 const wakes = ref<Record<string, PhoneWake>>({});
@@ -81,7 +51,7 @@ const editingPhone = ref<Phone>();
 
 <template>
   <div
-    v-if="providersQuery.isSuccess.value && !hasProvider"
+    v-if="showNoProvider"
     class="flex h-full flex-col items-center justify-center gap-3 bg-surface-50 px-6 text-center dark:bg-surface-900"
   >
     <p class="font-medium text-surface-800 dark:text-surface-100">
@@ -117,26 +87,21 @@ const editingPhone = ref<Phone>();
       @edit-notes="editingPhone = selected"
     />
     <Message
-      v-if="error || providersQuery.error.value"
+      v-if="error"
       severity="error"
       :closable="false"
       class="m-3 flex items-center justify-between gap-4"
     >
-      <span class="flex-1">{{
-        (error ?? providersQuery.error.value)?.message
-      }}</span>
+      <span class="flex-1">{{ error.message }}</span>
       <Button
         label="Retry"
         size="small"
         text
         severity="contrast"
-        @click="error ? refetch() : providersQuery.refetch()"
+        @click="retry"
       />
     </Message>
-    <div
-      v-if="phoneList.length > 0 || (!error && !providersQuery.error.value)"
-      class="flex min-h-0 flex-1"
-    >
+    <div v-if="phoneList.length > 0 || !error" class="flex min-h-0 flex-1">
       <aside
         class="w-full min-w-0 flex-col border-r border-surface-200 bg-white lg:flex lg:w-[22rem] lg:shrink-0 xl:w-[26rem] dark:border-surface-700 dark:bg-surface-800"
         :class="selected ? 'hidden' : 'flex'"
@@ -144,7 +109,7 @@ const editingPhone = ref<Phone>();
         <PhoneList
           :phones="phoneList"
           :selected-id="selectedId"
-          :is-loading="providersQuery.isLoading.value || isLoading"
+          :is-loading="isLoading"
           @select="selectPhone"
         />
       </aside>

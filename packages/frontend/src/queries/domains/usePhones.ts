@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
 import type { PhoneProviderId, SavePhoneProviderInput } from "shared";
 import { phonesApi } from "@/api/domains/phones";
+import { ApiError } from "@/api/errors";
 import { queryKeys } from "../keys";
 
 const SMS_REFETCH_INTERVAL_MS = 4_000;
@@ -18,6 +19,10 @@ export const usePhones = (enabled: MaybeRefOrGetter<boolean>) =>
     queryKey: queryKeys.phones.all,
     queryFn: phonesApi.getAll,
     refetchInterval: PHONES_REFETCH_INTERVAL_MS,
+    // 409 means no provider or unreadable credentials; retrying cannot fix either.
+    retry: (failureCount, error) =>
+      !(error instanceof ApiError && error.statusCode === 409) &&
+      failureCount < 3,
     enabled: computed(() => toValue(enabled)),
   });
 
@@ -28,6 +33,15 @@ export const usePhoneSms = (id: MaybeRefOrGetter<string | undefined>) =>
     enabled: computed(() => toValue(id) !== undefined),
     refetchInterval: SMS_REFETCH_INTERVAL_MS,
   });
+
+export const usePrefetchPhoneSms = () => {
+  const queryClient = useQueryClient();
+  return (id: string) =>
+    queryClient.prefetchQuery({
+      queryKey: queryKeys.phones.sms(id),
+      queryFn: () => phonesApi.getSms(id),
+    });
+};
 
 export const useUpdatePhoneNotes = () => {
   const queryClient = useQueryClient();
