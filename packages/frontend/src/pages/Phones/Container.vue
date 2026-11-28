@@ -40,8 +40,22 @@ const selected = computed(() =>
   phoneList.value.find((phone) => phone.id === selectedId.value),
 );
 
-const selectPhone = (id: string | undefined) =>
-  router.replace({ query: id === undefined ? {} : { phone: id } });
+// On the stacked phone layout an open number gets its own history entry so
+// Back returns to the list; the two-pane layout replaces it to keep history short.
+const selectPhone = (id: string | undefined) => {
+  const location = { query: id === undefined ? {} : { phone: id } };
+  if (isWide.value || selectedId.value === id) {
+    return router.replace(location);
+  }
+  if (id !== undefined) {
+    return selectedId.value === undefined
+      ? router.push(location)
+      : router.replace(location);
+  }
+  return router.options.history.state.back === router.resolve(location).fullPath
+    ? router.back()
+    : router.replace(location);
+};
 
 const wakeMutation = useWakePhone();
 const wakes = ref<Record<string, PhoneWake>>({});
