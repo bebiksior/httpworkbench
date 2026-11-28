@@ -29,12 +29,12 @@ import {
   deleteInstance,
   getInstanceAccessMetadata,
   getInstanceById,
-  getInstanceSummariesByOwner,
   getServableInstanceById,
   getWebhookIdsForInstance,
   hasActiveInstance,
-  removeExpiredInstances,
 } from "./instances";
+import { removeExpiredInstances } from "./instanceExpiry";
+import { getInstanceSummariesByOwner } from "./instanceSummaries";
 import {
   acknowledgeAllUserNotices,
   getPendingNoticesForUser,
