@@ -4,6 +4,7 @@ import type { InstanceDetailResponse, Log } from "shared";
 import {
   MAX_RETAINED_RECENT_LOGS,
   parseStreamLog,
+  STREAM_FLUSH_INTERVAL_MS,
   useInstanceLogStream,
 } from "./useInstanceLogStream";
 
@@ -209,6 +210,31 @@ describe("instance log stream lifecycle", () => {
     expect(FakeWebSocket.instances).toHaveLength(2);
   });
 
+  test("batches bursts of streamed logs and drops them on ID changes", async () => {
+    const { app, id, logs } = mountStream();
+    const socket = FakeWebSocket.instances[0];
+    socket?.open();
+    socket?.message(JSON.stringify({ ...log, id: "first" }));
+    socket?.message(JSON.stringify({ ...log, id: "second" }));
+    socket?.message(JSON.stringify({ ...log, id: "third" }));
+    expect(logs()?.value.map(({ id }) => id)).toEqual(["first"]);
+
+    vi.advanceTimersByTime(STREAM_FLUSH_INTERVAL_MS);
+    expect(logs()?.value.map(({ id }) => id)).toEqual([
+      "third",
+      "second",
+      "first",
+    ]);
+
+    socket?.message(JSON.stringify({ ...log, id: "fourth" }));
+    socket?.message(JSON.stringify({ ...log, id: "stale" }));
+    id.value = "instance-2";
+    await nextTick();
+    vi.advanceTimersByTime(STREAM_FLUSH_INTERVAL_MS * 2);
+    expect(logs()?.value).toEqual([]);
+    app.unmount();
+  });
+
   test("refreshes the older cursor before compacting streamed logs", async () => {
     const refetch = vi.fn();
     const loadOlderPage = vi.fn(async () => ({ logs: [] }));
@@ -247,6 +273,7 @@ describe("instance log stream lifecycle", () => {
     for (let index = 1; index <= MAX_RETAINED_RECENT_LOGS + 1; index += 1) {
       socket?.message(JSON.stringify({ ...log, id: `log-${index}` }));
     }
+    vi.advanceTimersByTime(STREAM_FLUSH_INTERVAL_MS);
 
     expect(logs()?.value).toHaveLength(MAX_RETAINED_RECENT_LOGS);
     expect(finishCompaction).toBeDefined();
@@ -380,6 +407,7 @@ describe("instance log stream lifecycle", () => {
     for (let index = 1; index <= MAX_RETAINED_RECENT_LOGS - 3; index += 1) {
       socket?.message(JSON.stringify({ ...log, id: `stream-${index}` }));
     }
+    vi.advanceTimersByTime(STREAM_FLUSH_INTERVAL_MS);
     expect(logs()?.value).toHaveLength(MAX_RETAINED_RECENT_LOGS + 1);
     expect(
       logs()

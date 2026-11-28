@@ -5,6 +5,7 @@ import {
   nextTick,
   onBeforeUnmount,
   ref,
+  shallowRef,
   toValue,
   watch,
 } from "vue";
@@ -13,6 +14,7 @@ import { apiPaths } from "@/api/paths";
 const STREAM_OPEN_TIMEOUT_MS = 10_000;
 const STREAM_HEARTBEAT_INTERVAL_MS = 10_000;
 const STREAM_HEARTBEAT_TIMEOUT_MS = 25_000;
+export const STREAM_FLUSH_INTERVAL_MS = 50;
 export const MAX_RETAINED_RECENT_LOGS = 500;
 
 type OlderLogsPage = {
@@ -46,8 +48,8 @@ export const useInstanceLogStream = (
   const resolvedInstanceId = computed(() => toValue(instanceId));
   // Logs are kept newest-first so consumers do not need to reverse and copy the
   // complete collection after every streamed event.
-  const recentLogs = ref<Log[]>([]);
-  const explicitlyLoadedOlderLogs = ref<Log[]>([]);
+  const recentLogs = shallowRef<Log[]>([]);
+  const explicitlyLoadedOlderLogs = shallowRef<Log[]>([]);
   const streamLogs = computed(() => [
     ...recentLogs.value,
     ...explicitlyLoadedOlderLogs.value,
@@ -59,6 +61,8 @@ export const useInstanceLogStream = (
 
   let connection: WebSocket | undefined;
   let reconnectTimeout: ReturnType<typeof setTimeout> | undefined;
+  let flushTimeout: ReturnType<typeof setTimeout> | undefined;
+  let pendingStreamLogs: Log[] = [];
   let openTimeout: ReturnType<typeof setTimeout> | undefined;
   let healthInterval: ReturnType<typeof setInterval> | undefined;
   let reconnectAttempt = 0;
@@ -99,30 +103,29 @@ export const useInstanceLogStream = (
     explicitlyLoadedOlderLogs.value = [];
   };
 
-  const prependLog = (log: Log, requestCompaction = true) => {
-    if (logIds.has(log.id)) {
+  const prependLogs = (logs: readonly Log[], requestCompaction = true) => {
+    const added: Log[] = [];
+    for (const log of logs) {
+      if (logIds.has(log.id)) {
+        continue;
+      }
+      logIds.add(log.id);
+      added.push(log);
+    }
+    if (added.length === 0) {
       return;
     }
-    logIds.add(log.id);
-    const next = [log, ...recentLogs.value];
-    let shouldRequestCompaction = false;
-    if (next.length > MAX_RETAINED_RECENT_LOGS) {
-      const removed = next.pop();
-      if (removed !== undefined) {
-        logIds.delete(removed.id);
-      }
-      needsRetentionSnapshot.value = true;
-      shouldRequestCompaction = requestCompaction;
+    const next = [...added.reverse(), ...recentLogs.value];
+    const removed = next.splice(MAX_RETAINED_RECENT_LOGS);
+    for (const log of removed) {
+      logIds.delete(log.id);
     }
     recentLogs.value = next;
-    if (shouldRequestCompaction) {
-      void resyncLogs({ replaceSnapshot: true });
-    }
-  };
-
-  const mergeRecentLogs = (logs: readonly Log[]) => {
-    for (const log of logs) {
-      prependLog(log);
+    if (removed.length > 0) {
+      needsRetentionSnapshot.value = true;
+      if (requestCompaction) {
+        void resyncLogs({ replaceSnapshot: true });
+      }
     }
   };
 
@@ -225,7 +228,7 @@ export const useInstanceLogStream = (
             replaceLogs(snapshot.logs);
             olderLogsCursor.value = snapshot.olderLogsCursor;
           } else {
-            mergeRecentLogs(snapshot.logs);
+            prependLogs(snapshot.logs);
           }
         }
       } catch {
@@ -235,9 +238,7 @@ export const useInstanceLogStream = (
           resyncState = undefined;
         }
         if (generation === state.generation) {
-          for (const log of state.logs) {
-            prependLog(log, false);
-          }
+          prependLogs(state.logs, false);
           if (
             needsRetentionSnapshot.value &&
             (!state.replaceSnapshot || state.refreshed)
@@ -249,6 +250,39 @@ export const useInstanceLogStream = (
     })();
     return state.promise;
   }
+
+  const flushStreamLogs = () => {
+    const logs = pendingStreamLogs;
+    pendingStreamLogs = [];
+    prependLogs(logs);
+  };
+
+  const scheduleStreamFlush = () => {
+    flushTimeout = setTimeout(() => {
+      flushTimeout = undefined;
+      if (pendingStreamLogs.length > 0) {
+        flushStreamLogs();
+        scheduleStreamFlush();
+      }
+    }, STREAM_FLUSH_INTERVAL_MS);
+  };
+
+  // A busy stream would otherwise re-render the log list once per message.
+  const queueStreamLog = (log: Log) => {
+    pendingStreamLogs.push(log);
+    if (flushTimeout === undefined) {
+      flushStreamLogs();
+      scheduleStreamFlush();
+    }
+  };
+
+  const dropPendingStreamLogs = () => {
+    if (flushTimeout !== undefined) {
+      clearTimeout(flushTimeout);
+      flushTimeout = undefined;
+    }
+    pendingStreamLogs = [];
+  };
 
   const isStale = (id: string, expectedGeneration: number, ws?: WebSocket) =>
     generation !== expectedGeneration ||
@@ -354,7 +388,7 @@ export const useInstanceLogStream = (
         if (resyncState?.generation === expectedGeneration) {
           resyncState.logs.push(log);
         }
-        prependLog(log);
+        queueStreamLog(log);
       }
     };
     ws.onerror = () => {
@@ -391,6 +425,7 @@ export const useInstanceLogStream = (
     (id) => {
       generation += 1;
       reconnectAttempt = 0;
+      dropPendingStreamLogs();
       closeConnection();
       replaceLogs([]);
       olderLogsCursor.value = undefined;
@@ -413,7 +448,7 @@ export const useInstanceLogStream = (
         } else if (streamLogs.value.length === 0) {
           replaceLogs(value.logs);
         } else {
-          mergeRecentLogs(value.logs);
+          prependLogs(value.logs);
         }
         if (!hasLoadedOlderPages) {
           olderLogsCursor.value = value.olderLogsCursor;
@@ -471,6 +506,7 @@ export const useInstanceLogStream = (
 
   onBeforeUnmount(() => {
     generation += 1;
+    dropPendingStreamLogs();
     if (healthInterval !== undefined) clearInterval(healthInterval);
     document.removeEventListener("visibilitychange", onVisibilityChange);
     closeConnection();
