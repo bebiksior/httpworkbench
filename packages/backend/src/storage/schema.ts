@@ -1,5 +1,4 @@
 import type {
-  ApiKeyScope,
   InstanceRoute,
   LogType,
   MailDirection,
@@ -90,9 +89,7 @@ export const apiKeys = sqliteTable(
     name: text("name").notNull(),
     prefix: text("prefix").notNull(),
     secretHash: text("secretHash").notNull(),
-    scopesJson: text("scopesJson", { mode: "json" })
-      .$type<ApiKeyScope[]>()
-      .notNull(),
+    scopesJson: text("scopesJson").notNull(),
     createdAt: integer("createdAt", { mode: "number" }).notNull(),
     lastUsedAt: integer("lastUsedAt", { mode: "number" }),
     expiresAt: integer("expiresAt", { mode: "number" }),

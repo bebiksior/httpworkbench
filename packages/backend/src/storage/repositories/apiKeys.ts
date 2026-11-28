@@ -1,6 +1,7 @@
 import type { ApiKey, ApiKeyScope } from "shared";
-import { ApiKeySchema } from "shared";
+import { ApiKeySchema, ApiKeyScopeSchema } from "shared";
 import { asc, eq } from "drizzle-orm";
+import { z } from "zod";
 import { getDb } from "../db";
 import { apiKeys } from "../schema";
 
@@ -10,13 +11,27 @@ type ApiKeySecretRecord = ApiKey & {
   secretHash: string;
 };
 
+const ApiKeyScopesSchema = z.array(ApiKeyScopeSchema);
+
+// Migrations leave malformed legacy values alone; such a key grants nothing.
+const decodeScopes = (scopesJson: string): ApiKeyScope[] => {
+  let value: unknown;
+  try {
+    value = JSON.parse(scopesJson);
+  } catch {
+    return [];
+  }
+  const parsed = ApiKeyScopesSchema.safeParse(value);
+  return parsed.success ? parsed.data : [];
+};
+
 const toApiKey = (row: ApiKeyRow): ApiKey => {
   return ApiKeySchema.parse({
     id: row.id,
     userId: row.userId,
     name: row.name,
     prefix: row.prefix,
-    scopes: row.scopesJson,
+    scopes: decodeScopes(row.scopesJson),
     createdAt: row.createdAt,
     lastUsedAt: row.lastUsedAt ?? undefined,
     expiresAt: row.expiresAt ?? undefined,
@@ -46,7 +61,7 @@ export function addApiKey(input: {
     name: input.name,
     prefix: input.prefix,
     secretHash: input.secretHash,
-    scopesJson: input.scopes,
+    scopesJson: JSON.stringify(input.scopes),
     createdAt: input.createdAt,
     expiresAt: input.expiresAt ?? null,
   };
