@@ -9,4 +9,5 @@ export * from "./users";
 export * from "./webhooks";
 export * from "./localCredentials";
 export * from "./mailboxes";
+export * from "./mailMessages";
 export * from "./phoneProviders";

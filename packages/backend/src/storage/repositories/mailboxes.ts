@@ -11,18 +11,17 @@ import {
   max,
   or,
   sql,
+  type Placeholder,
 } from "drizzle-orm";
-import { getDb } from "../db";
+import { getDb, preparedStatement } from "../db";
 import { mailboxes, mailMessages } from "../schema";
-
-export * from "./mailMessages";
 
 type MailboxRow = typeof mailboxes.$inferSelect;
 
 export type MailboxRecord = Omit<Mailbox, "address">;
 export type MailboxSummaryRecord = Omit<MailboxSummary, "address">;
 
-const activeMailboxCondition = (now: number) =>
+const activeMailboxCondition = (now: number | Placeholder) =>
   or(isNull(mailboxes.expiresAt), gt(mailboxes.expiresAt, now));
 
 const toMailbox = (row: MailboxRow): MailboxRecord => ({
@@ -68,8 +67,21 @@ export function getMailboxById(id: string): MailboxRecord | undefined {
   return row === undefined ? undefined : toMailbox(row);
 }
 
+const activeMailboxIdStatement = preparedStatement((db) =>
+  db
+    .select({ id: mailboxes.id })
+    .from(mailboxes)
+    .where(
+      and(
+        eq(mailboxes.id, sql.placeholder("id")),
+        activeMailboxCondition(sql.placeholder("now")),
+      ),
+    )
+    .prepare(),
+);
+
 export function hasActiveMailbox(id: string): boolean {
-  return getMailboxById(id) !== undefined;
+  return activeMailboxIdStatement().get({ id, now: Date.now() }) !== undefined;
 }
 
 export function mailboxIdExists(id: string): boolean {

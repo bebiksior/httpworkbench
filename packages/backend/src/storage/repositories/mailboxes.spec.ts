@@ -5,17 +5,19 @@ import path from "node:path";
 import { closeDb, initDb } from "../db";
 import {
   addMailbox,
-  addMailMessage,
   getMailboxSummariesByOwner,
   hasActiveMailbox,
+  removeExpiredMailboxes,
+} from "./mailboxes";
+import {
+  addMailMessage,
   latestMailMessageSeq,
   listMailMessages,
   listMailMessagesAfter,
   MAX_MESSAGES_PER_MAILBOX,
-  removeExpiredMailboxes,
   setMailMessageRead,
   type MailMessageInsert,
-} from "./mailboxes";
+} from "./mailMessages";
 
 let dataDir = "";
 
