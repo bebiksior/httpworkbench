@@ -4,7 +4,7 @@ import Button from "primevue/button";
 import InputText from "primevue/inputtext";
 import Tag from "primevue/tag";
 import type { InstanceSummary } from "shared";
-import { computed, toRefs } from "vue";
+import { computed, onBeforeUnmount, toRefs, useTemplateRef } from "vue";
 import { useConfirmInline, useNotify } from "@/composables";
 import { config } from "@/config";
 import { useDeleteInstance } from "@/queries/domains/useInstances";
@@ -53,6 +53,17 @@ const handlePrefetch = () => {
   ]);
 };
 
+const card = useTemplateRef<HTMLElement>("card");
+// A confirmed delete removes this card; keep keyboard focus in the list.
+onBeforeUnmount(() => {
+  const item = card.value?.closest("li");
+  if (item?.contains(document.activeElement) !== true) {
+    return;
+  }
+  const neighbour = item.nextElementSibling ?? item.previousElementSibling;
+  neighbour?.querySelector<HTMLElement>("a[href]")?.focus();
+});
+
 const handleDeleteClick = (event: Event) => {
   if (instance.value.locked) {
     notify.error("Instance is locked");
@@ -77,6 +88,7 @@ const handleDeleteClick = (event: Event) => {
 
 <template>
   <article
+    ref="card"
     :class="[
       'relative select-none bg-white dark:bg-surface-800 border rounded-lg p-3 sm:p-5 transition-colors',
       instance.locked

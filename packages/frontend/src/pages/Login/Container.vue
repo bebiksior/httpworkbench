@@ -2,7 +2,7 @@
 import Button from "primevue/button";
 import InputText from "primevue/inputtext";
 import Message from "primevue/message";
-import { ref } from "vue";
+import { nextTick, ref, useTemplateRef } from "vue";
 import { useAuthStore } from "../../stores/auth";
 import { config } from "@/config";
 
@@ -11,15 +11,18 @@ const apiKey = ref("");
 const username = ref("");
 const password = ref("");
 const showApiKeyForm = ref(false);
+const apiKeyForm = useTemplateRef<HTMLFormElement>("apiKeyForm");
 
 const handleGuestLogin = () => {
   authStore.signInAsGuest();
   window.location.href = "/";
 };
 
-const openApiKeyForm = () => {
+const openApiKeyForm = async () => {
   authStore.clearError();
   showApiKeyForm.value = true;
+  await nextTick();
+  apiKeyForm.value?.querySelector("input")?.focus();
 };
 
 const handleApiKeyLogin = async () => {
@@ -125,6 +128,7 @@ const handlePasswordLogin = async () => {
       </Button>
       <form
         v-else
+        ref="apiKeyForm"
         class="flex flex-col gap-2 w-full"
         @submit.prevent="handleApiKeyLogin"
       >
@@ -162,6 +166,7 @@ const handlePasswordLogin = async () => {
         target="_blank"
         rel="noopener noreferrer"
         draggable="false"
+        aria-label="httpworkbench on GitHub"
         class="flex items-center gap-2 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 transition-colors mt-4"
       >
         <i class="pi pi-github text-xl" />

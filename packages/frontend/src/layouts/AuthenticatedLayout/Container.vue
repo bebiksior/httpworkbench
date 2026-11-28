@@ -134,6 +134,7 @@ const goLogin = async () => {
         <div class="flex justify-between h-16">
           <div class="flex min-w-0 items-center">
             <button
+              aria-label="httpworkbench home"
               @click="goHome"
               @auxclick="goHome"
               class="flex min-w-0 items-center gap-1.5 text-lg text-surface-900 dark:text-surface-0 hover:text-primary transition-colors font-mono cursor-pointer sm:gap-2 sm:text-xl"
