@@ -1,6 +1,22 @@
+import type { Address } from "postal-mime";
+import type { EmailAddress } from "shared";
+
 export type SmtpLogParts = { envelope: string; message: string };
 
-export type SmtpLogPreview = { html?: string; text?: string };
+export type SmtpLogAttachment = {
+  filename?: string;
+  mimeType: string;
+  sizeBytes: number;
+};
+
+export type SmtpLogPreview = {
+  from?: EmailAddress;
+  to: string[];
+  subject?: string;
+  attachments: SmtpLogAttachment[];
+  html?: string;
+  text?: string;
+};
 
 const findMessageSeparator = (raw: string) =>
   ["\r\n\r\n", "\n\n"]
@@ -20,14 +36,48 @@ export const splitSmtpLog = (raw: string): SmtpLogParts => {
   };
 };
 
+const flattenAddresses = (addresses: Address[]): EmailAddress[] =>
+  addresses.flatMap((entry) =>
+    entry.group === undefined
+      ? [{ name: entry.name, address: entry.address }]
+      : entry.group.map(({ name, address }) => ({ name, address })),
+  );
+
+const envelopeAddress = (envelope: string, command: string) => {
+  const address = new RegExp(`^${command}: <(.*)>$`, "m").exec(envelope)?.[1];
+  return address === undefined || address === "" ? undefined : address;
+};
+
+const nonEmpty = (value: string | undefined) =>
+  value?.trim() === "" ? undefined : value;
+
 export const parseSmtpLogPreview = async (
   raw: string,
 ): Promise<SmtpLogPreview> => {
   const { default: PostalMime } = await import("postal-mime");
-  const email = await PostalMime.parse(splitSmtpLog(raw).message, {
+  const { envelope, message } = splitSmtpLog(raw);
+  const email = await PostalMime.parse(message, {
     attachmentEncoding: "arraybuffer",
   });
-  const nonEmpty = (value: string | undefined) =>
-    value?.trim() === "" ? undefined : value;
-  return { html: nonEmpty(email.html), text: nonEmpty(email.text) };
+  const [from] = flattenAddresses(email.from === undefined ? [] : [email.from]);
+  const mailFrom = envelopeAddress(envelope, "MAIL FROM");
+  const to = flattenAddresses(email.to ?? []).map(({ address }) => address);
+  const rcptTo = envelopeAddress(envelope, "RCPT TO");
+  return {
+    from:
+      from ??
+      (mailFrom === undefined ? undefined : { name: "", address: mailFrom }),
+    to: to.length === 0 && rcptTo !== undefined ? [rcptTo] : to,
+    subject: nonEmpty(email.subject),
+    attachments: email.attachments.map((attachment) => ({
+      filename: attachment.filename ?? undefined,
+      mimeType: attachment.mimeType,
+      sizeBytes:
+        typeof attachment.content === "string"
+          ? attachment.content.length
+          : attachment.content.byteLength,
+    })),
+    html: nonEmpty(email.html),
+    text: nonEmpty(email.text),
+  };
 };

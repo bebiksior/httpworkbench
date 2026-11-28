@@ -56,4 +56,48 @@ describe("parseSmtpLogPreview", () => {
     expect(preview.html).toBeUndefined();
     expect(preview.text).toContain("just text");
   });
+
+  test("extracts the sender, recipients, subject and attachments", async () => {
+    const message = [
+      'From: "Alice Example" <alice@example.test>',
+      "To: b@abc.instances.example.test, c@abc.instances.example.test",
+      "Subject: =?UTF-8?Q?Invoice_=C3=A9t=C3=A9?=",
+      'Content-Type: multipart/mixed; boundary="b"',
+      "",
+      "--b",
+      "Content-Type: text/plain",
+      "",
+      "see attached",
+      "--b",
+      "Content-Type: application/pdf",
+      'Content-Disposition: attachment; filename="invoice.pdf"',
+      "Content-Transfer-Encoding: base64",
+      "",
+      "aGVsbG8gd29ybGQ=",
+      "--b--",
+      "",
+    ].join("\r\n");
+
+    const preview = await parseSmtpLogPreview(`${envelope}\n\n${message}`);
+
+    expect(preview).toMatchObject({
+      from: { name: "Alice Example", address: "alice@example.test" },
+      to: ["b@abc.instances.example.test", "c@abc.instances.example.test"],
+      subject: "Invoice été",
+      attachments: [
+        { filename: "invoice.pdf", mimeType: "application/pdf", sizeBytes: 11 },
+      ],
+    });
+  });
+
+  test("falls back to the envelope without From and To headers", async () => {
+    const preview = await parseSmtpLogPreview(`${envelope}\n\nprobe\r\n`);
+
+    expect(preview).toMatchObject({
+      from: { name: "", address: "a@example.test" },
+      to: ["b@abc.instances.example.test"],
+      subject: undefined,
+      attachments: [],
+    });
+  });
 });

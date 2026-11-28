@@ -2,6 +2,7 @@
 import { ref, shallowRef, toRefs, watch } from "vue";
 import { EmailFrame, RemoteContentNotice } from "@/components/EmailFrame";
 import { HttpEditor } from "@/components/HttpEditor";
+import { MessageSummary } from "./MessageSummary";
 import { loadSmtpLogRender, type SmtpLogRender } from "./smtpLogRender";
 import type { SmtpLogDisplayMode } from "./useSmtpLogDisplay";
 
@@ -44,6 +45,13 @@ watch(
 
 <template>
   <template v-if="mode === 'html'">
+    <MessageSummary
+      v-if="render"
+      :from="render.from"
+      :to="render.to"
+      :subject="render.subject"
+      :attachments="render.attachments"
+    />
     <RemoteContentNotice
       v-if="render?.email?.hasRemoteContent && !allowRemote"
       @load="allowRemote = true"

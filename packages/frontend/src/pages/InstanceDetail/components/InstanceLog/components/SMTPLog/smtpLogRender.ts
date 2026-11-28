@@ -1,16 +1,18 @@
 import { sanitizeEmail, type SanitizedEmail } from "@/components/EmailFrame";
-import { parseSmtpLogPreview } from "./smtpLogMessage";
+import { parseSmtpLogPreview, type SmtpLogPreview } from "./smtpLogMessage";
 
-export type SmtpLogRender = { email?: SanitizedEmail; text?: string };
+export type SmtpLogRender = Omit<SmtpLogPreview, "html"> & {
+  email?: SanitizedEmail;
+};
 
 const RENDER_CACHE_SIZE = 50;
 const renders = new Map<string, Promise<SmtpLogRender>>();
 
 const renderSmtpLog = async (raw: string): Promise<SmtpLogRender> => {
-  const { html, text } = await parseSmtpLogPreview(raw);
+  const { html, ...preview } = await parseSmtpLogPreview(raw);
   return {
+    ...preview,
     email: html === undefined ? undefined : await sanitizeEmail(html),
-    text,
   };
 };
 
