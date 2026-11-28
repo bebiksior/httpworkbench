@@ -19,7 +19,7 @@ const emit = defineEmits<{ remove: [index: number] }>();
       }}</span>
       <button
         type="button"
-        class="flex size-5 shrink-0 items-center justify-center rounded text-surface-400 transition-colors duration-150 hover:bg-surface-100 hover:text-surface-700 dark:hover:bg-surface-700 dark:hover:text-surface-100"
+        class="flex size-8 shrink-0 items-center sm:size-5 justify-center rounded text-surface-400 transition-colors duration-150 hover:bg-surface-100 hover:text-surface-700 dark:hover:bg-surface-700 dark:hover:text-surface-100"
         :aria-label="`Remove ${file.name}`"
         @click="emit('remove', index)"
       >

@@ -24,7 +24,7 @@ const attachmentHref = (index: number) =>
       :key="attachment.index"
       :href="attachmentHref(attachment.index)"
       download
-      class="inline-flex max-w-64 items-center gap-2 rounded-md border border-surface-200 px-2.5 py-1.5 text-xs text-surface-700 transition-colors duration-150 hover:border-surface-400 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-200 dark:hover:border-surface-500 dark:hover:bg-surface-700/40"
+      class="inline-flex max-w-64 items-center gap-2 rounded-md border border-surface-200 px-2.5 py-2 text-xs sm:py-1.5 text-surface-700 transition-colors duration-150 hover:border-surface-400 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-200 dark:hover:border-surface-500 dark:hover:bg-surface-700/40"
     >
       <i
         class="pi pi-paperclip text-[11px] text-surface-400"

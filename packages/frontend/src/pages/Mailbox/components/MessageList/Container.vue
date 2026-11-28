@@ -51,7 +51,7 @@ const folders: { id: MailFolder; label: string }[] = [
         type="button"
         role="tab"
         :aria-selected="folder === entry.id"
-        class="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md text-sm font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-primary"
+        class="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-md text-sm font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-primary"
         :class="
           folder === entry.id
             ? 'bg-surface-100 text-surface-900 dark:bg-surface-700 dark:text-surface-0'

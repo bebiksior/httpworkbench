@@ -114,7 +114,7 @@ const copyAddress = () => copy(props.mailbox.address);
       </p>
       <button
         type="button"
-        class="group/address flex max-w-full items-center gap-1.5 rounded font-mono text-xs text-surface-500 transition-colors duration-150 hover:text-surface-900 focus-visible:outline-2 focus-visible:outline-primary dark:text-surface-400 dark:hover:text-surface-0"
+        class="group/address -my-1 flex max-w-full items-center gap-1.5 rounded py-1 font-mono text-xs text-surface-500 transition-colors duration-150 hover:text-surface-900 focus-visible:outline-2 focus-visible:outline-primary dark:text-surface-400 dark:hover:text-surface-0"
         :title="`Copy ${mailbox.address}`"
         @click="copyAddress"
       >

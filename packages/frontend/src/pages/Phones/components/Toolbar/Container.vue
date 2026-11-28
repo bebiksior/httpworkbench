@@ -47,7 +47,7 @@ const copyNumber = () => {
     <div v-if="phone" class="min-w-0 flex-1 pl-2 lg:pl-0">
       <button
         type="button"
-        class="group/number flex max-w-full items-center gap-1.5 rounded font-mono text-[15px] leading-tight font-semibold text-surface-900 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-primary dark:text-surface-0"
+        class="group/number -my-1 flex max-w-full items-center gap-1.5 rounded py-1 font-mono text-[15px] leading-tight font-semibold text-surface-900 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-primary dark:text-surface-0"
         :title="`Copy ${phone.number}`"
         @click="copyNumber"
       >

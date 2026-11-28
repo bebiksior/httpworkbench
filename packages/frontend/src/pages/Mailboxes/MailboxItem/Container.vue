@@ -126,7 +126,7 @@ const deleteMailbox = (event: Event) => {
           severity="secondary"
           outlined
           size="small"
-          class="shrink-0"
+          class="size-9! shrink-0"
           :aria-label="copied ? 'Copied' : 'Copy address'"
           v-tooltip.top="'Copy address'"
           @click="copyAddress"
@@ -146,7 +146,7 @@ const deleteMailbox = (event: Event) => {
             severity="danger"
             outlined
             size="small"
-            class="shrink-0"
+            class="size-9! shrink-0"
             aria-label="Delete mailbox"
             :disabled="mailbox.locked || deleteMutation.isPending.value"
             @click="deleteMailbox"

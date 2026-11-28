@@ -54,7 +54,6 @@ const date = computed(() =>
           severity="secondary"
           text
           rounded
-          size="small"
           aria-label="Reply"
           v-tooltip.bottom="'Reply'"
           @click="emit('reply')"
@@ -65,7 +64,6 @@ const date = computed(() =>
           severity="secondary"
           text
           rounded
-          size="small"
           aria-label="Delete message"
           v-tooltip.bottom="'Delete'"
           :loading="isDeleting"
@@ -113,7 +111,7 @@ const date = computed(() =>
           type="button"
           role="tab"
           :aria-selected="mode === entry.id"
-          class="h-6 rounded px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-primary"
+          class="h-8 rounded px-2.5 text-xs font-medium sm:h-6 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-primary"
           :class="
             mode === entry.id
               ? 'bg-white text-surface-900 shadow-sm dark:bg-surface-700 dark:text-surface-0'

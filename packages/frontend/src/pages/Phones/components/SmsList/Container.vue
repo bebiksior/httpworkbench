@@ -57,7 +57,7 @@ const isCopied = (id: string) => copied.value && copiedId.value === id;
       </p>
       <button
         type="button"
-        class="inline-flex max-w-full items-center rounded-md px-2 py-1 font-mono text-xs text-surface-500 transition-colors duration-150 hover:bg-surface-100 hover:text-surface-900 focus-visible:outline-2 focus-visible:outline-primary dark:text-surface-400 dark:hover:bg-surface-700/50 dark:hover:text-surface-0"
+        class="inline-flex max-w-full items-center rounded-md px-2 py-2 font-mono text-xs text-surface-500 transition-colors duration-150 hover:bg-surface-100 hover:text-surface-900 focus-visible:outline-2 focus-visible:outline-primary dark:text-surface-400 dark:hover:bg-surface-700/50 dark:hover:text-surface-0"
         :title="`Copy ${phone.number}`"
         @click="copyValue('number', phone.number)"
       >
@@ -105,7 +105,7 @@ const isCopied = (id: string) => copied.value && copiedId.value === id;
             <button
               v-if="sms.parsedCode"
               type="button"
-              class="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-surface-200 px-2 py-1 font-mono text-sm font-semibold text-surface-900 transition-colors duration-150 hover:border-surface-400 hover:bg-surface-50 focus-visible:outline-2 focus-visible:outline-primary dark:border-surface-700 dark:text-surface-0 dark:hover:border-surface-500 dark:hover:bg-surface-700/40"
+              class="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-surface-200 px-2 py-1.5 font-mono text-sm font-semibold text-surface-900 transition-colors duration-150 hover:border-surface-400 hover:bg-surface-50 focus-visible:outline-2 focus-visible:outline-primary dark:border-surface-700 dark:text-surface-0 dark:hover:border-surface-500 dark:hover:bg-surface-700/40"
               :aria-label="isCopied(sms.id) ? 'Copied' : 'Copy code'"
               v-tooltip.left="'Copy code'"
               @click="copyValue(sms.id, sms.parsedCode)"
