@@ -1,15 +1,23 @@
 <script setup lang="ts">
 import Button from "primevue/button";
 import Skeleton from "primevue/skeleton";
-import { toRefs } from "vue";
+import { defineAsyncComponent, h, toRefs } from "vue";
 import { EmailFrame, RemoteContentNotice } from "@/components/EmailFrame";
-import { HttpEditor } from "@/components/HttpEditor";
 import { useNotify } from "@/composables";
 import { useDeleteMessage } from "@/queries/domains/useMailboxes";
 import { replyDraft, type ComposeDraft } from "../../mail";
 import { AttachmentList } from "./AttachmentList";
 import { MessageHeader } from "./MessageHeader";
 import { useMessageView } from "./useMessageView";
+
+const sourcePlaceholder = () => h(Skeleton, { width: "100%", height: "12rem" });
+// The editor chunk is large and only the Source view needs it.
+const HttpEditor = defineAsyncComponent({
+  loader: () =>
+    import("@/components/HttpEditor").then((module) => module.HttpEditor),
+  loadingComponent: sourcePlaceholder,
+  delay: 0,
+});
 
 const props = defineProps<{
   mailboxId: string;
