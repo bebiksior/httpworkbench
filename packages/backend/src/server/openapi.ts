@@ -38,6 +38,8 @@ const description = [
   "| `phones:read` | List phone numbers and read their SMS |",
   "| `phones:write` | Update phone notes and wake lines |",
   "",
+  "A key created without a scope list gets every scope this server offers. Signing in to the dashboard with a key requires all of them, so a key made before mail sending was turned on needs to be recreated for that.",
+  "",
   "A key only acts on instances, mailboxes and phones owned by its user; others return `404`.",
 ].join("\n");
 

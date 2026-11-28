@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { API_KEY_SCOPES } from "./apiKeyScopes";
 import { InstanceRouteSchema } from "./routes";
 
 export const UserRecordSchema = z.object({
@@ -72,18 +73,7 @@ export const WebhookSchema = z.object({
 
 export type Webhook = z.infer<typeof WebhookSchema>;
 
-export const ApiKeyScopeSchema = z.union([
-  z.literal("instances:read"),
-  z.literal("instances:write"),
-  z.literal("instances:delete"),
-  z.literal("logs:read"),
-  z.literal("logs:stream"),
-  z.literal("mailboxes:read"),
-  z.literal("mailboxes:write"),
-  z.literal("mailboxes:send"),
-  z.literal("phones:read"),
-  z.literal("phones:write"),
-]);
+export const ApiKeyScopeSchema = z.enum(API_KEY_SCOPES);
 
 export type ApiKeyScope = z.infer<typeof ApiKeyScopeSchema>;
 

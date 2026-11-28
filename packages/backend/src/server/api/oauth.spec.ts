@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Elysia } from "elysia";
+import type { ApiKeyScope } from "shared";
 import {
   closeDb,
   getLocalCredentialsByUsername,
@@ -181,6 +182,61 @@ describe("password sign-in", () => {
     expect(crossOrigin.status).toBe(403);
     expect(crossOrigin.headers.get("set-cookie")).toBeNull();
     expect((await apiKeySignIn("https://workbench.example")).status).toBe(200);
+  });
+
+  test("signs in with a key holding every scope offered while mail is off", async () => {
+    const credentials = getLocalCredentialsByUsername("admin");
+    if (credentials === undefined) {
+      throw new Error("Expected seeded credentials");
+    }
+    const apiKeySignIn = (scopes?: ApiKeyScope[]) => {
+      const { secret } = createApiKeyForUser({
+        userId: credentials.userId,
+        name: "dashboard",
+        scopes,
+      });
+      return call("/api/auth/api-key", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ apiKey: secret }),
+      });
+    };
+    const offered: ApiKeyScope[] = [
+      "instances:read",
+      "instances:write",
+      "instances:delete",
+      "logs:read",
+      "logs:stream",
+      "phones:read",
+      "phones:write",
+    ];
+
+    const signedIn = await apiKeySignIn(offered);
+    expect(signedIn.status).toBe(200);
+    const user = await call("/api/user", {
+      headers: { cookie: sessionCookie(signedIn) },
+    });
+    expect(user.status).toBe(200);
+
+    expect((await apiKeySignIn()).status).toBe(200);
+    expect(
+      (await apiKeySignIn(offered.filter((scope) => scope !== "phones:write")))
+        .status,
+    ).toBe(403);
+  });
+
+  test("creates keys with only the scopes this deployment offers by default", () => {
+    const credentials = getLocalCredentialsByUsername("admin");
+    if (credentials === undefined) {
+      throw new Error("Expected seeded credentials");
+    }
+    const { apiKey } = createApiKeyForUser({
+      userId: credentials.userId,
+      name: "default",
+    });
+    expect(apiKey.scopes.some((scope) => scope.startsWith("mailboxes:"))).toBe(
+      false,
+    );
   });
 
   test("disables Google sign-in", async () => {

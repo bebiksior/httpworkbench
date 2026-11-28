@@ -1,5 +1,7 @@
 import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
 import type { ApiKey, ApiKeyScope, User } from "shared";
+import { availableApiKeyScopes, hasEveryAvailableApiKeyScope } from "shared";
+import { mailSendingConfig, smtpConfig } from "../config";
 import {
   addApiKey,
   getActiveApiKeyByPrefix,
@@ -14,18 +16,10 @@ if (keyHashSecret === undefined || keyHashSecret === "") {
   throw new Error("JWT_SECRET must be set");
 }
 
-export const API_KEY_SCOPES = [
-  "instances:read",
-  "instances:write",
-  "instances:delete",
-  "logs:read",
-  "logs:stream",
-  "mailboxes:read",
-  "mailboxes:write",
-  "mailboxes:send",
-  "phones:read",
-  "phones:write",
-] as const satisfies ApiKeyScope[];
+const scopeFeatures = {
+  smtpEnabled: smtpConfig.smtpEnabled,
+  smtpSendingEnabled: mailSendingConfig.enabled,
+};
 
 export type ApiKeyAuthContext = {
   apiKey: ApiKey;
@@ -97,7 +91,7 @@ export const createApiKeyForUser = (input: {
     name: input.name,
     prefix: keySecret.prefix,
     secretHash: hashApiKeySecret(keySecret.secret),
-    scopes: input.scopes ?? [...API_KEY_SCOPES],
+    scopes: input.scopes ?? availableApiKeyScopes(scopeFeatures),
     createdAt: Date.now(),
     expiresAt: input.expiresAt,
   });
@@ -181,4 +175,4 @@ export const hasApiKeyScope = (apiKey: ApiKey, scope: ApiKeyScope): boolean => {
 };
 
 export const hasAllApiKeyScopes = (apiKey: ApiKey) =>
-  API_KEY_SCOPES.every((scope) => hasApiKeyScope(apiKey, scope));
+  hasEveryAvailableApiKeyScope(apiKey.scopes, scopeFeatures);

@@ -1,34 +1,32 @@
 import type { ApiKeyScope } from "shared";
+import { availableApiKeyScopes, hasEveryAvailableApiKeyScope } from "shared";
 import { config } from "@/config";
 
-export const scopeOptions: Array<{ value: ApiKeyScope; label: string }> = [
-  { value: "instances:read", label: "Read instances" },
-  { value: "instances:write", label: "Create and update instances" },
-  { value: "instances:delete", label: "Delete instances" },
-  { value: "logs:read", label: "Read logs" },
-  { value: "logs:stream", label: "Watch logs" },
-  ...(config.smtpEnabled
-    ? ([
-        { value: "mailboxes:read", label: "Read mail" },
-        { value: "mailboxes:write", label: "Manage mailboxes" },
-      ] as const)
-    : []),
-  ...(config.smtpSendingEnabled
-    ? ([{ value: "mailboxes:send", label: "Send mail" }] as const)
-    : []),
-  { value: "phones:read", label: "Read phones and SMS" },
-  { value: "phones:write", label: "Manage phones" },
-];
+const scopeLabels: Record<ApiKeyScope, string> = {
+  "instances:read": "Read instances",
+  "instances:write": "Create and update instances",
+  "instances:delete": "Delete instances",
+  "logs:read": "Read logs",
+  "logs:stream": "Watch logs",
+  "mailboxes:read": "Read mail",
+  "mailboxes:write": "Manage mailboxes",
+  "mailboxes:send": "Send mail",
+  "phones:read": "Read phones and SMS",
+  "phones:write": "Manage phones",
+};
+
+export const scopeOptions = availableApiKeyScopes(config).map((scope) => ({
+  value: scope,
+  label: scopeLabels[scope],
+}));
 
 export const formatScopes = (scopes: ApiKeyScope[]) => {
-  if (scopeOptions.every((scope) => scopes.includes(scope.value))) {
+  if (hasEveryAvailableApiKeyScope(scopes, config)) {
     return "All";
   }
 
-  return scopes
-    .map(
-      (scope) => scopeOptions.find((option) => option.value === scope)?.label,
-    )
-    .filter((scope): scope is string => scope !== undefined)
+  return scopeOptions
+    .filter((option) => scopes.includes(option.value))
+    .map((option) => option.label)
     .join(", ");
 };
