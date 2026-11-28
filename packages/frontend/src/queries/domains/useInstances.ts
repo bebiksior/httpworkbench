@@ -54,15 +54,22 @@ export const loadGuestInstanceSummaries = async (
   return pages.flat();
 };
 
-const requireGuestToken = (
-  getToken: (id: string) => string | undefined,
-  id: string,
-) => {
-  const token = getToken(id);
-  if (token === undefined) {
-    throw new ForbiddenError("Guest instance credentials are missing");
-  }
-  return token;
+const useInstanceAccess = () => {
+  const guestInstancesStore = useGuestInstancesStore();
+  const { isGuest } = storeToRefs(useAuthStore());
+  const guestToken = (id: string) => {
+    const token = guestInstancesStore.getToken(id);
+    if (token === undefined) {
+      throw new ForbiddenError("Guest instance credentials are missing");
+    }
+    return token;
+  };
+  return {
+    queryClient: useQueryClient(),
+    isGuest,
+    guestInstancesStore,
+    guestToken,
+  };
 };
 
 export const useInstances = (options?: InstancesOptions) => {
@@ -113,10 +120,7 @@ export const useInstances = (options?: InstancesOptions) => {
 };
 
 export const useCreateInstance = () => {
-  const queryClient = useQueryClient();
-  const authStore = useAuthStore();
-  const guestInstancesStore = useGuestInstancesStore();
-  const { isGuest } = storeToRefs(authStore);
+  const { queryClient, isGuest, guestInstancesStore } = useInstanceAccess();
 
   return useMutation({
     mutationFn: async (input: CreateInstanceInput) => {
@@ -149,10 +153,8 @@ const getCloneLabel = (label: string) => {
 };
 
 export const useCloneInstance = () => {
-  const queryClient = useQueryClient();
-  const authStore = useAuthStore();
-  const guestInstancesStore = useGuestInstancesStore();
-  const { isGuest } = storeToRefs(authStore);
+  const { queryClient, isGuest, guestInstancesStore, guestToken } =
+    useInstanceAccess();
 
   return useMutation({
     mutationFn: async (source: Instance | InstanceSummary) => {
@@ -161,10 +163,7 @@ export const useCloneInstance = () => {
           ? source
           : (
               await (isGuest.value
-                ? guestInstancesApi.getById(
-                    source.id,
-                    requireGuestToken(guestInstancesStore.getToken, source.id),
-                  )
+                ? guestInstancesApi.getById(source.id, guestToken(source.id))
                 : instancesApi.getById(source.id))
             ).instance;
       if (isGuest.value) {
@@ -196,19 +195,12 @@ export const useCloneInstance = () => {
 };
 
 export const useUpdateInstance = () => {
-  const queryClient = useQueryClient();
-  const authStore = useAuthStore();
-  const guestInstancesStore = useGuestInstancesStore();
-  const { isGuest } = storeToRefs(authStore);
+  const { queryClient, isGuest, guestToken } = useInstanceAccess();
 
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: UpdateInstanceInput }) => {
       if (isGuest.value) {
-        return guestInstancesApi.update(
-          id,
-          requireGuestToken(guestInstancesStore.getToken, id),
-          input,
-        );
+        return guestInstancesApi.update(id, guestToken(id), input);
       }
       return instancesApi.update(id, input);
     },
@@ -219,18 +211,13 @@ export const useUpdateInstance = () => {
 };
 
 export const useDeleteInstance = () => {
-  const queryClient = useQueryClient();
-  const authStore = useAuthStore();
-  const guestInstancesStore = useGuestInstancesStore();
-  const { isGuest } = storeToRefs(authStore);
+  const { queryClient, isGuest, guestInstancesStore, guestToken } =
+    useInstanceAccess();
 
   return useMutation({
     mutationFn: (id: string) => {
       if (isGuest.value) {
-        return guestInstancesApi.delete(
-          id,
-          requireGuestToken(guestInstancesStore.getToken, id),
-        );
+        return guestInstancesApi.delete(id, guestToken(id));
       }
       return instancesApi.delete(id);
     },
@@ -259,10 +246,8 @@ export const useDeleteInstance = () => {
 };
 
 export const useDeleteAllInstances = () => {
-  const queryClient = useQueryClient();
-  const authStore = useAuthStore();
-  const guestInstancesStore = useGuestInstancesStore();
-  const { isGuest } = storeToRefs(authStore);
+  const { queryClient, isGuest, guestInstancesStore, guestToken } =
+    useInstanceAccess();
 
   return useMutation({
     mutationFn: async (unlockedIds: string[]) => {
@@ -270,10 +255,7 @@ export const useDeleteAllInstances = () => {
         return instancesApi.deleteAllUnlocked();
       }
       for (const id of unlockedIds) {
-        await guestInstancesApi.delete(
-          id,
-          requireGuestToken(guestInstancesStore.getToken, id),
-        );
+        await guestInstancesApi.delete(id, guestToken(id));
         guestInstancesStore.forgetInstance(id);
       }
       return unlockedIds.length;
@@ -283,10 +265,7 @@ export const useDeleteAllInstances = () => {
 };
 
 export const useClearLogs = () => {
-  const queryClient = useQueryClient();
-  const authStore = useAuthStore();
-  const guestInstancesStore = useGuestInstancesStore();
-  const { isGuest } = storeToRefs(authStore);
+  const { queryClient, isGuest, guestToken } = useInstanceAccess();
 
   return useMutation({
     onMutate: async (id) => {
@@ -307,10 +286,7 @@ export const useClearLogs = () => {
     },
     mutationFn: (id: string) => {
       if (isGuest.value) {
-        return guestInstancesApi.clearLogs(
-          id,
-          requireGuestToken(guestInstancesStore.getToken, id),
-        );
+        return guestInstancesApi.clearLogs(id, guestToken(id));
       }
       return instancesApi.clearLogs(id);
     },
@@ -325,9 +301,7 @@ export const useClearLogs = () => {
 };
 
 export const useExtendInstance = () => {
-  const queryClient = useQueryClient();
-  const authStore = useAuthStore();
-  const { isGuest } = storeToRefs(authStore);
+  const { queryClient, isGuest } = useInstanceAccess();
 
   return useMutation({
     mutationFn: async (id: string) => {
@@ -343,9 +317,7 @@ export const useExtendInstance = () => {
 };
 
 export const useRenameInstance = () => {
-  const queryClient = useQueryClient();
-  const authStore = useAuthStore();
-  const { isGuest } = storeToRefs(authStore);
+  const { queryClient, isGuest } = useInstanceAccess();
 
   return useMutation({
     mutationFn: async ({
@@ -367,20 +339,13 @@ export const useRenameInstance = () => {
 };
 
 export const useSetInstanceLocked = () => {
-  const queryClient = useQueryClient();
-  const authStore = useAuthStore();
-  const guestInstancesStore = useGuestInstancesStore();
-  const { isGuest } = storeToRefs(authStore);
+  const { queryClient, isGuest, guestToken } = useInstanceAccess();
 
   return useMutation({
     mutationFn: async ({ id, locked }: { id: string; locked: boolean }) => {
       const input: SetInstanceLockedInput = { locked };
       if (isGuest.value) {
-        return guestInstancesApi.setLocked(
-          id,
-          requireGuestToken(guestInstancesStore.getToken, id),
-          input,
-        );
+        return guestInstancesApi.setLocked(id, guestToken(id), input);
       }
       return instancesApi.setLocked(id, input);
     },
@@ -391,9 +356,7 @@ export const useSetInstanceLocked = () => {
 };
 
 export const useSetInstancePublic = () => {
-  const queryClient = useQueryClient();
-  const authStore = useAuthStore();
-  const { isGuest } = storeToRefs(authStore);
+  const { queryClient, isGuest } = useInstanceAccess();
 
   return useMutation({
     mutationFn: async ({ id, isPublic }: { id: string; isPublic: boolean }) => {
