@@ -33,8 +33,8 @@ import {
   setInstanceLocked,
   setInstancePublic,
 } from "../instances/service";
-import type { InstanceServiceError } from "../instances/validation";
 import { encodeLogsCursor } from "../utils";
+import { errorResponse } from "./serviceResponse";
 
 const booleanQuery = z
   .enum(["true", "false"])
@@ -52,9 +52,6 @@ const BulkDeleteQuerySchema = z.object({
 });
 
 const INSTANCE_DETAIL_LOG_LIMIT = 100;
-
-export const serviceErrorResponse = (error: InstanceServiceError) =>
-  status(error.status, { error: error.message });
 
 export const instancesRoutes = new Elysia({ name: "routes/instances" })
   .use(authPlugin)
@@ -79,7 +76,7 @@ export const instancesRoutes = new Elysia({ name: "routes/instances" })
       });
       return result.ok
         ? status(201, result.value)
-        : serviceErrorResponse(result.error);
+        : errorResponse(result.error);
     },
     {
       scope: "instances:write",
@@ -193,7 +190,7 @@ export const instancesRoutes = new Elysia({ name: "routes/instances" })
         routes: body.routes,
         webhookIds: body.webhookIds,
       });
-      return result.ok ? result.value : serviceErrorResponse(result.error);
+      return result.ok ? result.value : errorResponse(result.error);
     },
     {
       scope: "instances:write",
@@ -212,9 +209,7 @@ export const instancesRoutes = new Elysia({ name: "routes/instances" })
         instanceId: params.id,
         ownerId: user.id,
       });
-      return result.ok
-        ? { message: "Deleted" }
-        : serviceErrorResponse(result.error);
+      return result.ok ? { message: "Deleted" } : errorResponse(result.error);
     },
     {
       scope: "instances:delete",
@@ -232,7 +227,7 @@ export const instancesRoutes = new Elysia({ name: "routes/instances" })
         instanceId: params.id,
         ownerId: user.id,
       });
-      return result.ok ? result.value : serviceErrorResponse(result.error);
+      return result.ok ? result.value : errorResponse(result.error);
     },
     {
       scope: "instances:write",
@@ -252,7 +247,7 @@ export const instancesRoutes = new Elysia({ name: "routes/instances" })
         ownerId: user.id,
         label: body.label,
       });
-      return result.ok ? result.value : serviceErrorResponse(result.error);
+      return result.ok ? result.value : errorResponse(result.error);
     },
     {
       scope: "instances:write",
@@ -272,7 +267,7 @@ export const instancesRoutes = new Elysia({ name: "routes/instances" })
         ownerId: user.id,
         locked: body.locked,
       });
-      return result.ok ? result.value : serviceErrorResponse(result.error);
+      return result.ok ? result.value : errorResponse(result.error);
     },
     {
       scope: "instances:write",
@@ -293,7 +288,7 @@ export const instancesRoutes = new Elysia({ name: "routes/instances" })
         ownerId: user.id,
         public: body.public,
       });
-      return result.ok ? result.value : serviceErrorResponse(result.error);
+      return result.ok ? result.value : errorResponse(result.error);
     },
     {
       scope: "instances:write",

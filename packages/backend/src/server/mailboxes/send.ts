@@ -13,7 +13,7 @@ import { composeMessage } from "./compose";
 import { deliverMail } from "./delivery";
 import { storeMailMessage } from "./messages";
 import { flattenAddresses, htmlToText, parseEmail } from "./parse";
-import { fail, type MailboxServiceResult } from "./result";
+import { fail, type ServiceResult } from "../serviceResult";
 
 const instancesDomain = smtpConfig.instancesDomain;
 const sendsPerHour = 30;
@@ -45,7 +45,7 @@ const replyHeaders = async (
   };
 };
 
-type SendResult = MailboxServiceResult<{
+type SendResult = ServiceResult<{
   message: MailMessageSummary;
   rejected: { address: string; error: string }[];
 }>;

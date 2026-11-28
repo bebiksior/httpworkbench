@@ -7,9 +7,9 @@ import {
   updatePhoneNotes,
   wakeUserPhone,
   watchPhoneSms,
-  type PhoneServiceResult,
   type SmsCursor,
 } from "../phones";
+import type { ServiceResult } from "../serviceResult";
 import {
   getAuthContext,
   jsonToolResult,
@@ -37,7 +37,7 @@ const decodeCursor = (cursor: string | undefined): SmsCursor | undefined => {
 };
 
 const toolResult = <T>(
-  result: PhoneServiceResult<T>,
+  result: ServiceResult<T>,
   wrap: (value: T) => Record<string, unknown>,
 ) =>
   result.ok

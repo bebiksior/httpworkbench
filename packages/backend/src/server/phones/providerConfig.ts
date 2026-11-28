@@ -12,7 +12,8 @@ import {
   type PhoneProviderRecord,
 } from "../../storage";
 import { credentialsKeyEnv, secretBox } from "../secretBox";
-import { attempt, fail, type PhoneServiceResult } from "./provider";
+import { fail, type ServiceResult } from "../serviceResult";
+import { attempt } from "./provider";
 import {
   cacheInstance,
   createProvider,
@@ -60,7 +61,7 @@ const fieldsError = (input: SavePhoneProviderInput) => {
 export const savePhoneProvider = async (
   userId: string,
   input: SavePhoneProviderInput,
-): Promise<PhoneServiceResult<PhoneProviderConfig>> => {
+): Promise<ServiceResult<PhoneProviderConfig>> => {
   if (!secretBox.canSeal) {
     return fail(
       `This server cannot store phone provider credentials until its operator sets ${credentialsKeyEnv}.`,
@@ -99,7 +100,7 @@ export const savePhoneProvider = async (
 export const testPhoneProvider = async (
   userId: string,
   providerId: PhoneProviderId,
-): Promise<PhoneServiceResult<{ phoneCount: number }>> => {
+): Promise<ServiceResult<{ phoneCount: number }>> => {
   const record = findRecord(userId, providerId);
   if (record === undefined) {
     return fail("Phone provider not configured", 404);

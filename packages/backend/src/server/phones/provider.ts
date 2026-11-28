@@ -1,3 +1,4 @@
+import { fail, type ServiceResult } from "../serviceResult";
 import type { Phone, PhoneWake, Sms } from "shared";
 
 export type ProviderPhone = Omit<Phone, "provider">;
@@ -14,18 +15,9 @@ export class PhoneProviderError extends Error {
   }
 }
 
-export type PhoneServiceResult<T> =
-  | { ok: true; value: T }
-  | { ok: false; error: { message: string; status: number } };
-
-export const fail = (
-  message: string,
-  status: number,
-): PhoneServiceResult<never> => ({ ok: false, error: { message, status } });
-
 export const attempt = async <T>(
   run: () => Promise<T>,
-): Promise<PhoneServiceResult<T>> => {
+): Promise<ServiceResult<T>> => {
   try {
     return { ok: true, value: await run() };
   } catch (error) {

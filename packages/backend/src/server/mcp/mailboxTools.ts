@@ -17,8 +17,8 @@ import {
   setOwnedMailboxLocked,
   setOwnedMailboxPublic,
   updateOwnedMailbox,
-  type MailboxServiceResult,
 } from "../mailboxes";
+import type { ServiceResult } from "../serviceResult";
 import {
   getAuthContext,
   jsonToolResult,
@@ -49,7 +49,7 @@ const serializeMailbox = (
 });
 
 const mailboxResult = <T extends Parameters<typeof serializeMailbox>[0]>(
-  result: MailboxServiceResult<T>,
+  result: ServiceResult<T>,
 ) =>
   result.ok
     ? jsonToolResult({ mailbox: serializeMailbox(result.value) })
@@ -74,7 +74,7 @@ const extendInputSchema = (
 ) as typeof selfHostedExtendInputSchema;
 
 const sendToolResult = (
-  result: MailboxServiceResult<{
+  result: ServiceResult<{
     message: { id: string };
     rejected: { address: string; error: string }[];
   }>,

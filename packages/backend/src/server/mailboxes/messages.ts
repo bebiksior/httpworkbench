@@ -20,7 +20,7 @@ import {
   parseEmail,
   summarizeEmail,
 } from "./parse";
-import { fail, type MailboxServiceResult } from "./result";
+import { fail, type ServiceResult } from "../serviceResult";
 
 const messageWaiters = createKeyedWaiters();
 
@@ -79,7 +79,7 @@ export const storeInboundMail = async (input: {
 export const listMailboxMessages = (
   mailboxId: string,
   input: { folder: MailFolder; query?: string; limit: number; cursor?: string },
-): MailboxServiceResult<MailMessagesPage> => {
+): ServiceResult<MailMessagesPage> => {
   const cursor =
     input.cursor === undefined ? undefined : decodeLogsCursor(input.cursor);
   if (input.cursor !== undefined && cursor === undefined) {

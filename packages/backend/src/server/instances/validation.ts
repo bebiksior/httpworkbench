@@ -17,7 +17,7 @@ type InstanceServiceErrorCode =
   | "forbidden"
   | "locked";
 
-export type InstanceServiceError = {
+type InstanceServiceError = {
   code: InstanceServiceErrorCode;
   message: string;
   status: number;

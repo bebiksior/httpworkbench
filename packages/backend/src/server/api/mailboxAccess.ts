@@ -6,24 +6,8 @@ import {
   readSessionCookie,
   resolveOptionalAccess,
 } from "../auth";
-import {
-  getReadableMailbox,
-  type MailboxServiceError,
-  type MailboxServiceResult,
-} from "../mailboxes";
-
-export const errorResponse = (error: MailboxServiceError) =>
-  status(error.status, { error: error.message });
-
-export const respond = <T>(
-  result: MailboxServiceResult<T>,
-  created = false,
-) => {
-  if (!result.ok) {
-    return errorResponse(result.error);
-  }
-  return created ? status(201, result.value) : result.value;
-};
+import { getReadableMailbox } from "../mailboxes";
+import { errorResponse } from "./serviceResponse";
 
 type CookieJar = Parameters<typeof readSessionCookie>[0];
 

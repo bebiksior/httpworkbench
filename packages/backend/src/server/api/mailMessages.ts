@@ -22,12 +22,8 @@ import {
   sendMailFromMailbox,
   sendRawMailFromMailbox,
 } from "../mailboxes";
-import {
-  errorResponse,
-  loadReadableMailbox,
-  publicReadNote,
-  respond,
-} from "./mailboxAccess";
+import { loadReadableMailbox, publicReadNote } from "./mailboxAccess";
+import { errorResponse, respond } from "./serviceResponse";
 
 const MessagesQuerySchema = z.object({
   folder: MailFolderSchema.optional(),

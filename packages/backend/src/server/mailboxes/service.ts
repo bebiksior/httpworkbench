@@ -17,7 +17,7 @@ import {
   type MailboxRecord,
 } from "../../storage";
 import { generateInstanceID } from "../utils";
-import { fail, type MailboxServiceResult } from "./result";
+import { fail, type ServiceResult } from "../serviceResult";
 
 const instancesDomain = smtpConfig.instancesDomain;
 const maxMailboxesPerOwner = 100;
@@ -29,9 +29,7 @@ const withAddress = <T extends MailboxRecord>(mailbox: T) => ({
   address: mailboxAddress(mailbox, instancesDomain),
 });
 
-const found = (
-  mailbox: MailboxRecord | undefined,
-): MailboxServiceResult<Mailbox> =>
+const found = (mailbox: MailboxRecord | undefined): ServiceResult<Mailbox> =>
   mailbox === undefined
     ? fail("Mailbox not found", 404)
     : { ok: true, value: withAddress(mailbox) };
@@ -42,7 +40,7 @@ export const listOwnedMailboxes = (ownerId: string): MailboxSummary[] =>
 export const getOwnedMailbox = (
   mailboxId: string,
   ownerId: string,
-): MailboxServiceResult<Mailbox> => {
+): ServiceResult<Mailbox> => {
   const mailbox = getMailboxById(mailboxId);
   return found(mailbox?.ownerId === ownerId ? mailbox : undefined);
 };
@@ -55,7 +53,7 @@ const canReadMailbox = (
 export const getReadableMailbox = (
   mailboxId: string,
   userId: string | undefined,
-): MailboxServiceResult<Mailbox> => {
+): ServiceResult<Mailbox> => {
   const mailbox = getMailboxById(mailboxId);
   return found(
     mailbox !== undefined && canReadMailbox(mailbox, userId)
@@ -81,7 +79,7 @@ export const createMailbox = (input: {
   localPart?: string;
   label?: string;
   ttlMs?: number;
-}): MailboxServiceResult<Mailbox> => {
+}): ServiceResult<Mailbox> => {
   if (countActiveMailboxesByOwner(input.ownerId) >= maxMailboxesPerOwner) {
     return fail(
       `Mailbox limit reached (${maxMailboxesPerOwner} active). Delete unused mailboxes first.`,
@@ -105,7 +103,7 @@ export const updateOwnedMailbox = (
   mailboxId: string,
   ownerId: string,
   patch: UpdateMailboxInput,
-): MailboxServiceResult<Mailbox> => {
+): ServiceResult<Mailbox> => {
   const owned = getOwnedMailbox(mailboxId, ownerId);
   if (!owned.ok) {
     return owned;
@@ -129,7 +127,7 @@ export const extendOwnedMailbox = (
   mailboxId: string,
   ownerId: string,
   options: { ttlMs?: number; forever?: boolean } = {},
-): MailboxServiceResult<Mailbox> => {
+): ServiceResult<Mailbox> => {
   if (options.forever === true && instancePolicies.isHosted) {
     return fail("Mailboxes cannot live forever on this server", 403);
   }
@@ -158,7 +156,7 @@ export const setOwnedMailboxLocked = (
   mailboxId: string,
   ownerId: string,
   locked: boolean,
-): MailboxServiceResult<Mailbox> => {
+): ServiceResult<Mailbox> => {
   const owned = getOwnedMailbox(mailboxId, ownerId);
   if (!owned.ok) {
     return owned;
@@ -182,7 +180,7 @@ export const setOwnedMailboxPublic = (
   mailboxId: string,
   ownerId: string,
   isPublic: boolean,
-): MailboxServiceResult<Mailbox> => {
+): ServiceResult<Mailbox> => {
   const owned = getOwnedMailbox(mailboxId, ownerId);
   if (!owned.ok) {
     return owned;
@@ -193,7 +191,7 @@ export const setOwnedMailboxPublic = (
 export const deleteOwnedMailbox = (
   mailboxId: string,
   ownerId: string,
-): MailboxServiceResult<Mailbox> => {
+): ServiceResult<Mailbox> => {
   const owned = getOwnedMailbox(mailboxId, ownerId);
   if (!owned.ok) {
     return owned;

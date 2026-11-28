@@ -1,11 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { phoneProviders, type Phone, type PhoneWake, type Sms } from "shared";
-import {
-  attempt,
-  PhoneProviderError,
-  type PhoneServiceResult,
-  type SmsCursor,
-} from "./provider";
+import type { ServiceResult } from "../serviceResult";
+import { attempt, PhoneProviderError, type SmsCursor } from "./provider";
 import {
   cachedPhones,
   configuredRecords,
@@ -13,13 +9,13 @@ import {
   instanceFor,
 } from "./registry";
 
-export type { PhoneServiceResult, SmsCursor };
+export type { SmsCursor };
 
 const smsPollIntervalMs = 3_000;
 
 export const listUserPhones = (
   userId: string,
-): Promise<PhoneServiceResult<Phone[]>> =>
+): Promise<ServiceResult<Phone[]>> =>
   attempt(async () => {
     const lists = await Promise.all(
       configuredRecords(userId).map((record) => {
@@ -49,7 +45,7 @@ const resolvePhone = async (
 export const getUserPhone = (
   userId: string,
   phoneId: string,
-): Promise<PhoneServiceResult<Phone>> =>
+): Promise<ServiceResult<Phone>> =>
   attempt(async () => (await resolvePhone(userId, phoneId)).phone);
 
 const readSms = async (
@@ -67,14 +63,14 @@ export const listPhoneSms = (
   userId: string,
   phoneId: string,
   limit: number,
-): Promise<PhoneServiceResult<Sms[]>> =>
+): Promise<ServiceResult<Sms[]>> =>
   attempt(() => readSms(userId, phoneId, limit));
 
 export const updatePhoneNotes = (
   userId: string,
   phoneId: string,
   notes: string,
-): Promise<PhoneServiceResult<Phone>> =>
+): Promise<ServiceResult<Phone>> =>
   attempt(async () => {
     const { phone, instance } = await resolvePhone(userId, phoneId);
     if (!instance.provider.capabilities.notes) {
@@ -91,7 +87,7 @@ export const updatePhoneNotes = (
 export const wakeUserPhone = (
   userId: string,
   phoneId: string,
-): Promise<PhoneServiceResult<PhoneWake>> =>
+): Promise<ServiceResult<PhoneWake>> =>
   attempt(async () => {
     const { phone, instance } = await resolvePhone(userId, phoneId);
     if (phone.alwaysOn) {
@@ -120,7 +116,7 @@ export const watchPhoneSms = (
   userId: string,
   phoneId: string,
   options: { cursor?: SmsCursor; timeoutMs: number; signal: AbortSignal },
-): Promise<PhoneServiceResult<{ messages: Sms[]; cursor: SmsCursor }>> =>
+): Promise<ServiceResult<{ messages: Sms[]; cursor: SmsCursor }>> =>
   attempt(async () => {
     const signal = AbortSignal.any([
       options.signal,

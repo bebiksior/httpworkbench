@@ -19,8 +19,8 @@ import {
   testPhoneProvider,
   updatePhoneNotes,
   wakeUserPhone,
-  type PhoneServiceResult,
 } from "../phones";
+import { respond } from "./serviceResponse";
 
 const ProviderParamsSchema = z.object({ provider: PhoneProviderIdSchema });
 
@@ -55,13 +55,6 @@ const resealStoredCredentials = () => {
       `${unreadable} phone provider credentials cannot be decrypted with the configured keys`,
     );
   }
-};
-
-const respond = <T>(result: PhoneServiceResult<T>, created = false) => {
-  if (!result.ok) {
-    return status(result.error.status, { error: result.error.message });
-  }
-  return created ? status(201, result.value) : result.value;
 };
 
 export const phonesRoutes = new Elysia({ name: "routes/phones" })

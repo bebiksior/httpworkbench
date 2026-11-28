@@ -18,7 +18,7 @@ import {
 import { canReadInstance } from "../instances/access";
 import { getOwnedInstanceAccess } from "../instances/service";
 import { clampLogLimit, decodeLogsCursor, encodeLogsCursor } from "../utils";
-import { serviceErrorResponse } from "./instances";
+import { errorResponse } from "./serviceResponse";
 
 const LogsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(500).optional(),
@@ -134,7 +134,7 @@ export const instanceLogsRoutes = new Elysia({ name: "routes/instance-logs" })
     ({ params, user }) => {
       const owned = getOwnedInstanceAccess(params.id, user.id);
       if (!owned.ok) {
-        return serviceErrorResponse(owned.error);
+        return errorResponse(owned.error);
       }
       clearLogsForInstance(params.id);
       return { message: "Logs cleared" };

@@ -17,12 +17,8 @@ import {
   setOwnedMailboxPublic,
   updateOwnedMailbox,
 } from "../mailboxes";
-import {
-  errorResponse,
-  loadReadableMailbox,
-  publicReadNote,
-  respond,
-} from "./mailboxAccess";
+import { loadReadableMailbox, publicReadNote } from "./mailboxAccess";
+import { errorResponse, respond } from "./serviceResponse";
 import { mailMessagesRoutes } from "./mailMessages";
 
 const routes = new Elysia({ name: "routes/mailboxes" })
