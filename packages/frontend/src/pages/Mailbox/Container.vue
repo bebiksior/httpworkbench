@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import Button from "primevue/button";
-import { useMediaQuery } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { usePrefetchMailMessage } from "@/queries/domains/useMailboxes";
@@ -22,6 +21,7 @@ const mailboxId = computed(() => route.params.id as string);
 const {
   folder,
   selectedId,
+  isWide,
   mailbox,
   isOwner,
   isNotFound,
@@ -41,11 +41,9 @@ const {
 
 const prefetchMessage = usePrefetchMailMessage(mailboxId);
 
-const isWide = useMediaQuery("(min-width: 1024px)");
-
 const goBack = () => {
   if (selectedId.value !== undefined && !isWide.value) {
-    selectMessage(undefined);
+    void selectMessage(undefined);
     return;
   }
   void router.push(authStore.isAuthenticated ? "/mail" : "/");

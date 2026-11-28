@@ -1,3 +1,4 @@
+import { useMediaQuery } from "@vueuse/core";
 import { MailFolderSchema, type MailFolder } from "shared";
 import { computed, watch, type Ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -15,6 +16,13 @@ const readQuery = (value: unknown) =>
 
 // New mail already refreshes the list, so this only catches reads from other clients.
 const MAILBOX_LIST_REFETCH_INTERVAL_MS = 60_000;
+
+const routeQuery = (query: { folder?: MailFolder; message?: string }) => ({
+  ...(query.folder === undefined || query.folder === "inbox"
+    ? {}
+    : { folder: query.folder }),
+  ...(query.message === undefined ? {} : { message: query.message }),
+});
 
 export const useMailboxPage = (mailboxId: Ref<string>) => {
   const route = useRoute();
@@ -75,20 +83,30 @@ export const useMailboxPage = (mailboxId: Ref<string>) => {
       messagesQuery.data.value?.pages.flatMap((page) => page.messages) ?? [],
   );
 
-  const navigate = (query: { folder?: MailFolder; message?: string }) =>
-    router.replace({
-      query: {
-        ...(query.folder === undefined || query.folder === "inbox"
-          ? {}
-          : { folder: query.folder }),
-        ...(query.message === undefined ? {} : { message: query.message }),
-      },
-    });
+  const isWide = useMediaQuery("(min-width: 1024px)");
 
-  const selectMessage = (id: string | undefined) =>
-    navigate({ folder: folder.value, message: id });
+  // On the stacked phone layout an open message gets its own history entry so
+  // Back returns to the list; the two-pane layout replaces it to keep history short.
+  const selectMessage = (id: string | undefined) => {
+    const location = {
+      query: routeQuery({ folder: folder.value, message: id }),
+    };
+    if (isWide.value || selectedId.value === id) {
+      return router.replace(location);
+    }
+    if (id !== undefined) {
+      return selectedId.value === undefined
+        ? router.push(location)
+        : router.replace(location);
+    }
+    return router.options.history.state.back ===
+      router.resolve(location).fullPath
+      ? router.back()
+      : router.replace(location);
+  };
 
-  const setFolder = (next: MailFolder) => navigate({ folder: next });
+  const setFolder = (next: MailFolder) =>
+    router.replace({ query: routeQuery({ folder: next }) });
 
   const markedRead = new Set<string>();
   watch(
@@ -112,6 +130,7 @@ export const useMailboxPage = (mailboxId: Ref<string>) => {
   return {
     folder,
     selectedId,
+    isWide,
     mailbox: mailboxQuery.data,
     isOwner,
     isNotFound,
