@@ -105,7 +105,7 @@ export type ComposeInput = {
 export const composeMessage = (input: ComposeInput): string => {
   const headers = [
     `From: ${input.from}`,
-    `To: ${input.to.join(", ")}`,
+    `To: ${input.to.join(",\r\n ")}`,
     `Subject: ${encodeHeaderValue(input.subject)}`,
     `Date: ${input.date.toUTCString().replace("GMT", "+0000")}`,
     `Message-ID: ${input.messageId}`,

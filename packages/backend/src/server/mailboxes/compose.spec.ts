@@ -51,6 +51,26 @@ describe("composeMessage", () => {
   });
 });
 
+describe("composeMessage recipients", () => {
+  test("folds many long recipients under the header line limit", async () => {
+    const to = Array.from(
+      { length: 10 },
+      (_, index) => `${"a".repeat(60)}${index}@${"b".repeat(60)}.example.org`,
+    );
+    const raw = composeMessage({
+      from: "inbox@abc.instances.example.com",
+      to,
+      subject: "x",
+      text: "x",
+      messageId: "<id@abc.instances.example.com>",
+      date: new Date(0),
+    });
+
+    expect(raw.split("\r\n").every((line) => line.length <= 998)).toBe(true);
+    expect(summarizeEmail(await parseEmail(raw)).to).toEqual(to);
+  });
+});
+
 describe("composeMessage attachments", () => {
   test("round-trips filenames and content", async () => {
     const raw = composeMessage({
