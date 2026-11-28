@@ -26,6 +26,18 @@ const MAILBOXES_REFETCH_INTERVAL_MS = 10_000;
 const retryUnlessMissing = (failureCount: number, error: Error) =>
   !(error instanceof NotFoundError) && failureCount < 3;
 
+export const messagesRefetchInterval = (state: {
+  data?: InfiniteData<MailMessagesPage>;
+  error: Error | null;
+}) => {
+  if (state.error instanceof NotFoundError) {
+    return false;
+  }
+  return (state.data?.pages.length ?? 0) > 1
+    ? PAGED_MESSAGES_REFETCH_INTERVAL_MS
+    : MESSAGES_REFETCH_INTERVAL_MS;
+};
+
 export const useMailboxes = (enabled: MaybeRefOrGetter<boolean> = true) =>
   useQuery({
     queryKey: queryKeys.mailboxes.all,
@@ -44,6 +56,7 @@ export const useMailbox = (id: MaybeRefOrGetter<string>) =>
 export const useMailMessages = (
   id: MaybeRefOrGetter<string>,
   folder: MaybeRefOrGetter<MailFolder>,
+  enabled: MaybeRefOrGetter<boolean> = true,
 ) =>
   useInfiniteQuery({
     queryKey: computed(() =>
@@ -53,10 +66,9 @@ export const useMailMessages = (
       mailboxesApi.getMessages(toValue(id), toValue(folder), pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextCursor,
-    refetchInterval: (query) =>
-      (query.state.data?.pages.length ?? 0) > 1
-        ? PAGED_MESSAGES_REFETCH_INTERVAL_MS
-        : MESSAGES_REFETCH_INTERVAL_MS,
+    enabled: computed(() => toValue(enabled)),
+    retry: retryUnlessMissing,
+    refetchInterval: (query) => messagesRefetchInterval(query.state),
   });
 
 export const useMailMessage = (

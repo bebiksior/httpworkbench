@@ -7,8 +7,14 @@ import { createApp, effectScope } from "vue";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Mailbox, MailMessageSummary, MailMessagesPage } from "shared";
 import { mailboxesApi } from "@/api/domains/mailboxes";
+import { NotFoundError } from "@/api/errors";
 import { queryKeys } from "../keys";
-import { useMarkMessageRead, useSetMailboxLocked } from "./useMailboxes";
+import {
+  messagesRefetchInterval,
+  useMailMessages,
+  useMarkMessageRead,
+  useSetMailboxLocked,
+} from "./useMailboxes";
 
 const queryClient = new QueryClient();
 const scope = effectScope();
@@ -17,6 +23,7 @@ const run = <T>(callback: () => T) =>
   app.runWithContext(() => scope.run(callback) as T);
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   queryClient.clear();
 });
@@ -94,4 +101,34 @@ test("a poll that started before marking a message read does not undo it", async
     queryClient.getQueryData<InfiniteData<MailMessagesPage>>(inboxKey)?.pages[0]
       ?.messages[0]?.read,
   ).toBe(true);
+});
+
+test("messages poll every 4 s, back off to 20 s with older pages open and stop for a missing mailbox", () => {
+  const twoPages: InfiniteData<MailMessagesPage> = {
+    pages: [{ messages: [summary] }, { messages: [summary] }],
+    pageParams: [undefined, "cursor"],
+  };
+
+  expect(messagesRefetchInterval({ error: null })).toBe(4_000);
+  expect(
+    messagesRefetchInterval({ data: inboxPages(false), error: null }),
+  ).toBe(4_000);
+  expect(messagesRefetchInterval({ data: twoPages, error: null })).toBe(20_000);
+  expect(messagesRefetchInterval({ error: new NotFoundError() })).toBe(false);
+});
+
+test("messages of a missing mailbox are requested once", async () => {
+  vi.useFakeTimers();
+  const getMessages = vi
+    .spyOn(mailboxesApi, "getMessages")
+    .mockRejectedValue(new NotFoundError());
+
+  const queryScope = effectScope();
+  app.runWithContext(() =>
+    queryScope.run(() => useMailMessages("gone", "inbox")),
+  );
+  await vi.advanceTimersByTimeAsync(30_000);
+  queryScope.stop();
+
+  expect(getMessages).toHaveBeenCalledTimes(1);
 });

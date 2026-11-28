@@ -3,7 +3,6 @@ import Button from "primevue/button";
 import { useMediaQuery } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { NotFoundError } from "@/api/errors";
 import {
   useMailboxes,
   usePrefetchMailMessage,
@@ -28,6 +27,7 @@ const {
   selectedId,
   mailbox,
   isOwner,
+  isNotFound,
   mailboxError,
   refetchMailbox,
   messages,
@@ -58,8 +58,6 @@ const goBack = () => {
   }
   void router.push(authStore.isAuthenticated ? "/mail" : "/");
 };
-
-const isNotFound = computed(() => mailboxError.value instanceof NotFoundError);
 
 const composeVisible = ref(false);
 const composeDraft = ref<ComposeDraft>(emptyDraft());

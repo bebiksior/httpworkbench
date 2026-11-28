@@ -1,6 +1,7 @@
 import { MailFolderSchema, type MailFolder } from "shared";
 import { computed, watch, type Ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { NotFoundError } from "@/api/errors";
 import {
   useMailbox,
   useMailMessages,
@@ -22,7 +23,14 @@ export const useMailboxPage = (mailboxId: Ref<string>) => {
   const selectedId = computed(() => readQuery(route.query.message));
 
   const mailboxQuery = useMailbox(mailboxId);
-  const messagesQuery = useMailMessages(mailboxId, folder);
+  const isNotFound = computed(
+    () => mailboxQuery.error.value instanceof NotFoundError,
+  );
+  const messagesQuery = useMailMessages(
+    mailboxId,
+    folder,
+    () => !isNotFound.value,
+  );
   const markRead = useMarkMessageRead(mailboxId);
   const isOwner = computed(
     () =>
@@ -74,6 +82,7 @@ export const useMailboxPage = (mailboxId: Ref<string>) => {
     selectedId,
     mailbox: mailboxQuery.data,
     isOwner,
+    isNotFound,
     mailboxError: mailboxQuery.error,
     refetchMailbox: () => mailboxQuery.refetch(),
     messages,
