@@ -320,6 +320,50 @@ describe("authenticated instance routes", () => {
     expect(getInstanceById(created.id)?.routes).toHaveLength(2);
   });
 
+  test("renames, publishes and deletes only owned unlocked instances", async () => {
+    const created = (await (
+      await call("/api/instances", "POST", "owner-1", {
+        raw: "HTTP/1.1 200 OK\n\nok",
+      })
+    ).json()) as { id: string };
+    const instancePath = `/api/instances/${created.id}`;
+
+    expect(
+      await (
+        await call(`${instancePath}/rename`, "PATCH", "owner-1", {
+          label: "probe",
+        })
+      ).json(),
+    ).toMatchObject({ label: "probe" });
+    expect(
+      await (
+        await call(`${instancePath}/public`, "PATCH", "owner-1", {
+          public: true,
+        })
+      ).json(),
+    ).toMatchObject({ public: true });
+    expect(
+      (
+        await call(`${instancePath}/public`, "PATCH", "owner-2", {
+          public: false,
+        })
+      ).status,
+    ).toBe(403);
+
+    await call(`${instancePath}/lock`, "PATCH", "owner-1", { locked: true });
+    const lockedDelete = await call(instancePath, "DELETE", "owner-1", {});
+    expect(lockedDelete.status).toBe(409);
+    expect(await lockedDelete.json()).toEqual({ error: "Instance is locked" });
+
+    await call(`${instancePath}/lock`, "PATCH", "owner-1", { locked: false });
+    expect((await call(instancePath, "DELETE", "owner-2", {})).status).toBe(
+      403,
+    );
+    expect(
+      await (await call(instancePath, "DELETE", "owner-1", {})).json(),
+    ).toEqual({ message: "Deleted" });
+  });
+
   test("leaves instances without an expiry unchanged when extending", async () => {
     const createdResponse = await call("/api/instances", "POST", "owner-1", {
       raw: "HTTP/1.1 200 OK\n\nok",

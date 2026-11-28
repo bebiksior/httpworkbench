@@ -369,6 +369,40 @@ describe("MCP instance tools", () => {
     );
   });
 
+  test("treats another owner's instance as missing in every instance tool", async () => {
+    addInstance({
+      id: "foreign-1",
+      ownerId: "owner-2",
+      createdAt: 1,
+      webhookIds: [],
+      public: false,
+      locked: false,
+      raw: "HTTP/1.1 200 OK\r\n\r\nok",
+    });
+    const { client } = await connectClient(apiKey);
+    try {
+      for (const [name, args] of [
+        ["extend_instance", { ttlDays: 1 }],
+        ["set_instance_locked", { locked: true }],
+        ["set_instance_public", { public: true }],
+        ["update_instance", { raw: "HTTP/1.1 204 No Content\r\n\r\n" }],
+      ] as const) {
+        const result = await client.callTool({
+          name,
+          arguments: { instanceId: "foreign-1", ...args },
+        });
+        expect(result.isError).toBe(true);
+        expect(JSON.stringify(result.content)).toContain("Instance not found");
+      }
+      expect(getInstanceById("foreign-1")).toMatchObject({
+        public: false,
+        locked: false,
+      });
+    } finally {
+      await client.close();
+    }
+  });
+
   test("filters and pages list_instances", async () => {
     const readKey = createApiKeyForUser({
       userId: "owner-1",

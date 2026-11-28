@@ -3,6 +3,7 @@ import { dnsConfig, instancePolicies } from "../../config";
 import {
   addInstance,
   countActiveInstancesByOwner,
+  deleteInstance,
   getInstanceById,
   updateInstance,
 } from "../../storage";
@@ -197,44 +198,78 @@ const extendedExpiration = (
   );
 };
 
+const updateOwnedInstance = (
+  instanceId: string,
+  ownerId: string,
+  updater: (instance: Instance) => Instance,
+): InstanceServiceResult<Instance> => {
+  const owned = getOwnedInstance(instanceId, ownerId);
+  if (!owned.ok) {
+    return owned;
+  }
+  const updated = updateInstance(instanceId, updater);
+  return updated === undefined
+    ? fail("not_found", "Not found", 404)
+    : { ok: true, value: updated };
+};
+
 export const extendInstance = (input: {
   instanceId: string;
   ownerId: string;
   ttlMs?: number;
-}): InstanceServiceResult<Instance> => {
-  const owned = getOwnedInstance(input.instanceId, input.ownerId);
-  if (!owned.ok) {
-    return owned;
-  }
-  const updated = updateInstance(input.instanceId, (instance) => ({
+}): InstanceServiceResult<Instance> =>
+  updateOwnedInstance(input.instanceId, input.ownerId, (instance) => ({
     ...instance,
     expiresAt: extendedExpiration(
       instance.expiresAt,
       input.ttlMs ?? instancePolicies.maxTtlMs,
     ),
   }));
-  return updated === undefined
-    ? fail("not_found", "Not found", 404)
-    : { ok: true, value: updated };
-};
 
 export const setInstanceLocked = (input: {
   instanceId: string;
   ownerId: string;
   locked: boolean;
-}): InstanceServiceResult<Instance> => {
-  const owned = getOwnedInstance(input.instanceId, input.ownerId);
-  if (!owned.ok) {
-    return owned;
-  }
-  const updated = updateInstance(input.instanceId, (instance) => ({
+}): InstanceServiceResult<Instance> =>
+  updateOwnedInstance(input.instanceId, input.ownerId, (instance) => ({
     ...instance,
     locked: input.locked,
     expiresAt: input.locked
       ? extendedExpiration(instance.expiresAt, instancePolicies.maxTtlMs)
       : instance.expiresAt,
   }));
-  return updated === undefined
-    ? fail("not_found", "Not found", 404)
-    : { ok: true, value: updated };
+
+export const setInstancePublic = (input: {
+  instanceId: string;
+  ownerId: string;
+  public: boolean;
+}): InstanceServiceResult<Instance> =>
+  updateOwnedInstance(input.instanceId, input.ownerId, (instance) => ({
+    ...instance,
+    public: input.public,
+  }));
+
+export const renameInstance = (input: {
+  instanceId: string;
+  ownerId: string;
+  label?: string;
+}): InstanceServiceResult<Instance> =>
+  updateOwnedInstance(input.instanceId, input.ownerId, (instance) => ({
+    ...instance,
+    label: input.label,
+  }));
+
+export const deleteOwnedInstance = (input: {
+  instanceId: string;
+  ownerId: string;
+}): InstanceServiceResult<Instance> => {
+  const owned = getOwnedInstance(input.instanceId, input.ownerId);
+  if (!owned.ok) {
+    return owned;
+  }
+  if (owned.value.locked) {
+    return fail("locked", "Instance is locked", 409);
+  }
+  deleteInstance(input.instanceId);
+  return owned;
 };

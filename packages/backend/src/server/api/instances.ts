@@ -12,13 +12,11 @@ import {
 } from "shared";
 import {
   clearLogsForInstance,
-  deleteInstance,
   deleteUnlockedInstancesMatching,
   getInstanceById,
   getInstanceSummariesByOwner,
   getRecentLogsForInstancePage,
   getLogsForInstancePage,
-  updateInstance,
 } from "../../storage";
 import {
   apiKeyMissingScope,
@@ -31,10 +29,13 @@ import {
 import { canReadInstance } from "../instances/access";
 import {
   createInstance,
+  deleteOwnedInstance,
   extendInstance,
   getOwnedInstance,
+  renameInstance,
   replaceInstance,
   setInstanceLocked,
+  setInstancePublic,
 } from "../instances/service";
 import type { InstanceServiceError } from "../instances/validation";
 import { clampLogLimit, decodeLogsCursor, encodeLogsCursor } from "../utils";
@@ -71,14 +72,6 @@ const INSTANCE_DETAIL_LOG_LIMIT = 100;
 
 const serviceErrorResponse = (error: InstanceServiceError) =>
   status(error.status, { error: error.message });
-
-const loadOwnedInstance = (id: string, userId: string) => {
-  const result = getOwnedInstance(id, userId);
-  if (!result.ok) {
-    return { ok: false as const, res: serviceErrorResponse(result.error) };
-  }
-  return { ok: true as const, instance: result.value };
-};
 
 export const instancesRoutes = new Elysia({ name: "routes/instances" })
   .use(authPlugin)
@@ -232,15 +225,13 @@ export const instancesRoutes = new Elysia({ name: "routes/instances" })
   .delete(
     "/api/instances/:id",
     ({ params, user }) => {
-      const loaded = loadOwnedInstance(params.id, user.id);
-      if (!loaded.ok) {
-        return loaded.res;
-      }
-      if (loaded.instance.locked) {
-        return status(409, { error: "Instance is locked" });
-      }
-      deleteInstance(params.id);
-      return { message: "Deleted" };
+      const result = deleteOwnedInstance({
+        instanceId: params.id,
+        ownerId: user.id,
+      });
+      return result.ok
+        ? { message: "Deleted" }
+        : serviceErrorResponse(result.error);
     },
     {
       scope: "instances:delete",
@@ -367,9 +358,9 @@ export const instancesRoutes = new Elysia({ name: "routes/instances" })
   .delete(
     "/api/instances/:id/logs",
     ({ params, user }) => {
-      const loaded = loadOwnedInstance(params.id, user.id);
-      if (!loaded.ok) {
-        return loaded.res;
+      const owned = getOwnedInstance(params.id, user.id);
+      if (!owned.ok) {
+        return serviceErrorResponse(owned.error);
       }
       clearLogsForInstance(params.id);
       return { message: "Logs cleared" };
@@ -386,18 +377,12 @@ export const instancesRoutes = new Elysia({ name: "routes/instances" })
   .patch(
     "/api/instances/:id/rename",
     ({ params, body, user }) => {
-      const loaded = loadOwnedInstance(params.id, user.id);
-      if (!loaded.ok) {
-        return loaded.res;
-      }
-      const updated = updateInstance(params.id, (inst) => ({
-        ...inst,
+      const result = renameInstance({
+        instanceId: params.id,
+        ownerId: user.id,
         label: body.label,
-      }));
-      if (updated === undefined) {
-        return status(404, { error: "Not found" });
-      }
-      return updated;
+      });
+      return result.ok ? result.value : serviceErrorResponse(result.error);
     },
     {
       scope: "instances:write",
@@ -433,18 +418,12 @@ export const instancesRoutes = new Elysia({ name: "routes/instances" })
   .patch(
     "/api/instances/:id/public",
     ({ params, body, user }) => {
-      const loaded = loadOwnedInstance(params.id, user.id);
-      if (!loaded.ok) {
-        return loaded.res;
-      }
-      const updated = updateInstance(params.id, (inst) => ({
-        ...inst,
+      const result = setInstancePublic({
+        instanceId: params.id,
+        ownerId: user.id,
         public: body.public,
-      }));
-      if (updated === undefined) {
-        return status(404, { error: "Not found" });
-      }
-      return updated;
+      });
+      return result.ok ? result.value : serviceErrorResponse(result.error);
     },
     {
       scope: "instances:write",

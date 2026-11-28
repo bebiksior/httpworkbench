@@ -9,26 +9,27 @@ import {
 import * as z from "zod/v4";
 import { dnsConfig, instancePolicies } from "../../config";
 import {
-  deleteInstance,
   deleteUnlockedInstancesMatching,
   getRecentLogsForInstance,
   listInstanceSummaries,
-  updateInstance,
   type InstanceListCursor,
 } from "../../storage";
 import {
   createInstance,
   deleteInstanceRoute,
+  deleteOwnedInstance,
   extendInstance,
   replaceInstance,
   setInstanceLocked,
+  setInstancePublic,
   setInstanceRoute,
 } from "../instances/service";
 import type { InstanceServiceResult } from "../instances/validation";
-import { hasApiKeyScope } from "../apiKeyAuth";
+import { hasApiKeyScope, type ApiKeyAuthContext } from "../apiKeyAuth";
 import {
   getAuthContext,
   jsonToolResult,
+  missingInstanceMessage,
   publicInstancePageUrl,
   requireOwnedInstance,
   requireScope,
@@ -59,10 +60,21 @@ const decodeListCursor = (cursor: string): InstanceListCursor | undefined => {
   }
 };
 
-const instanceResult = (result: InstanceServiceResult<Instance>) =>
-  result.ok
-    ? jsonToolResult({ instance: serializeInstanceChange(result.value) })
-    : toolError(result.error.message);
+const instanceResult = (
+  result: InstanceServiceResult<Instance>,
+  auth: ApiKeyAuthContext,
+  instanceId?: string,
+) => {
+  if (result.ok) {
+    return jsonToolResult({ instance: serializeInstanceChange(result.value) });
+  }
+  const missing =
+    instanceId !== undefined &&
+    (result.error.code === "not_found" || result.error.code === "forbidden");
+  return toolError(
+    missing ? missingInstanceMessage(instanceId, auth) : result.error.message,
+  );
+};
 
 const instanceFilterSchema = {
   query: z
@@ -190,7 +202,7 @@ export const registerInstanceTools = (server: McpServer) => {
         ttlMs: ttlHours * hourMs,
         createdByApiKeyId: auth.apiKey.id,
       });
-      return instanceResult(result);
+      return instanceResult(result, auth);
     },
   );
 
@@ -247,6 +259,8 @@ export const registerInstanceTools = (server: McpServer) => {
       }
       return instanceResult(
         replaceInstance({ instanceId, ownerId: auth.user.id, raw, routes }),
+        auth,
+        instanceId,
       );
     },
   );
@@ -282,7 +296,7 @@ export const registerInstanceTools = (server: McpServer) => {
         ? toolError(
             `${result.error.message}; delete one with delete_instance_route or use another instance`,
           )
-        : instanceResult(result);
+        : instanceResult(result, auth, instanceId);
     },
   );
 
@@ -312,6 +326,8 @@ export const registerInstanceTools = (server: McpServer) => {
           ownerId: auth.user.id,
           route: { method, path },
         }),
+        auth,
+        instanceId,
       );
     },
   );
@@ -342,6 +358,8 @@ export const registerInstanceTools = (server: McpServer) => {
           ownerId: auth.user.id,
           ttlMs: ttlDays * dayMs,
         }),
+        auth,
+        instanceId,
       );
     },
   );
@@ -365,14 +383,15 @@ export const registerInstanceTools = (server: McpServer) => {
     async ({ instanceId, public: isPublic }, extra) => {
       const auth = getAuthContext(extra);
       requireScope(auth, "instances:write");
-      requireOwnedInstance(instanceId, auth);
-      const updated = updateInstance(instanceId, (instance) => ({
-        ...instance,
-        public: isPublic,
-      }));
-      return updated === undefined
-        ? toolError("Instance not found")
-        : jsonToolResult({ instance: serializeInstanceChange(updated) });
+      return instanceResult(
+        setInstancePublic({
+          instanceId,
+          ownerId: auth.user.id,
+          public: isPublic,
+        }),
+        auth,
+        instanceId,
+      );
     },
   );
 
@@ -397,6 +416,8 @@ export const registerInstanceTools = (server: McpServer) => {
       requireScope(auth, "instances:write");
       return instanceResult(
         setInstanceLocked({ instanceId, ownerId: auth.user.id, locked }),
+        auth,
+        instanceId,
       );
     },
   );
@@ -418,14 +439,18 @@ export const registerInstanceTools = (server: McpServer) => {
     async ({ instanceId }, extra) => {
       const auth = getAuthContext(extra);
       requireScope(auth, "instances:delete");
-      const instance = requireOwnedInstance(instanceId, auth);
-      if (instance.locked) {
-        return toolError(
-          "Instance is locked. Unlock it with set_instance_locked before deleting.",
-        );
+      const result = deleteOwnedInstance({
+        instanceId,
+        ownerId: auth.user.id,
+      });
+      if (result.ok) {
+        return jsonToolResult({ deleted: true });
       }
-      deleteInstance(instanceId);
-      return jsonToolResult({ deleted: true });
+      return toolError(
+        result.error.code === "locked"
+          ? "Instance is locked. Unlock it with set_instance_locked before deleting."
+          : missingInstanceMessage(instanceId, auth),
+      );
     },
   );
 

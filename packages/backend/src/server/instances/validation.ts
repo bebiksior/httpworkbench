@@ -14,7 +14,8 @@ type InstanceServiceErrorCode =
   | "invalid_webhooks"
   | "instance_limit"
   | "not_found"
-  | "forbidden";
+  | "forbidden"
+  | "locked";
 
 export type InstanceServiceError = {
   code: InstanceServiceErrorCode;

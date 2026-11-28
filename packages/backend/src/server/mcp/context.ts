@@ -35,19 +35,23 @@ export const requireScope = (auth: ApiKeyAuthContext, scope: ApiKeyScope) => {
   }
 };
 
+export const missingInstanceMessage = (
+  instanceId: string,
+  auth: ApiKeyAuthContext,
+) => {
+  const removal = getRemovalNoticeForInstance(instanceId, auth.user.id);
+  return removal === undefined
+    ? "Instance not found"
+    : `Instance was removed automatically by abuse protection at ${new Date(removal.createdAt).toISOString()} after excessive traffic. Create a new instance; lock instances that must not be removed.`;
+};
+
 export const requireOwnedInstance = (
   instanceId: string,
   auth: ApiKeyAuthContext,
 ) => {
   const result = getOwnedInstance(instanceId, auth.user.id);
   if (!result.ok) {
-    const removal = getRemovalNoticeForInstance(instanceId, auth.user.id);
-    if (removal !== undefined) {
-      throw new Error(
-        `Instance was removed automatically by abuse protection at ${new Date(removal.createdAt).toISOString()} after excessive traffic. Create a new instance; lock instances that must not be removed.`,
-      );
-    }
-    throw new Error("Instance not found");
+    throw new Error(missingInstanceMessage(instanceId, auth));
   }
   return result.value;
 };
