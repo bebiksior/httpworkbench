@@ -39,6 +39,7 @@ import {
 } from "./context";
 
 const mcpLogPreviewLimit = 10;
+const defaultRaw = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nOK";
 const hourMs = 60 * 60 * 1000;
 const dayMs = 24 * hourMs;
 const maxTtlDays = Math.floor(instancePolicies.maxTtlMs / dayMs);
@@ -142,11 +143,12 @@ export const registerInstanceTools = (server: McpServer) => {
     {
       title: "Create Instance",
       description: `Create an instance at <id>.${dnsConfig.instancesDomain}. Reuse an existing instance when you can.`,
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         raw: z
           .string()
+          .default(defaultRaw)
           .describe(
-            "Complete raw HTTP response to serve, including status line, headers, blank line, and body. Served for any path without a matching route.",
+            "Complete raw HTTP response to serve, including status line, headers, blank line, and body. Served for any path without a matching route. Defaults to a 200 text/plain response with the body OK.",
           ),
         routes: z
           .array(InstanceRouteSchema)
@@ -271,13 +273,16 @@ export const registerInstanceTools = (server: McpServer) => {
     async ({ instanceId, method, path, raw }, extra) => {
       const auth = getAuthContext(extra);
       requireScope(auth, "instances:write");
-      return instanceResult(
-        setInstanceRoute({
-          instanceId,
-          ownerId: auth.user.id,
-          route: { ...(method === undefined ? {} : { method }), path, raw },
-        }),
-      );
+      const result = setInstanceRoute({
+        instanceId,
+        ownerId: auth.user.id,
+        route: { ...(method === undefined ? {} : { method }), path, raw },
+      });
+      return !result.ok && result.error.code === "invalid_routes"
+        ? toolError(
+            `${result.error.message}; delete one with delete_instance_route or use another instance`,
+          )
+        : instanceResult(result);
     },
   );
 

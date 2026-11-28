@@ -146,6 +146,31 @@ describe("MCP instance tools", () => {
     },
   );
 
+  test("serves a default response when raw is omitted", async () => {
+    const { client } = await connectClient(apiKey);
+    try {
+      const created = await client.callTool({
+        name: "create_instance",
+        arguments: { label: "callback" },
+      });
+      const { id } = (created.structuredContent as { instance: { id: string } })
+        .instance;
+      expect(getInstanceById(id)?.raw).toBe(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nOK",
+      );
+
+      const misnamed = await client.callTool({
+        name: "create_instance",
+        arguments: { response: "HTTP/1.1 302 Found\r\nLocation: /x\r\n\r\n" },
+      });
+      expect(misnamed.isError).toBe(true);
+      expect(JSON.stringify(misnamed.content)).toContain("response");
+      expect(getInstanceSummariesByOwner("owner-1")).toHaveLength(2);
+    } finally {
+      await client.close();
+    }
+  });
+
   test.each([0, 73, 336, "24", null])(
     "rejects unsupported ttlHours=%j",
     async (ttlHours) => {
@@ -267,6 +292,52 @@ describe("MCP instance tools", () => {
       expect(getInstanceById("instance-1")?.raw).toBe(
         "HTTP/1.1 200 OK\r\n\r\nok",
       );
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("names the next step when an instance is out of path responses", async () => {
+    addInstance({
+      id: "instance-full",
+      ownerId: "owner-1",
+      createdAt: 1,
+      webhookIds: [],
+      public: false,
+      locked: false,
+      raw: "HTTP/1.1 200 OK\r\n\r\nok",
+      routes: Array.from({ length: 50 }, (_, index) => ({
+        path: `/p${index}`,
+        raw: "HTTP/1.1 200 OK\r\n\r\nok",
+      })),
+    });
+    const { client } = await connectClient(apiKey);
+    try {
+      const refused = await client.callTool({
+        name: "set_instance_route",
+        arguments: {
+          instanceId: "instance-full",
+          path: "/one-more",
+          raw: "HTTP/1.1 200 OK\r\n\r\nok",
+        },
+      });
+      expect(refused.isError).toBe(true);
+      expect(refused.content).toEqual([
+        {
+          type: "text",
+          text: "An instance can have at most 50 path responses; delete one with delete_instance_route or use another instance",
+        },
+      ]);
+
+      const replaced = await client.callTool({
+        name: "set_instance_route",
+        arguments: {
+          instanceId: "instance-full",
+          path: "/p0",
+          raw: "HTTP/1.1 204 No Content\r\n\r\n",
+        },
+      });
+      expect(replaced.isError).not.toBe(true);
     } finally {
       await client.close();
     }
