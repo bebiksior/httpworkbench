@@ -38,6 +38,8 @@ export const useLabelEditor = (
     editLabel.value = "";
   };
 
+  watch(() => instance.value.id, cancelEditingLabel);
+
   const saveLabel = async () => {
     if (isSavingLabel.value || !isEditingLabel.value) {
       return;
