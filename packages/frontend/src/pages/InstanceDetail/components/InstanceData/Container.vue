@@ -3,10 +3,20 @@ import Button from "primevue/button";
 import InputText from "primevue/inputtext";
 import { HttpEditor } from "@/components/HttpEditor";
 import { GUEST_OWNER_ID, type Instance } from "shared";
-import { ref, toRefs, computed, type ComponentPublicInstance } from "vue";
+import {
+  ref,
+  toRefs,
+  computed,
+  defineAsyncComponent,
+  type ComponentPublicInstance,
+} from "vue";
+import { useWebhooks } from "@/queries/domains/useWebhooks";
 import { useInstanceDataLogic } from "./useLogic";
 import { Header } from "./components/Header";
-import { WebhooksDialog } from "./components/WebhooksDialog";
+
+const WebhooksDialog = defineAsyncComponent(() =>
+  import("./components/WebhooksDialog").then((module) => module.WebhooksDialog),
+);
 
 const props = defineProps<{
   instance: Instance;
@@ -70,7 +80,15 @@ const showVisibility = computed(() => {
   return instance.value.ownerId !== GUEST_OWNER_ID;
 });
 
+useWebhooks({
+  enabled: computed(() => canManageInstance.value && !isGuest.value),
+});
 const isWebhooksDialogVisible = ref(false);
+const hasOpenedWebhooksDialog = ref(false);
+const openWebhooksDialog = () => {
+  hasOpenedWebhooksDialog.value = true;
+  isWebhooksDialogVisible.value = true;
+};
 </script>
 
 <template>
@@ -282,7 +300,7 @@ const isWebhooksDialogVisible = ref(false);
           outlined
           size="small"
           class="min-w-0 justify-center"
-          @click="isWebhooksDialogVisible = true"
+          @click="openWebhooksDialog"
         />
         <Button
           v-if="showVisibility"
@@ -315,7 +333,7 @@ const isWebhooksDialogVisible = ref(false);
     </div>
 
     <WebhooksDialog
-      v-if="canManageInstance && !isGuest"
+      v-if="hasOpenedWebhooksDialog && canManageInstance && !isGuest"
       v-model:visible="isWebhooksDialogVisible"
       :selected-ids="selectedWebhookIds"
       :is-updating="isUpdating"
