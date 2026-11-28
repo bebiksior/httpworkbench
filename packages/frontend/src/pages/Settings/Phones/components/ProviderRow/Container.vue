@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import Button from "primevue/button";
 import InputText from "primevue/inputtext";
+import Message from "primevue/message";
 import Password from "primevue/password";
 import { useConfirm } from "primevue/useconfirm";
 import {
@@ -15,6 +16,7 @@ import {
   useSavePhoneProvider,
   useTestPhoneProvider,
 } from "@/queries/domains/usePhones";
+import { getErrorMessage } from "@/utils/error";
 
 const props = defineProps<{
   providerId: PhoneProviderId;
@@ -30,6 +32,7 @@ const removeMutation = useRemovePhoneProvider();
 const provider = computed(() => phoneProviders[props.providerId]);
 const isEditing = ref(false);
 const draft = ref<Record<string, string>>({});
+const failure = ref<{ summary: string; detail: string }>();
 
 const resetDraft = () => {
   draft.value = Object.fromEntries(
@@ -59,16 +62,19 @@ const savedSummary = computed(() =>
 
 const startEditing = () => {
   resetDraft();
+  failure.value = undefined;
   isEditing.value = true;
 };
 
 const cancelEditing = () => {
   resetDraft();
+  failure.value = undefined;
   isEditing.value = false;
 };
 
 const save = () => {
   if (!canSave.value) return;
+  failure.value = undefined;
   saveMutation.mutate(
     { provider: props.providerId, credentials: { ...draft.value } },
     {
@@ -76,21 +82,33 @@ const save = () => {
         isEditing.value = false;
         notify.success(`${provider.value.name} connected`);
       },
-      onError: (err) => notify.error("Failed to connect", err),
+      onError: (err) => {
+        failure.value = {
+          summary: "Failed to connect",
+          detail: getErrorMessage(err),
+        };
+      },
       onSettled: () => saveMutation.reset(),
     },
   );
 };
 
-const test = () =>
+const test = () => {
+  failure.value = undefined;
   testMutation.mutate(props.providerId, {
     onSuccess: ({ phoneCount }) =>
       notify.success(
         "Connection works",
         `${phoneCount} ${phoneCount === 1 ? "number" : "numbers"} found`,
       ),
-    onError: (err) => notify.error("Connection failed", err),
+    onError: (err) => {
+      failure.value = {
+        summary: "Connection failed",
+        detail: getErrorMessage(err),
+      };
+    },
   });
+};
 
 const remove = () =>
   confirm.require({
@@ -208,5 +226,16 @@ const remove = () =>
         />
       </div>
     </form>
+
+    <Message
+      v-if="failure"
+      severity="error"
+      size="small"
+      :closable="false"
+      role="alert"
+    >
+      <span class="font-medium">{{ failure.summary }}:</span>
+      {{ failure.detail }}
+    </Message>
   </div>
 </template>
