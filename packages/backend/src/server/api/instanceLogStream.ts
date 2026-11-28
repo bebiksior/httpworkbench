@@ -17,10 +17,7 @@ import {
   canStreamInstance,
   type LogStreamViewer,
 } from "../instances/access";
-import {
-  subscribeToLogStream,
-  unsubscribeFromLogStream,
-} from "../instances/logStream";
+import { subscribeToLogStream, unsubscribeFromLogStream } from "../instances";
 import { createBoundedProtocolRateLimiter } from "../protocolRateLimit";
 import { isAllowedBrowserOrigin } from "../webSocketOrigin";
 
