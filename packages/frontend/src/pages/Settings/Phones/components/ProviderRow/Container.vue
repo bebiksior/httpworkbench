@@ -62,6 +62,11 @@ const startEditing = () => {
   isEditing.value = true;
 };
 
+const cancelEditing = () => {
+  resetDraft();
+  isEditing.value = false;
+};
+
 const save = () => {
   if (!canSave.value) return;
   saveMutation.mutate(
@@ -72,6 +77,7 @@ const save = () => {
         notify.success(`${provider.value.name} connected`);
       },
       onError: (err) => notify.error("Failed to connect", err),
+      onSettled: () => saveMutation.reset(),
     },
   );
 };
@@ -197,7 +203,7 @@ const remove = () =>
           severity="secondary"
           text
           class="flex-1 sm:flex-none"
-          @click="isEditing = false"
+          @click="cancelEditing"
         />
       </div>
     </form>

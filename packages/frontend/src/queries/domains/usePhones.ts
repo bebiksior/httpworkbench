@@ -60,6 +60,8 @@ export const useSavePhoneProvider = () => {
     mutationFn: (input: SavePhoneProviderInput) =>
       phonesApi.saveProvider(input),
     onSuccess: invalidate,
+    // The variables hold the plain API key; drop them as soon as the caller resets.
+    gcTime: 0,
   });
 };
 
