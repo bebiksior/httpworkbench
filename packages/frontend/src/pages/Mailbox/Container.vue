@@ -37,8 +37,11 @@ const {
   mailbox,
   isOwner,
   mailboxError,
+  refetchMailbox,
   messages,
   isLoadingMessages,
+  messagesError,
+  refetchMessages,
   hasMoreMessages,
   isLoadingMore,
   loadMoreMessages,
@@ -204,12 +207,14 @@ const deleteMailbox = () =>
           :address="mailbox.address"
           :unread-count="unreadCount"
           :is-loading="isLoadingMessages"
+          :error="messagesError ?? undefined"
           :has-more="hasMoreMessages"
           :is-loading-more="isLoadingMore"
           @select="selectMessage"
           @prefetch="prefetchMessage"
           @update:folder="setFolder"
           @load-more="loadMoreMessages"
+          @retry="refetchMessages"
         />
       </aside>
       <section
@@ -246,5 +251,26 @@ const deleteMailbox = () =>
       v-model:visible="editVisible"
       :mailbox="mailbox"
     />
+  </div>
+
+  <div
+    v-else-if="mailboxError"
+    class="flex h-full flex-col items-center justify-center gap-3 bg-surface-50 px-6 text-center dark:bg-surface-900"
+  >
+    <p class="text-sm text-surface-500">{{ mailboxError.message }}</p>
+    <Button
+      label="Retry"
+      severity="secondary"
+      outlined
+      size="small"
+      @click="refetchMailbox"
+    />
+  </div>
+
+  <div
+    v-else
+    class="flex h-full items-center justify-center bg-surface-50 dark:bg-surface-900"
+  >
+    <i class="pi pi-spinner pi-spin text-4xl text-surface-400" />
   </div>
 </template>

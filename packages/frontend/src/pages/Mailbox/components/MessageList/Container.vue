@@ -14,6 +14,7 @@ const props = defineProps<{
   address: string;
   unreadCount: number;
   isLoading: boolean;
+  error?: Error;
   hasMore: boolean;
   isLoadingMore: boolean;
 }>();
@@ -23,6 +24,7 @@ const emit = defineEmits<{
   prefetch: [id: string];
   "update:folder": [folder: MailFolder];
   loadMore: [];
+  retry: [];
 }>();
 
 const host = computed(() => props.address.split("@")[1] ?? "");
@@ -73,6 +75,20 @@ const folders: { id: MailFolder; label: string }[] = [
         <Skeleton width="80%" height="0.8rem" class="mb-1.5" />
         <Skeleton width="65%" height="0.7rem" />
       </div>
+    </div>
+
+    <div
+      v-else-if="error && messages.length === 0"
+      class="flex flex-1 flex-col items-center justify-center gap-3 px-6 pb-10 text-center text-sm text-surface-500 dark:text-surface-400"
+    >
+      {{ error.message }}
+      <Button
+        label="Retry"
+        severity="secondary"
+        text
+        size="small"
+        @click="emit('retry')"
+      />
     </div>
 
     <div
