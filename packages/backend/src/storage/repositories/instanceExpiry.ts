@@ -2,7 +2,7 @@ import { GUEST_OWNER_ID } from "shared";
 import { and, asc, eq, isNotNull, lt, lte, ne, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { instances } from "../schema";
-import { logCountExpression } from "./instanceSummaries";
+import { instanceHasLogs } from "./instanceSummaries";
 
 export function removeUnusedApiKeyInstances(createdBefore: number): string[] {
   return getDb()
@@ -14,7 +14,7 @@ export function removeUnusedApiKeyInstances(createdBefore: number): string[] {
         eq(instances.isLocked, false),
         eq(instances.isPublic, false),
         ne(instances.ownerId, GUEST_OWNER_ID),
-        sql`${logCountExpression} = 0`,
+        sql`not ${instanceHasLogs}`,
       ),
     )
     .returning({ id: instances.id })

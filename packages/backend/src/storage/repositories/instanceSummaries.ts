@@ -17,27 +17,50 @@ import { toDomainInstanceSummary } from "../records";
 import { instances, logs } from "../schema";
 import { activeInstanceCondition } from "./instances";
 
+const summaryColumns = {
+  id: instances.id,
+  ownerId: instances.ownerId,
+  createdAt: instances.createdAt,
+  expiresAt: instances.expiresAt,
+  label: instances.label,
+  isPublic: instances.isPublic,
+  isLocked: instances.isLocked,
+  createdByApiKeyId: instances.createdByApiKeyId,
+};
+
+// Drizzle leaves columns unqualified in select lists, where "id" would resolve
+// to logs.id inside the subquery.
+const logsOfInstance = sql`${logs} where ${logs}."instanceId" = ${instances}."id"`;
+
+const logCountExpression = sql<number>`(select count(*) from ${logsOfInstance})`;
+
+export const instanceHasLogs = sql`exists (select 1 from ${logsOfInstance})`;
+
+const logCountAtMost = (max: number) =>
+  sql`(select count(*) from (select 1 from ${logsOfInstance} limit ${max + 1})) <= ${max}`;
+
+const logCountsByInstanceId = (ids: string[]) =>
+  new Map(
+    ids.length === 0
+      ? []
+      : getDb()
+          .select({ instanceId: logs.instanceId, count: count() })
+          .from(logs)
+          .where(inArray(logs.instanceId, ids))
+          .groupBy(logs.instanceId)
+          .all()
+          .map((row) => [row.instanceId, row.count] as const),
+  );
+
 export function getInstanceSummariesByOwner(
   ownerId: string,
 ): InstanceSummary[] {
   const rows = getDb()
-    .select({
-      id: instances.id,
-      ownerId: instances.ownerId,
-      createdAt: instances.createdAt,
-      expiresAt: instances.expiresAt,
-      label: instances.label,
-      isPublic: instances.isPublic,
-      isLocked: instances.isLocked,
-      createdByApiKeyId: instances.createdByApiKeyId,
-      logCount: count(logs.id),
-    })
+    .select({ ...summaryColumns, logCount: logCountExpression })
     .from(instances)
-    .leftJoin(logs, eq(logs.instanceId, instances.id))
     .where(
       and(eq(instances.ownerId, ownerId), activeInstanceCondition(Date.now())),
     )
-    .groupBy(instances.id)
     .orderBy(asc(instances.createdAt), asc(instances.id))
     .all();
 
@@ -53,19 +76,8 @@ export function getInstanceSummariesByIds(
   }
 
   const rows = getDb()
-    .select({
-      id: instances.id,
-      ownerId: instances.ownerId,
-      createdAt: instances.createdAt,
-      expiresAt: instances.expiresAt,
-      label: instances.label,
-      isPublic: instances.isPublic,
-      isLocked: instances.isLocked,
-      createdByApiKeyId: instances.createdByApiKeyId,
-      logCount: count(logs.id),
-    })
+    .select({ ...summaryColumns, logCount: logCountExpression })
     .from(instances)
-    .leftJoin(logs, eq(logs.instanceId, instances.id))
     .where(
       and(
         inArray(instances.id, ids),
@@ -73,7 +85,6 @@ export function getInstanceSummariesByIds(
         activeInstanceCondition(Date.now()),
       ),
     )
-    .groupBy(instances.id)
     .all();
 
   const summariesById = new Map(
@@ -98,8 +109,6 @@ export type InstanceFilters = {
   locked?: boolean;
   createdByApiKeyId?: string;
 };
-
-export const logCountExpression = sql<number>`(select count(*) from ${logs} where ${logs.instanceId} = ${instances.id})`;
 
 const instanceFilterConditions = (
   ownerId: string,
@@ -130,13 +139,11 @@ const instanceFilterConditions = (
   }
   if (filters.hasLogs !== undefined) {
     conditions.push(
-      filters.hasLogs
-        ? sql`${logCountExpression} > 0`
-        : sql`${logCountExpression} = 0`,
+      filters.hasLogs ? instanceHasLogs : sql`not ${instanceHasLogs}`,
     );
   }
   if (filters.maxLogCount !== undefined) {
-    conditions.push(sql`${logCountExpression} <= ${filters.maxLogCount}`);
+    conditions.push(logCountAtMost(filters.maxLogCount));
   }
   if (filters.locked !== undefined) {
     conditions.push(eq(instances.isLocked, filters.locked));
@@ -181,23 +188,17 @@ export function listInstanceSummaries(input: {
           ),
         ];
   const rows = getDb()
-    .select({
-      id: instances.id,
-      ownerId: instances.ownerId,
-      createdAt: instances.createdAt,
-      expiresAt: instances.expiresAt,
-      label: instances.label,
-      isPublic: instances.isPublic,
-      isLocked: instances.isLocked,
-      createdByApiKeyId: instances.createdByApiKeyId,
-      logCount: logCountExpression,
-    })
+    .select(summaryColumns)
     .from(instances)
     .where(and(...pageConditions))
     .orderBy(desc(instances.createdAt), desc(instances.id))
     .limit(input.limit + 1)
     .all();
-  const page = rows.slice(0, input.limit).map(toDomainInstanceSummary);
+  const pageRows = rows.slice(0, input.limit);
+  const logCounts = logCountsByInstanceId(pageRows.map((row) => row.id));
+  const page = pageRows.map((row) =>
+    toDomainInstanceSummary({ ...row, logCount: logCounts.get(row.id) ?? 0 }),
+  );
   const last = page[page.length - 1];
   return {
     instances: page,
