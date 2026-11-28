@@ -1,22 +1,12 @@
 <script setup lang="ts">
-import { useRouter } from "vue-router";
 import Button from "primevue/button";
 import InputText from "primevue/inputtext";
-import Dialog from "primevue/dialog";
-import MultiSelect from "primevue/multiselect";
-import Tag from "primevue/tag";
 import { HttpEditor } from "@/components/HttpEditor";
 import { GUEST_OWNER_ID, type Instance } from "shared";
-import {
-  ref,
-  toRefs,
-  computed,
-  watch,
-  nextTick,
-  type ComponentPublicInstance,
-} from "vue";
+import { ref, toRefs, computed, type ComponentPublicInstance } from "vue";
 import { useInstanceDataLogic } from "./useLogic";
-import { useWebhooks } from "@/queries/domains/useWebhooks";
+import { Header } from "./components/Header";
+import { WebhooksDialog } from "./components/WebhooksDialog";
 
 const props = defineProps<{
   instance: Instance;
@@ -60,35 +50,10 @@ const {
   handleOpenBuilder,
   canOpenResponses,
   handleOpenResponses,
-  displayName,
-  isEditingLabel,
-  editLabel,
-  labelInputRef,
-  startEditingLabel,
-  saveLabel,
-  handleLabelKeydown,
   isPublic,
   isSettingPublic,
   handleTogglePublic,
 } = useInstanceDataLogic(instance);
-
-const { data: webhooks } = useWebhooks({
-  enabled: computed(() => canManageInstance.value && !isGuest.value),
-});
-
-const router = useRouter();
-const openWebhookSettings = () =>
-  router.push({
-    name: "settings",
-    query: { section: "webhooks", create: "1" },
-  });
-
-const webhookOptions = computed(() => {
-  return (webhooks.value ?? []).map((webhook) => ({
-    label: webhook.name,
-    value: webhook.id,
-  }));
-});
 
 const lockTooltip = computed(() => {
   if (isLocked.value) {
@@ -101,25 +66,6 @@ const setFileInputRef = (el: Element | ComponentPublicInstance | null) => {
   fileInputRef.value = el instanceof HTMLInputElement ? el : null;
 };
 
-watch(isEditingLabel, (editing) => {
-  if (editing) {
-    nextTick(() => {
-      labelInputRef.value?.focus();
-      labelInputRef.value?.select();
-    });
-  }
-});
-
-const formattedDate = computed(() => {
-  return new Date(instance.value.createdAt).toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-});
-
 const showVisibility = computed(() => {
   return instance.value.ownerId !== GUEST_OWNER_ID;
 });
@@ -130,102 +76,11 @@ const isWebhooksDialogVisible = ref(false);
 <template>
   <div class="flex h-full min-h-0 flex-col gap-5 p-3 sm:gap-8 sm:p-4">
     <div class="flex flex-col gap-5 sm:gap-6">
-      <div>
-        <div class="flex items-start justify-between gap-3">
-          <div class="flex items-center gap-2 min-w-0 flex-1">
-            <template v-if="isEditingLabel">
-              <input
-                ref="labelInputRef"
-                v-model="editLabel"
-                type="text"
-                maxlength="100"
-                placeholder="Instance name..."
-                aria-label="Instance name"
-                class="min-w-0 w-full text-2xl font-bold text-surface-900 dark:text-surface-0 bg-surface-100 dark:bg-surface-800 border border-surface-300 dark:border-surface-600 rounded px-2 py-0.5 focus:outline-none focus:border-primary"
-                @keydown="handleLabelKeydown"
-                @blur="saveLabel"
-              />
-            </template>
-            <template v-else>
-              <h2
-                class="truncate text-xl font-bold text-surface-900 dark:text-surface-0 sm:text-2xl"
-              >
-                {{ displayName }}
-              </h2>
-              <i
-                v-if="isLocked"
-                class="pi pi-lock text-surface-600 dark:text-surface-400 shrink-0"
-              />
-              <Tag
-                v-if="showVisibility && isPublic"
-                value="Public"
-                severity="success"
-                rounded
-              />
-              <Button
-                v-if="canManageInstance"
-                icon="pi pi-pencil"
-                severity="secondary"
-                text
-                size="small"
-                class="shrink-0 p-1!"
-                aria-label="Edit instance name"
-                @click="startEditingLabel"
-              />
-            </template>
-          </div>
-
-          <Button
-            severity="secondary"
-            text
-            rounded
-            size="small"
-            class="shrink-0"
-            aria-label="Hide details panel"
-            title="Hide details"
-            @click="emit('hidePanel')"
-          >
-            <svg
-              class="h-4 w-4"
-              viewBox="0 0 20 20"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              aria-hidden="true"
-            >
-              <rect
-                x="2.25"
-                y="3.25"
-                width="15.5"
-                height="13.5"
-                rx="2"
-                stroke="currentColor"
-                stroke-width="1.5"
-              />
-              <path
-                d="M7 3.25V16.75"
-                stroke="currentColor"
-                stroke-width="1.5"
-              />
-              <path
-                d="M12.75 10H9.75"
-                stroke="currentColor"
-                stroke-width="1.5"
-                stroke-linecap="round"
-              />
-              <path
-                d="M11.25 8.5L9.75 10L11.25 11.5"
-                stroke="currentColor"
-                stroke-width="1.5"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </Button>
-        </div>
-        <span class="text-sm text-surface-600 dark:text-surface-400">
-          {{ formattedDate }}
-        </span>
-      </div>
+      <Header
+        :instance="instance"
+        :can-manage-instance="canManageInstance"
+        @hide-panel="emit('hidePanel')"
+      />
 
       <div class="flex flex-col gap-2">
         <label
@@ -459,52 +314,13 @@ const isWebhooksDialogVisible = ref(false);
       </div>
     </div>
 
-    <Dialog
+    <WebhooksDialog
+      v-if="canManageInstance && !isGuest"
       v-model:visible="isWebhooksDialogVisible"
-      modal
-      header="Webhooks"
-      dismissable-mask
-      :draggable="false"
-      :style="{ width: 'min(28rem, calc(100vw - 2rem))' }"
-    >
-      <div
-        v-if="webhooks !== undefined && webhookOptions.length === 0"
-        class="flex flex-col items-start gap-3"
-      >
-        <p class="text-sm text-surface-600 dark:text-surface-300">
-          No webhooks yet. Add a Discord webhook in Settings to get notified
-          when this instance logs a request.
-        </p>
-        <Button
-          label="Add a webhook"
-          icon="pi pi-arrow-right"
-          icon-pos="right"
-          size="small"
-          autofocus
-          @click="openWebhookSettings"
-        />
-      </div>
-      <div v-else class="flex flex-col gap-3">
-        <MultiSelect
-          :model-value="selectedWebhookIds"
-          :options="webhookOptions"
-          option-label="label"
-          option-value="value"
-          placeholder="Select webhooks to notify"
-          aria-label="Webhooks"
-          class="w-full"
-          size="small"
-          display="chip"
-          :loading="isUpdating"
-          :disabled="isUpdating"
-          @update:model-value="handleWebhookChange"
-        />
-        <p class="text-xs text-surface-600 dark:text-surface-400">
-          Selected Discord webhooks will be notified when logs are created for
-          this instance. Changes save automatically.
-        </p>
-      </div>
-    </Dialog>
+      :selected-ids="selectedWebhookIds"
+      :is-updating="isUpdating"
+      @change="handleWebhookChange"
+    />
   </div>
 </template>
 

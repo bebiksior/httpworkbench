@@ -1,5 +1,5 @@
 import type { Instance } from "shared";
-import { computed, ref, type Ref } from "vue";
+import { computed, type Ref } from "vue";
 import { useRouter } from "vue-router";
 import { storeToRefs } from "pinia";
 import { useClipboard, useTimeAgo } from "@vueuse/core";
@@ -16,7 +16,6 @@ import {
   useCloneInstance,
   useDeleteInstance,
   useExtendInstance,
-  useRenameInstance,
   useSetInstanceLocked,
   useSetInstancePublic,
 } from "@/queries/domains/useInstances";
@@ -37,7 +36,6 @@ export const useInstanceDataLogic = (instance: Ref<Instance>) => {
     useClearLogs();
   const { mutateAsync: extendInstanceMutation, isPending: isExtending } =
     useExtendInstance();
-  const { mutateAsync: renameInstanceMutation } = useRenameInstance();
   const { mutateAsync: setInstanceLockedMutation, isPending: isSettingLocked } =
     useSetInstanceLocked();
   const { mutateAsync: setInstancePublicMutation, isPending: isSettingPublic } =
@@ -53,18 +51,6 @@ export const useInstanceDataLogic = (instance: Ref<Instance>) => {
   const isPublic = computed(() => instance.value.public);
   const canManageInstance = useCanManageInstance(instance);
 
-  const isEditingLabel = ref(false);
-  const editLabel = ref("");
-  const labelInputRef = ref<HTMLInputElement | null>(null);
-  const isSavingLabel = ref(false);
-
-  const displayName = computed(() => {
-    const label = instance.value.label;
-    if (isPresent(label) && label !== "") {
-      return label;
-    }
-    return `Instance ${instance.value.id}`;
-  });
   const expirationTimestamp = computed(() => instance.value.expiresAt);
   const expirationDate = computed(() => {
     if (isAbsent(expirationTimestamp.value)) {
@@ -218,57 +204,6 @@ export const useInstanceDataLogic = (instance: Ref<Instance>) => {
     }
   };
 
-  const startEditingLabel = () => {
-    if (!canManageInstance.value) {
-      return;
-    }
-
-    editLabel.value = instance.value.label ?? "";
-    isEditingLabel.value = true;
-  };
-
-  const cancelEditingLabel = () => {
-    isEditingLabel.value = false;
-    editLabel.value = "";
-  };
-
-  const saveLabel = async () => {
-    if (isSavingLabel.value || !isEditingLabel.value) {
-      return;
-    }
-
-    const newLabel = editLabel.value.trim();
-    const currentLabel = instance.value.label ?? "";
-
-    if (newLabel === currentLabel) {
-      cancelEditingLabel();
-      return;
-    }
-
-    isSavingLabel.value = true;
-    try {
-      await renameInstanceMutation({
-        id: instance.value.id,
-        input: { label: newLabel || undefined },
-      });
-      isEditingLabel.value = false;
-      notify.success("Instance renamed");
-    } catch (e) {
-      notify.error("Failed to rename instance", e);
-    } finally {
-      isSavingLabel.value = false;
-    }
-  };
-
-  const handleLabelKeydown = async (event: KeyboardEvent) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      await saveLabel();
-    } else if (event.key === "Escape") {
-      cancelEditingLabel();
-    }
-  };
-
   const handleTogglePublic = async () => {
     if (!canManageInstance.value) {
       return;
@@ -304,10 +239,6 @@ export const useInstanceDataLogic = (instance: Ref<Instance>) => {
     expirationText,
     expirationExact,
     isGuest,
-    displayName,
-    isEditingLabel,
-    editLabel,
-    labelInputRef,
     handleCopy,
     hostCopied,
     handleDelete,
@@ -319,8 +250,5 @@ export const useInstanceDataLogic = (instance: Ref<Instance>) => {
     handleOpenBuilder,
     canOpenResponses,
     handleOpenResponses,
-    startEditingLabel,
-    saveLabel,
-    handleLabelKeydown,
   };
 };
