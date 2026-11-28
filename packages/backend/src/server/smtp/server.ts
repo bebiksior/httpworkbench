@@ -5,6 +5,7 @@ import { maxSmtpDataBytes, type SmtpRuntimeConfig } from "./utils";
 
 const smtpIdleTimeoutMs = 30_000;
 const maxSmtpBufferedBytes = maxSmtpDataBytes + 64 * 1024;
+export const maxSmtpConnectionsPerClient = 20;
 
 type RunningSmtpServer = {
   port: number;
@@ -34,8 +35,25 @@ const createSmtpTcpServer = (
   config: SmtpRuntimeConfig,
   deps: SmtpServerDependencies,
 ): TcpServer => {
+  const openConnections = new Map<string, number>();
+
   return createServer((socket: Socket) => {
     const clientAddress = socket.remoteAddress ?? "";
+    const open = openConnections.get(clientAddress) ?? 0;
+    if (open >= maxSmtpConnectionsPerClient) {
+      socket.end("421 4.7.0 Too many connections from your address\r\n");
+      return;
+    }
+    openConnections.set(clientAddress, open + 1);
+    socket.once("close", () => {
+      const remaining = (openConnections.get(clientAddress) ?? 1) - 1;
+      if (remaining > 0) {
+        openConnections.set(clientAddress, remaining);
+      } else {
+        openConnections.delete(clientAddress);
+      }
+    });
+
     const session = createSmtpSession({ clientAddress, config, deps });
     const decoder = new TextDecoder();
 

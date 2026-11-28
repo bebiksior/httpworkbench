@@ -1,7 +1,7 @@
-import { createConnection } from "node:net";
+import { createConnection, type Socket } from "node:net";
 import { describe, expect, test } from "bun:test";
 import type { Log } from "shared";
-import { createSmtpServer } from "./server";
+import { createSmtpServer, maxSmtpConnectionsPerClient } from "./server";
 import {
   createSmtpSession,
   type InboundMailboxMessage,
@@ -391,6 +391,54 @@ describe("createSmtpServer", () => {
       expect(added).toHaveLength(1);
       expect(added[0]?.raw).toContain("body");
     } finally {
+      await server.stop();
+    }
+  });
+
+  test("limits concurrent connections from one address", async () => {
+    const { deps } = createCapturingDeps("abc");
+    const server = await createSmtpServer({
+      config: {
+        smtpEnabled: true,
+        instancesDomain: "instances.example.com",
+        smtpPort: 0,
+      },
+      deps,
+    });
+    const connect = () =>
+      new Promise<{ socket: Socket; greeting: string }>((resolve, reject) => {
+        const socket = createConnection({
+          port: server.port,
+          host: "127.0.0.1",
+        });
+        socket.once("error", reject);
+        socket.once("data", (chunk: Buffer) =>
+          resolve({ socket, greeting: chunk.toString("utf8") }),
+        );
+      });
+
+    const open: Socket[] = [];
+    try {
+      for (let index = 0; index < maxSmtpConnectionsPerClient; index += 1) {
+        const { socket, greeting } = await connect();
+        open.push(socket);
+        expect(greeting).toStartWith("220 ");
+      }
+      const refused = await connect();
+      open.push(refused.socket);
+      expect(refused.greeting).toStartWith("421 ");
+
+      const closed = new Promise((resolve) => open[0]?.once("close", resolve));
+      open[0]?.destroy();
+      await closed;
+      await Bun.sleep(100);
+      const reopened = await connect();
+      open.push(reopened.socket);
+      expect(reopened.greeting).toStartWith("220 ");
+    } finally {
+      for (const socket of open) {
+        socket.destroy();
+      }
       await server.stop();
     }
   });
