@@ -6,6 +6,7 @@ import {
   type InstanceSummary,
 } from "shared";
 import type { ApiKeyAuthContext } from "../apiKeyAuth";
+import type { InstanceServiceResult } from "../instances/validation";
 import { dnsConfig } from "../../config";
 import { hasApiKeyScope } from "../apiKeyAuth";
 import { getOwnedInstance } from "../instances/service";
@@ -79,7 +80,7 @@ export const serializeInstance = (instance: Instance) => ({
   routes: instance.routes,
 });
 
-export const serializeInstanceChange = (instance: Instance) => ({
+const serializeInstanceChange = (instance: Instance) => ({
   id: instance.id,
   label: instance.label,
   url: instanceUrl(instance.id),
@@ -99,3 +100,19 @@ export const serializeInstanceSummary = (instance: InstanceSummary) => ({
   public: instance.public,
   locked: instance.locked,
 });
+
+export const instanceResult = (
+  result: InstanceServiceResult<Instance>,
+  auth: ApiKeyAuthContext,
+  instanceId?: string,
+) => {
+  if (result.ok) {
+    return jsonToolResult({ instance: serializeInstanceChange(result.value) });
+  }
+  const missing =
+    instanceId !== undefined &&
+    (result.error.code === "not_found" || result.error.code === "forbidden");
+  return toolError(
+    missing ? missingInstanceMessage(instanceId, auth) : result.error.message,
+  );
+};

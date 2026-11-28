@@ -1,43 +1,30 @@
 import type { McpServer } from "@modelcontextprotocol/server";
-import {
-  InstanceRouteSchema,
-  MAX_INSTANCE_ROUTES,
-  RouteMethodSchema,
-  RoutePathSchema,
-  type Instance,
-} from "shared";
+import { InstanceRouteSchema, MAX_INSTANCE_ROUTES } from "shared";
 import * as z from "zod/v4";
 import { dnsConfig, instancePolicies } from "../../config";
-import {
-  deleteUnlockedInstancesMatching,
-  getRecentLogsForInstance,
-  listInstanceSummaries,
-  type InstanceListCursor,
-} from "../../storage";
+import { getRecentLogsForInstance } from "../../storage";
 import {
   createInstance,
-  deleteInstanceRoute,
   deleteOwnedInstance,
   extendInstance,
   replaceInstance,
   setInstanceLocked,
   setInstancePublic,
-  setInstanceRoute,
 } from "../instances/service";
-import type { InstanceServiceResult } from "../instances/validation";
-import { hasApiKeyScope, type ApiKeyAuthContext } from "../apiKeyAuth";
+import { hasApiKeyScope } from "../apiKeyAuth";
 import {
   getAuthContext,
+  instanceResult,
   jsonToolResult,
   missingInstanceMessage,
   publicInstancePageUrl,
   requireOwnedInstance,
   requireScope,
   serializeInstance,
-  serializeInstanceChange,
-  serializeInstanceSummary,
   toolError,
 } from "./context";
+import { registerInstanceBulkTools } from "./instanceBulkTools";
+import { registerInstanceRouteTools } from "./instanceRouteTools";
 
 const mcpLogPreviewLimit = 10;
 const defaultRaw = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nOK";
@@ -45,110 +32,8 @@ const hourMs = 60 * 60 * 1000;
 const dayMs = 24 * hourMs;
 const maxTtlDays = Math.floor(instancePolicies.maxTtlMs / dayMs);
 
-const encodeListCursor = (cursor: InstanceListCursor) =>
-  Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
-
-const ListCursorSchema = z.object({ createdAt: z.number(), id: z.string() });
-
-const decodeListCursor = (cursor: string): InstanceListCursor | undefined => {
-  try {
-    return ListCursorSchema.parse(
-      JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")),
-    );
-  } catch {
-    return undefined;
-  }
-};
-
-const instanceResult = (
-  result: InstanceServiceResult<Instance>,
-  auth: ApiKeyAuthContext,
-  instanceId?: string,
-) => {
-  if (result.ok) {
-    return jsonToolResult({ instance: serializeInstanceChange(result.value) });
-  }
-  const missing =
-    instanceId !== undefined &&
-    (result.error.code === "not_found" || result.error.code === "forbidden");
-  return toolError(
-    missing ? missingInstanceMessage(instanceId, auth) : result.error.message,
-  );
-};
-
-const instanceFilterSchema = {
-  query: z
-    .string()
-    .trim()
-    .min(1)
-    .max(200)
-    .optional()
-    .describe("Case-insensitive substring of the label or instance ID."),
-  labelPrefix: z
-    .string()
-    .min(1)
-    .max(100)
-    .optional()
-    .describe("Only instances whose label starts with this text."),
-  hasLogs: z
-    .boolean()
-    .optional()
-    .describe("true for instances that received traffic, false for unused."),
-  createdByThisKey: z
-    .boolean()
-    .optional()
-    .describe("Only instances created with the API key making this call."),
-};
-
 export const registerInstanceTools = (server: McpServer) => {
-  server.registerTool(
-    "list_instances",
-    {
-      title: "List Instances",
-      description:
-        "Find owned instances, newest first, to reuse one or to look up an instanceId. Paged with nextCursor. Returns metadata only, not responses or logs.",
-      inputSchema: z.object({
-        ...instanceFilterSchema,
-        locked: z.boolean().optional(),
-        createdAfter: z
-          .number()
-          .int()
-          .optional()
-          .describe("Unix time in milliseconds."),
-        limit: z.number().int().min(1).max(200).default(50),
-        cursor: z.string().max(512).optional(),
-      }),
-      annotations: {
-        readOnlyHint: true,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
-    },
-    async ({ cursor, limit, createdByThisKey, ...filters }, extra) => {
-      const auth = getAuthContext(extra);
-      requireScope(auth, "instances:read");
-      const after = cursor === undefined ? undefined : decodeListCursor(cursor);
-      if (cursor !== undefined && after === undefined) {
-        return toolError("Invalid cursor");
-      }
-      const page = listInstanceSummaries({
-        ownerId: auth.user.id,
-        filters: {
-          ...filters,
-          createdByApiKeyId:
-            createdByThisKey === true ? auth.apiKey.id : undefined,
-        },
-        limit,
-        after,
-      });
-      return jsonToolResult({
-        total: page.total,
-        instances: page.instances.map(serializeInstanceSummary),
-        nextCursor:
-          page.next === undefined ? undefined : encodeListCursor(page.next),
-      });
-    },
-  );
+  registerInstanceBulkTools(server);
 
   server.registerTool(
     "create_instance",
@@ -259,73 +144,6 @@ export const registerInstanceTools = (server: McpServer) => {
       }
       return instanceResult(
         replaceInstance({ instanceId, ownerId: auth.user.id, raw, routes }),
-        auth,
-        instanceId,
-      );
-    },
-  );
-
-  server.registerTool(
-    "set_instance_route",
-    {
-      title: "Set Path Response",
-      description:
-        "Serve a raw HTTP response for one path on an owned instance, replacing any existing one for the same method and path. Paths without a route get the instance's raw response.",
-      inputSchema: z.object({
-        instanceId: z.string().min(1),
-        method: InstanceRouteSchema.shape.method,
-        path: InstanceRouteSchema.shape.path,
-        raw: InstanceRouteSchema.shape.raw,
-      }),
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: true,
-      },
-    },
-    async ({ instanceId, method, path, raw }, extra) => {
-      const auth = getAuthContext(extra);
-      requireScope(auth, "instances:write");
-      const result = setInstanceRoute({
-        instanceId,
-        ownerId: auth.user.id,
-        route: { ...(method === undefined ? {} : { method }), path, raw },
-      });
-      return !result.ok && result.error.code === "invalid_routes"
-        ? toolError(
-            `${result.error.message}; delete one with delete_instance_route or use another instance`,
-          )
-        : instanceResult(result, auth, instanceId);
-    },
-  );
-
-  server.registerTool(
-    "delete_instance_route",
-    {
-      title: "Delete Path Response",
-      description: "Remove one path's response from an owned instance.",
-      inputSchema: z.object({
-        instanceId: z.string().min(1),
-        method: RouteMethodSchema.optional(),
-        path: RoutePathSchema,
-      }),
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: true,
-        idempotentHint: true,
-        openWorldHint: true,
-      },
-    },
-    async ({ instanceId, method, path }, extra) => {
-      const auth = getAuthContext(extra);
-      requireScope(auth, "instances:write");
-      return instanceResult(
-        deleteInstanceRoute({
-          instanceId,
-          ownerId: auth.user.id,
-          route: { method, path },
-        }),
         auth,
         instanceId,
       );
@@ -454,59 +272,5 @@ export const registerInstanceTools = (server: McpServer) => {
     },
   );
 
-  server.registerTool(
-    "delete_instances",
-    {
-      title: "Delete Instances",
-      description:
-        "Delete all owned, unlocked instances matching the filters, with their logs. Needs at least one filter. Use dryRun to preview.",
-      inputSchema: z.object({
-        ...instanceFilterSchema,
-        createdBefore: z
-          .number()
-          .int()
-          .optional()
-          .describe("Unix time in milliseconds."),
-        maxLogCount: z
-          .number()
-          .int()
-          .min(0)
-          .optional()
-          .describe("Only instances with at most this many logs."),
-        dryRun: z.boolean().default(false),
-      }),
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: true,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
-    },
-    async ({ dryRun, createdByThisKey, ...filters }, extra) => {
-      const auth = getAuthContext(extra);
-      requireScope(auth, "instances:delete");
-      const hasFilter =
-        createdByThisKey === true ||
-        Object.values(filters).some((value) => value !== undefined);
-      if (!hasFilter) {
-        return toolError(
-          "Provide at least one filter: query, labelPrefix, hasLogs, createdByThisKey, createdBefore or maxLogCount.",
-        );
-      }
-      const ids = deleteUnlockedInstancesMatching({
-        ownerId: auth.user.id,
-        filters: {
-          ...filters,
-          createdByApiKeyId:
-            createdByThisKey === true ? auth.apiKey.id : undefined,
-        },
-        dryRun,
-      });
-      return jsonToolResult(
-        dryRun
-          ? { wouldDelete: ids.length, ids }
-          : { deleted: ids.length, ids },
-      );
-    },
-  );
+  registerInstanceRouteTools(server);
 };
