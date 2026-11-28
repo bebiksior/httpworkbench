@@ -8,6 +8,7 @@ import {
   addMailMessage,
   getMailboxSummariesByOwner,
   hasActiveMailbox,
+  latestMailMessageSeq,
   listMailMessages,
   listMailMessagesAfter,
   MAX_MESSAGES_PER_MAILBOX,
@@ -148,7 +149,7 @@ describe("mailbox repository", () => {
   });
 
   test("returns only messages after a cursor", () => {
-    const seq = addMailMessage(message());
+    const { seq } = addMailMessage(message());
     const later = message();
     addMailMessage(later);
 
@@ -159,6 +160,26 @@ describe("mailbox repository", () => {
     });
     expect(page.messages.map(({ id }) => id)).toEqual([later.id]);
     expect(page.lastSeq).toBeGreaterThan(seq);
+  });
+
+  test("returns the stored summary and whether a read flag changed", () => {
+    const entry = message({ subject: "Stored" });
+    const { summary } = addMailMessage(entry);
+    expect(summary).toMatchObject({
+      id: entry.id,
+      subject: "Stored",
+      read: false,
+    });
+    expect(setMailMessageRead("mbx00001", entry.id, true)).toBe(true);
+    expect(setMailMessageRead("mbx00001", "missing", true)).toBe(false);
+    expect(setMailMessageRead("mbx00002", entry.id, true)).toBe(false);
+  });
+
+  test("finds the latest message of one direction", () => {
+    const { seq: inbound } = addMailMessage(message());
+    addMailMessage(message({ direction: "outbound" }));
+    expect(latestMailMessageSeq("mbx00001", "inbound")).toBe(inbound);
+    expect(latestMailMessageSeq("mbx00002", "inbound")).toBe(0);
   });
 
   test("keeps only the newest messages per mailbox", () => {

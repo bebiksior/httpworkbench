@@ -364,11 +364,9 @@ const routes = new Elysia({ name: "routes/mailboxes" })
       if (!owned.ok) {
         return errorResponse(owned.error);
       }
-      if (getMailMessage(params.id, params.messageId) === undefined) {
-        return messageNotFound();
-      }
-      setMailMessageRead(params.id, params.messageId, body.read);
-      return { read: body.read };
+      return setMailMessageRead(params.id, params.messageId, body.read)
+        ? { read: body.read }
+        : messageNotFound();
     },
     {
       scope: "mailboxes:write",

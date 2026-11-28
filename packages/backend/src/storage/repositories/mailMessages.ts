@@ -63,13 +63,16 @@ export type StoredMailMessage = {
   raw: string;
 };
 
-export function addMailMessage(message: MailMessageInsert): number {
+export function addMailMessage(message: MailMessageInsert): {
+  seq: number;
+  summary: MailMessageSummary;
+} {
   return getDb().transaction(
     (tx) => {
       const inserted = tx
         .insert(mailMessages)
         .values(message)
-        .returning({ seq: mailMessages.seq })
+        .returning(summaryColumns)
         .get();
       const overflow = tx
         .select({ seq: mailMessages.seq })
@@ -89,7 +92,7 @@ export function addMailMessage(message: MailMessageInsert): number {
           )
           .run();
       }
-      return inserted.seq;
+      return { seq: inserted.seq, summary: toMessageSummary(inserted) };
     },
     { behavior: "immediate" },
   );
@@ -172,12 +175,20 @@ export function listMailMessagesAfter(input: {
   };
 }
 
-export function latestMailMessageSeq(mailboxId: string): number {
+export function latestMailMessageSeq(
+  mailboxId: string,
+  direction: MailDirection,
+): number {
   return (
     getDb()
       .select({ seq: max(mailMessages.seq) })
       .from(mailMessages)
-      .where(eq(mailMessages.mailboxId, mailboxId))
+      .where(
+        and(
+          eq(mailMessages.mailboxId, mailboxId),
+          eq(mailMessages.direction, direction),
+        ),
+      )
       .get()?.seq ?? 0
   );
 }
@@ -216,17 +227,20 @@ export function setMailMessageRead(
   mailboxId: string,
   messageId: string,
   read: boolean,
-): void {
-  getDb()
-    .update(mailMessages)
-    .set({ isRead: read })
-    .where(
-      and(
-        eq(mailMessages.mailboxId, mailboxId),
-        eq(mailMessages.id, messageId),
-      ),
-    )
-    .run();
+): boolean {
+  return (
+    getDb()
+      .update(mailMessages)
+      .set({ isRead: read })
+      .where(
+        and(
+          eq(mailMessages.mailboxId, mailboxId),
+          eq(mailMessages.id, messageId),
+        ),
+      )
+      .returning({ id: mailMessages.id })
+      .all().length > 0
+  );
 }
 
 export function deleteMailMessage(

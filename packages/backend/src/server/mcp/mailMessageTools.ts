@@ -163,7 +163,8 @@ export const registerMailMessageTools = (server: McpServer) => {
       const auth = getAuthContext(extra);
       requireScope(auth, "mailboxes:read");
       requireOwnedMailbox(mailboxId, auth);
-      const afterSeq = decodeCursor(cursor) ?? latestMailMessageSeq(mailboxId);
+      const afterSeq =
+        decodeCursor(cursor) ?? latestMailMessageSeq(mailboxId, "inbound");
       const release = mcpWatchLimiter.acquire(auth.apiKey.id);
       if (release === undefined) {
         return toolError("Too many concurrent watches");

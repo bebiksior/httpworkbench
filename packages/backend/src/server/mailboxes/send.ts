@@ -7,16 +7,12 @@ import {
 } from "shared";
 import { addressParser, type Email } from "postal-mime";
 import { mailSendingConfig, smtpConfig } from "../../config";
-import { addMailMessage, getMailMessage } from "../../storage";
+import { getMailMessage } from "../../storage";
 import { createFixedWindowRateLimiter } from "../rateLimit";
 import { composeMessage } from "./compose";
 import { deliverMail } from "./delivery";
-import {
-  flattenAddresses,
-  htmlToText,
-  parseEmail,
-  summarizeEmail,
-} from "./parse";
+import { storeMailMessage } from "./messages";
+import { flattenAddresses, htmlToText, parseEmail } from "./parse";
 import { fail, type MailboxServiceResult } from "./result";
 
 const instancesDomain = smtpConfig.instancesDomain;
@@ -97,37 +93,16 @@ const deliverFromMailbox = async (
     );
   }
 
-  const summary = await parseEmail(raw)
-    .then(summarizeEmail)
-    .catch(() => undefined);
-  const id = crypto.randomUUID();
-  addMailMessage({
-    id,
+  const message = await storeMailMessage({
     mailboxId: mailbox.id,
     direction: "outbound",
-    timestamp: Date.now(),
-    isRead: true,
-    fromName: summary?.from?.name ?? null,
-    fromAddress: summary?.from?.address ?? from,
-    toJson: to,
-    subject: summary?.subject ?? "",
-    preview: summary?.preview ?? "",
-    attachmentCount: summary?.attachmentCount ?? 0,
-    sizeBytes: byteLength(raw),
-    messageId: summary?.messageId ?? null,
-    mailFrom: from,
-    rcptToJson: result.accepted,
-    clientAddress: null,
     raw,
+    mailFrom: from,
+    rcptTo: result.accepted,
+    to,
+    timestamp: Date.now(),
   });
-  const stored = getMailMessage(mailbox.id, id);
-  if (stored === undefined) {
-    return fail("Mailbox not found", 404);
-  }
-  return {
-    ok: true,
-    value: { message: stored.summary, rejected: result.rejected },
-  };
+  return { ok: true, value: { message, rejected: result.rejected } };
 };
 
 export const sendMailFromMailbox = async (

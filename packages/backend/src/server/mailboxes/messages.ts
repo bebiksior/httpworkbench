@@ -1,4 +1,4 @@
-import type { MailMessage } from "shared";
+import type { MailDirection, MailMessage, MailMessageSummary } from "shared";
 import { addMailMessage, getMailMessage } from "../../storage";
 import { createKeyedWaiters } from "../waiters";
 import {
@@ -13,6 +13,45 @@ const messageWaiters = createKeyedWaiters();
 
 export const waitForMailboxMessage = messageWaiters.wait;
 
+export const storeMailMessage = async (input: {
+  mailboxId: string;
+  direction: MailDirection;
+  raw: string;
+  mailFrom: string;
+  rcptTo: string[];
+  to?: string[];
+  clientAddress?: string;
+  timestamp: number;
+}): Promise<MailMessageSummary> => {
+  const summary = await parseEmail(input.raw)
+    .then(summarizeEmail)
+    .catch(() => undefined);
+  const stored = addMailMessage({
+    id: crypto.randomUUID(),
+    mailboxId: input.mailboxId,
+    direction: input.direction,
+    timestamp: input.timestamp,
+    isRead: input.direction === "outbound",
+    fromName: summary?.from?.name ?? null,
+    fromAddress:
+      summary?.from?.address ?? (input.mailFrom === "" ? null : input.mailFrom),
+    toJson: input.to ?? summary?.to ?? input.rcptTo,
+    subject: summary?.subject ?? "",
+    preview: summary?.preview ?? "",
+    attachmentCount: summary?.attachmentCount ?? 0,
+    sizeBytes: Buffer.byteLength(input.raw, "utf8"),
+    messageId: summary?.messageId ?? null,
+    mailFrom: input.mailFrom,
+    rcptToJson: input.rcptTo,
+    clientAddress: input.clientAddress ?? null,
+    raw: input.raw,
+  });
+  if (input.direction === "inbound") {
+    messageWaiters.notify(input.mailboxId);
+  }
+  return stored.summary;
+};
+
 export const storeInboundMail = async (input: {
   mailboxId: string;
   raw: string;
@@ -21,29 +60,7 @@ export const storeInboundMail = async (input: {
   clientAddress: string;
   timestamp: number;
 }): Promise<void> => {
-  const summary = await parseEmail(input.raw)
-    .then(summarizeEmail)
-    .catch(() => undefined);
-  addMailMessage({
-    id: crypto.randomUUID(),
-    mailboxId: input.mailboxId,
-    direction: "inbound",
-    timestamp: input.timestamp,
-    isRead: false,
-    fromName: summary?.from?.name ?? null,
-    fromAddress: summary?.from?.address ?? (input.mailFrom || null),
-    toJson: summary?.to ?? input.rcptTo,
-    subject: summary?.subject ?? "",
-    preview: summary?.preview ?? "",
-    attachmentCount: summary?.attachmentCount ?? 0,
-    sizeBytes: Buffer.byteLength(input.raw, "utf8"),
-    messageId: summary?.messageId ?? null,
-    mailFrom: input.mailFrom,
-    rcptToJson: input.rcptTo,
-    clientAddress: input.clientAddress,
-    raw: input.raw,
-  });
-  messageWaiters.notify(input.mailboxId);
+  await storeMailMessage({ ...input, direction: "inbound" });
 };
 
 export const readMailMessage = async (

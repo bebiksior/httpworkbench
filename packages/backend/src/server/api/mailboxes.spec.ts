@@ -187,6 +187,55 @@ describe("mailbox routes", () => {
     expect((await request("/api/mailboxes/mbx00001")).status).toBe(404);
   });
 
+  test("marks messages read and rejects unknown messages and cursors", async () => {
+    addMailMessage({
+      id: "msg-2",
+      mailboxId: "mbx00001",
+      direction: "inbound",
+      timestamp: Date.now(),
+      isRead: false,
+      fromName: null,
+      fromAddress: "a@example.com",
+      toJson: [],
+      subject: "Hi",
+      preview: "",
+      attachmentCount: 0,
+      sizeBytes: 1,
+      messageId: null,
+      mailFrom: "a@example.com",
+      rcptToJson: [],
+      clientAddress: null,
+      raw: "x",
+    });
+
+    const marked = await call(
+      "/api/mailboxes/mbx00001/messages/msg-2",
+      "PATCH",
+      {
+        read: true,
+      },
+    );
+    expect(await marked.json()).toEqual({ read: true });
+    const page = (await (
+      await call("/api/mailboxes/mbx00001/messages", "GET")
+    ).json()) as { messages: { read: boolean }[] };
+    expect(page.messages).toMatchObject([{ read: true }]);
+
+    const missing = await call(
+      "/api/mailboxes/mbx00001/messages/nope",
+      "PATCH",
+      { read: true },
+    );
+    expect(missing.status).toBe(404);
+
+    const badCursor = await call(
+      "/api/mailboxes/mbx00001/messages?cursor=nope",
+      "GET",
+    );
+    expect(badCursor.status).toBe(400);
+    expect(await badCursor.json()).toEqual({ error: "Invalid cursor" });
+  });
+
   test("requires mailboxes:read for private mailboxes only", async () => {
     const { secret } = createApiKeyForUser({
       userId: "owner-1",
