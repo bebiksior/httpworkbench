@@ -61,6 +61,9 @@ const copyNumber = () => {
         />
       </button>
       <p class="truncate text-xs text-surface-500 dark:text-surface-400">
+        <span v-if="wakeWindow" class="tabular-nums md:hidden"
+          >{{ wakeWindow }} ·
+        </span>
         {{ phone.notes ?? "No notes" }}
       </p>
     </div>
