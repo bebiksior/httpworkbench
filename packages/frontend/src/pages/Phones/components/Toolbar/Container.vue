@@ -34,16 +34,17 @@ const copyNumber = () => {
   <header
     class="flex h-16 shrink-0 items-center gap-2 border-b border-surface-200 bg-white px-2 sm:gap-3 sm:px-4 dark:border-surface-700 dark:bg-surface-800"
   >
-    <Button
-      v-if="phone"
-      icon="pi pi-arrow-left"
-      severity="secondary"
-      text
-      rounded
-      class="shrink-0 lg:hidden"
-      aria-label="Back"
-      @click="emit('back')"
-    />
+    <!-- PrimeVue's unlayered .p-button display beats Tailwind's display utilities on the Button itself. -->
+    <div v-if="phone" class="flex shrink-0 lg:hidden">
+      <Button
+        icon="pi pi-arrow-left"
+        severity="secondary"
+        text
+        rounded
+        aria-label="Back"
+        @click="emit('back')"
+      />
+    </div>
     <div v-if="phone" class="min-w-0 flex-1 pl-2 lg:pl-0">
       <button
         type="button"
