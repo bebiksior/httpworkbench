@@ -183,6 +183,9 @@ export const useInstanceDetail = (instanceId: MaybeRefOrGetter<string>) => {
     queryFn: () => request.fetchInstanceDetail(toValue(instanceId)),
     retry: false,
     staleTime: INSTANCE_DETAIL_STALE_TIME_MS,
+    shallow: true,
+    // The log stream already resyncs when the tab becomes visible again.
+    refetchOnWindowFocus: false,
     placeholderData: (previousData) =>
       selectInstanceDetailPlaceholder(
         queryClient,

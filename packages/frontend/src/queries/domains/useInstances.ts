@@ -107,6 +107,7 @@ export const useInstances = (options?: InstancesOptions) => {
     enabled: computed(() => toValue(options?.enabled ?? true)),
     refetchInterval: options?.refetchInterval,
     refetchIntervalInBackground: false,
+    shallow: true,
   });
 };
 
