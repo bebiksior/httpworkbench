@@ -12,6 +12,12 @@ describe("useSmtpLogDisplay", () => {
     expect(display.displayMode.value).toBe("html");
   });
 
+  test("skips decoding while the rendered HTML is shown", () => {
+    const display = useSmtpLogDisplay(ref(qp("hello=20world")));
+
+    expect(display.displayedRaw.value).toBe(qp("hello=20world"));
+  });
+
   test("decodes content in decoded mode", () => {
     const raw = ref(qp("hello=20world"));
     const display = useSmtpLogDisplay(raw);
@@ -35,6 +41,7 @@ describe("useSmtpLogDisplay", () => {
     const raw = ref(qp("hello=20world"));
     const display = useSmtpLogDisplay(raw);
 
+    display.setDisplayMode("decoded");
     raw.value = qp("second=20message");
 
     expect(display.displayedRaw.value).toBe(qp("second message"));

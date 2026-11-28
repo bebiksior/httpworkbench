@@ -52,7 +52,9 @@ export const useSmtpLogDisplay = (raw: MaybeRefOrGetter<string>) => {
   const displayMode = ref<SmtpLogDisplayMode>(readDisplayModePreference());
 
   const displayedRaw = computed(() =>
-    displayMode.value === "raw" ? toValue(raw) : decodeSmtpLog(toValue(raw)),
+    displayMode.value === "decoded"
+      ? decodeSmtpLog(toValue(raw))
+      : toValue(raw),
   );
 
   const setDisplayMode = (mode: SmtpLogDisplayMode) => {
