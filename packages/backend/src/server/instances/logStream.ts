@@ -11,7 +11,6 @@ interface LogStreamSocket {
 const listeners = new Map<string, Set<LogStreamSocket>>();
 const logWaiters = createKeyedWaiters();
 const maxSocketBufferedBytes = 1024 * 1024;
-const streamEncoder = new TextEncoder();
 
 const closeSlowSocket = (socket: LogStreamSocket): void => {
   try {
@@ -57,7 +56,7 @@ export const broadcastLog = (log: Log) => {
     return;
   }
   const payload = JSON.stringify(log);
-  const payloadBytes = streamEncoder.encode(payload).byteLength;
+  const payloadBytes = Buffer.byteLength(payload);
   for (const socket of sockets) {
     if (socket.readyState === 1) {
       let bufferedBytes = 0;
