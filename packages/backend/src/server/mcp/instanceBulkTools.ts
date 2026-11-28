@@ -5,6 +5,7 @@ import {
   listInstanceSummaries,
   type InstanceListCursor,
 } from "../../storage";
+import { closeLogStreams } from "../instances/logStream";
 import {
   getAuthContext,
   jsonToolResult,
@@ -150,6 +151,11 @@ export const registerInstanceBulkTools = (server: McpServer) => {
         },
         dryRun,
       });
+      if (!dryRun) {
+        for (const id of ids) {
+          closeLogStreams(id);
+        }
+      }
       return jsonToolResult(
         dryRun
           ? { wouldDelete: ids.length, ids }

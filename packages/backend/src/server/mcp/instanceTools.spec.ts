@@ -28,8 +28,15 @@ process.env.JWT_SECRET = "mcp-instance-tools-test-secret";
 process.env.INSTANCES_DOMAIN = "instances.example.com";
 process.env.DOMAIN = "test.local";
 
-const [{ createApiKeyForUser }, { closeMcpHandler, handleMcpRequest }] =
-  await Promise.all([import("../apiKeyAuth"), import("../mcp")]);
+const [
+  { createApiKeyForUser },
+  { closeMcpHandler, handleMcpRequest },
+  { subscribeToLogStream },
+] = await Promise.all([
+  import("../apiKeyAuth"),
+  import("../mcp"),
+  import("../instances/logStream"),
+]);
 
 const connectClient = async (apiKey: string) => {
   const requests: Array<{
@@ -488,6 +495,14 @@ describe("MCP instance tools", () => {
         raw: "HTTP/1.1 200 OK\r\n\r\nok",
       });
     }
+    const closedViewers: string[] = [];
+    for (const id of ["run-a", "run-b"]) {
+      subscribeToLogStream(id, {
+        readyState: 1,
+        send: () => undefined,
+        close: () => closedViewers.push(id),
+      });
+    }
     const { client } = await connectClient(deleteKey);
     try {
       const unfiltered = await client.callTool({
@@ -511,6 +526,7 @@ describe("MCP instance tools", () => {
         ids: ["run-a", "run-c"],
       });
       expect(getInstanceById("run-a")).toBeDefined();
+      expect(closedViewers).toEqual([]);
 
       const deleted = await client.callTool({
         name: "delete_instances",
@@ -520,6 +536,7 @@ describe("MCP instance tools", () => {
       expect(getInstanceById("run-a")).toBeUndefined();
       expect(getInstanceById("run-b")).toBeDefined();
       expect(getInstanceById("instance-1")).toBeDefined();
+      expect(closedViewers).toEqual(["run-a"]);
     } finally {
       await client.close();
     }

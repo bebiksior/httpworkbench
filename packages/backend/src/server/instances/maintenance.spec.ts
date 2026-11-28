@@ -5,6 +5,7 @@ import path from "node:path";
 import { instancePolicies } from "../../config";
 import { addInstance, addLog, closeDb, getDb, initDb } from "../../storage";
 import { instances, logs } from "../../storage/schema";
+import { subscribeToLogStream } from "./logStream";
 import { runInstanceMaintenance } from "./maintenance";
 
 const originalReapUnusedAfterMs = instancePolicies.reapUnusedAfterMs;
@@ -73,6 +74,24 @@ describe("instance maintenance", () => {
     });
     expect(remainingIds()).toEqual(["active", "forever"]);
     expect(getDb().select().from(logs).all()).toEqual([]);
+  });
+
+  test("drops live log viewers of removed instances", () => {
+    instancePolicies.reapUnusedAfterMs = undefined;
+    addTestInstance("expired", { expiresAt: now - 1 });
+    addTestInstance("active", { expiresAt: now + hourMs });
+    const closed: string[] = [];
+    const viewer = (id: string) => ({
+      readyState: 1,
+      send: () => undefined,
+      close: () => closed.push(id),
+    });
+    subscribeToLogStream("expired", viewer("expired"));
+    subscribeToLogStream("active", viewer("active"));
+
+    runInstanceMaintenance(now);
+
+    expect(closed).toEqual(["expired"]);
   });
 
   test("reaps unused API key instances when enabled", () => {

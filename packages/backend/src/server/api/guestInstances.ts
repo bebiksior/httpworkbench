@@ -28,6 +28,7 @@ import {
   createGuestInstance,
   replaceGuestInstance,
 } from "../instances/guestService";
+import { closeLogStreams } from "../instances/logStream";
 import { createBoundedProtocolRateLimiter } from "../protocolRateLimit";
 import { clampLogLimit, decodeLogsCursor, encodeLogsCursor } from "../utils";
 
@@ -201,6 +202,7 @@ export const guestInstancesRoutes = new Elysia({ name: "routes/guest" })
         return status(409, { error: "Instance is locked" });
       }
       deleteInstance(loaded.instance.id);
+      closeLogStreams(loaded.instance.id);
       return { message: "Deleted" };
     },
     { params: ParamsSchema },
