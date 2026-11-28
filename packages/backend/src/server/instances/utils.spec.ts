@@ -82,6 +82,27 @@ describe("stripInternalHeaders", () => {
     expect(stripped).not.toContain("x-internal-debug-id");
     expect(stripped).toContain("Host: demo.instances.example.com");
   });
+
+  test("keeps body lines that look like internal headers", () => {
+    const rawRequest = [
+      "POST / HTTP/1.1",
+      "Host: demo.instances.example.com",
+      "X-Internal-Real-IP: 127.0.0.1",
+      "",
+      "x-internal-real-ip: in the body",
+      "next line",
+    ].join("\r\n");
+
+    expect(stripInternalHeaders(rawRequest, ["x-internal-real-ip"])).toBe(
+      [
+        "POST / HTTP/1.1",
+        "Host: demo.instances.example.com",
+        "",
+        "x-internal-real-ip: in the body",
+        "next line",
+      ].join("\r\n"),
+    );
+  });
 });
 
 describe("getHeaderValue", () => {
@@ -106,6 +127,20 @@ describe("getHeaderValue", () => {
 
     expect(getHeaderValue(rawRequest, "host")).toBe(
       "demo.instances.example.com",
+    );
+  });
+
+  test("stops at the end of the headers", () => {
+    const rawRequest = [
+      "POST / HTTP/1.1",
+      "Host: demo.instances.example.com",
+      "",
+      "X-Test: in the body",
+    ].join("\r\n");
+
+    expect(getHeaderValue(rawRequest, "x-test")).toBeUndefined();
+    expect(getHeaderValue("GET / HTTP/1.1\nX-Test: lf\n\n", "x-test")).toBe(
+      "lf",
     );
   });
 });

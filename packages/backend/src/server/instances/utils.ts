@@ -3,7 +3,6 @@ import { dnsConfig } from "../../config";
 import { resolveInstanceName } from "../nameResolution";
 
 const encoder = new TextEncoder();
-const requestLineBreakPattern = /\r?\n/;
 const responseLineBreakPattern = /\r?\n/;
 const responseHeaderSeparatorPattern = /\r?\n\r?\n/;
 
@@ -61,18 +60,26 @@ export const getHeaderValue = (
   rawRequest: string,
   headerName: string,
 ): string | undefined => {
-  const lowerHeaderName = `${headerName.toLowerCase()}:`;
-
-  for (const line of rawRequest.split(requestLineBreakPattern)) {
-    if (line === "") {
+  const prefix = `${headerName.toLowerCase()}:`;
+  let lineStart = 0;
+  while (lineStart < rawRequest.length) {
+    const newline = rawRequest.indexOf("\n", lineStart);
+    const lineEnd = newline === -1 ? rawRequest.length : newline;
+    const contentEnd =
+      lineEnd > lineStart && rawRequest[lineEnd - 1] === "\r"
+        ? lineEnd - 1
+        : lineEnd;
+    if (contentEnd === lineStart) {
       break;
     }
-
-    if (line.toLowerCase().startsWith(lowerHeaderName)) {
-      return line.slice(line.indexOf(":") + 1).trim();
+    if (
+      rawRequest.slice(lineStart, lineStart + prefix.length).toLowerCase() ===
+      prefix
+    ) {
+      return rawRequest.slice(lineStart + prefix.length, contentEnd).trim();
     }
+    lineStart = lineEnd + 1;
   }
-
   return undefined;
 };
 
@@ -81,14 +88,23 @@ export const stripInternalHeaders = (
   headerNames: string[],
 ): string => {
   const lowerHeaders = headerNames.map((header) => `${header.toLowerCase()}:`);
+  const headerEnd = rawRequest.indexOf("\r\n\r\n");
+  const head = headerEnd === -1 ? rawRequest : rawRequest.slice(0, headerEnd);
+  const lowerHead = head.toLowerCase();
+  if (!lowerHeaders.some((header) => lowerHead.includes(header))) {
+    return rawRequest;
+  }
 
-  return rawRequest
+  const strippedHead = head
     .split("\r\n")
     .filter((line) => {
       const lowerLine = line.toLowerCase();
       return !lowerHeaders.some((header) => lowerLine.startsWith(header));
     })
     .join("\r\n");
+  return headerEnd === -1
+    ? strippedHead
+    : strippedHead + rawRequest.slice(headerEnd);
 };
 
 export const adjustContentLength = (raw: string): string => {
