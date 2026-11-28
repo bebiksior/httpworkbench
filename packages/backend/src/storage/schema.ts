@@ -58,7 +58,11 @@ export const instances = sqliteTable(
     createdByApiKeyId: text("createdByApiKeyId"),
   },
   (table) => [
-    index("instances_by_owner").on(table.ownerId),
+    index("instances_by_owner_createdAt_id").on(
+      table.ownerId,
+      table.createdAt,
+      table.id,
+    ),
     index("instances_by_expiration").on(table.expiresAt),
   ],
 );
@@ -136,7 +140,6 @@ export const logs = sqliteTable(
     route: text("route"),
   },
   (table) => [
-    uniqueIndex("logs_id_unique").on(table.id),
     index("logs_by_instance_timestamp_id").on(
       table.instanceId,
       table.timestamp,
@@ -240,11 +243,14 @@ export const mailMessages = sqliteTable(
   },
   (table) => [
     uniqueIndex("mailMessages_id_unique").on(table.id),
-    index("mailMessages_by_mailbox_direction_seq").on(
+    index("mailMessages_by_mailbox_direction_seq_read_timestamp").on(
       table.mailboxId,
       table.direction,
       table.seq,
+      table.isRead,
+      table.timestamp,
     ),
+    index("mailMessages_by_mailbox_seq").on(table.mailboxId, table.seq),
   ],
 );
 

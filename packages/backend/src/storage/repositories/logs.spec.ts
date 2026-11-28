@@ -242,10 +242,13 @@ describe("addLog", () => {
 
   test("fails only the bad log of a queued batch", async () => {
     seedStorage({ instances: [createInstance()] });
+    getDb().$client.run(
+      "CREATE TEMP TRIGGER reject_bad_log BEFORE INSERT ON logs WHEN NEW.id = 'log-2' BEGIN SELECT RAISE(ABORT, 'bad log'); END",
+    );
 
     const results = await Promise.allSettled([
       queueLog(createLog({ id: "log-1" })),
-      queueLog(createLog({ id: "log-1" })),
+      queueLog(createLog({ id: "log-2" })),
       queueLog(createLog({ id: "log-3" })),
     ]);
 

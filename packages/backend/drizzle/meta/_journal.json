@@ -99,6 +99,13 @@
       "when": 1795816106490,
       "tag": "0013_phone_providers",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1795906964682,
+      "tag": "0014_query_indexes",
+      "breakpoints": true
     }
   ]
 }
