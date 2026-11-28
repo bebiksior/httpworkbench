@@ -1,5 +1,5 @@
 import { computed, type MaybeRefOrGetter, toValue, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { NotFoundError } from "@/api/errors";
 import { guestInstancesApi } from "@/api/domains/guestInstances";
 import { instancesApi } from "@/api/domains/instances";
@@ -13,6 +13,7 @@ import { useInstanceLogStream } from "./useInstanceLogStream";
 export const useInstanceDetailLogic = (
   instanceId: MaybeRefOrGetter<string>,
 ) => {
+  const route = useRoute();
   const router = useRouter();
   const notify = useNotify();
   const authStore = useAuthStore();
@@ -39,6 +40,9 @@ export const useInstanceDetailLogic = (
       const token = getGuestToken();
       return token === undefined ? undefined : [`guest-token.${token}`];
     },
+    canStream: () =>
+      !isPlaceholderData.value &&
+      data.value?.instance.id === resolvedInstanceId.value,
   });
   const loadOlderLogs = async () => {
     try {
@@ -51,7 +55,13 @@ export const useInstanceDetailLogic = (
   watch(error, async (newError) => {
     if (!isPresent(newError)) return;
     if (newError instanceof NotFoundError) {
-      await router.replace({ name: "notFound" });
+      // Without pathMatch the catch-all route resolves to "/".
+      await router.replace({
+        name: "notFound",
+        params: { pathMatch: route.path.slice(1).split("/") },
+        query: route.query,
+        hash: route.hash,
+      });
       return;
     }
     notify.error("Error loading instance", newError);

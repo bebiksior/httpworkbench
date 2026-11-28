@@ -22,6 +22,7 @@ type OlderLogsPage = {
 type InstanceLogStreamOptions = {
   loadOlderPage?: (cursor: string) => Promise<OlderLogsPage>;
   getWebSocketProtocols?: () => string[] | undefined;
+  canStream?: () => boolean;
 };
 
 export const useInstanceLogStream = (
@@ -275,13 +276,18 @@ export const useInstanceLogStream = (
 
   watch(
     resolvedInstanceId,
-    (id) => {
+    () => {
       generation += 1;
       dropPendingStreamLogs();
       replaceLogs([]);
       olderLogsCursor.value = undefined;
-      socket.connect(id);
     },
+    { immediate: true },
+  );
+
+  watch(
+    () => ((options.canStream?.() ?? true) ? resolvedInstanceId.value : ""),
+    (id) => socket.connect(id),
     { immediate: true },
   );
 

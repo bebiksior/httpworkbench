@@ -459,6 +459,20 @@ describe("instance log stream lifecycle", () => {
     app.unmount();
   });
 
+  test("opens the stream only once the instance is known to exist", async () => {
+    const exists = ref(false);
+    const { app } = mountStream(vi.fn(), { canStream: () => exists.value });
+    expect(FakeWebSocket.instances).toHaveLength(0);
+    vi.advanceTimersByTime(30_000);
+    expect(FakeWebSocket.instances).toHaveLength(0);
+
+    exists.value = true;
+    await nextTick();
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(FakeWebSocket.instances[0]?.url).toContain("instance-1");
+    app.unmount();
+  });
+
   test("uses the guest token WebSocket subprotocol", () => {
     const { app } = mountStream(vi.fn(), {
       getWebSocketProtocols: () => ["guest-token.secret"],
