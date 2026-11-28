@@ -1,4 +1,4 @@
-import { type InstanceDetailResponse, type Log, LogSchema } from "shared";
+import type { InstanceDetailResponse, Log } from "shared";
 import {
   computed,
   type MaybeRefOrGetter,
@@ -9,11 +9,8 @@ import {
   toValue,
   watch,
 } from "vue";
-import { apiPaths } from "@/api/paths";
+import { createLogSocket } from "./logSocket";
 
-const STREAM_OPEN_TIMEOUT_MS = 10_000;
-const STREAM_HEARTBEAT_INTERVAL_MS = 10_000;
-const STREAM_HEARTBEAT_TIMEOUT_MS = 25_000;
 export const STREAM_FLUSH_INTERVAL_MS = 50;
 export const MAX_RETAINED_RECENT_LOGS = 500;
 
@@ -25,18 +22,6 @@ type OlderLogsPage = {
 type InstanceLogStreamOptions = {
   loadOlderPage?: (cursor: string) => Promise<OlderLogsPage>;
   getWebSocketProtocols?: () => string[] | undefined;
-};
-
-export const parseStreamLog = (data: unknown): Log | undefined => {
-  if (typeof data !== "string" || data === "pong") {
-    return undefined;
-  }
-  try {
-    const parsed = LogSchema.safeParse(JSON.parse(data));
-    return parsed.success ? parsed.data : undefined;
-  } catch {
-    return undefined;
-  }
 };
 
 export const useInstanceLogStream = (
@@ -59,17 +44,10 @@ export const useInstanceLogStream = (
   const isLoadingOlder = ref(false);
   const needsRetentionSnapshot = ref(false);
 
-  let connection: WebSocket | undefined;
-  let reconnectTimeout: ReturnType<typeof setTimeout> | undefined;
   let flushTimeout: ReturnType<typeof setTimeout> | undefined;
   let pendingStreamLogs: Log[] = [];
-  let openTimeout: ReturnType<typeof setTimeout> | undefined;
-  let healthInterval: ReturnType<typeof setInterval> | undefined;
-  let reconnectAttempt = 0;
   let generation = 0;
   let paginationGeneration = 0;
-  let lastHeartbeatAt = 0;
-  let lastPingSentAt: number | undefined;
   let hasLoadedOlderPages = false;
   let resyncState:
     | {
@@ -284,154 +262,25 @@ export const useInstanceLogStream = (
     pendingStreamLogs = [];
   };
 
-  const isStale = (id: string, expectedGeneration: number, ws?: WebSocket) =>
-    generation !== expectedGeneration ||
-    resolvedInstanceId.value !== id ||
-    (ws !== undefined && connection !== ws);
-
-  const clearReconnect = () => {
-    if (reconnectTimeout !== undefined) {
-      clearTimeout(reconnectTimeout);
-      reconnectTimeout = undefined;
-    }
-  };
-
-  const clearOpenTimeout = () => {
-    if (openTimeout !== undefined) {
-      clearTimeout(openTimeout);
-      openTimeout = undefined;
-    }
-  };
-
-  const closeConnection = () => {
-    clearReconnect();
-    clearOpenTimeout();
-    if (connection !== undefined) {
-      connection.onopen = null;
-      connection.onmessage = null;
-      connection.onerror = null;
-      connection.onclose = null;
-      connection.close();
-      connection = undefined;
-    }
-    lastPingSentAt = undefined;
-  };
-
-  const sendHeartbeat = (
-    ws: WebSocket,
-    id: string,
-    expectedGeneration: number,
-  ) => {
-    if (
-      isStale(id, expectedGeneration, ws) ||
-      ws.readyState !== WebSocket.OPEN
-    ) {
-      return;
-    }
-    lastPingSentAt = Date.now();
-    ws.send("ping");
-  };
-
-  const openStream = (id: string) => {
-    clearReconnect();
-    clearOpenTimeout();
-    const expectedGeneration = generation;
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const url = `${protocol}//${window.location.host}${apiPaths.instanceStream(id)}`;
-    const protocols = options.getWebSocketProtocols?.();
-    const ws =
-      protocols === undefined
-        ? new WebSocket(url)
-        : new WebSocket(url, protocols);
-    connection = ws;
-    lastHeartbeatAt = Date.now();
-    lastPingSentAt = undefined;
-
-    const reconnect = () => {
-      if (isStale(id, expectedGeneration, ws)) {
-        return;
+  const socket = createLogSocket({
+    getProtocols: options.getWebSocketProtocols,
+    onOpen: () => resyncLogs(),
+    onLog: (log) => {
+      if (resyncState?.generation === generation) {
+        resyncState.logs.push(log);
       }
-      closeConnection();
-      openStream(id);
-    };
-
-    openTimeout = setTimeout(() => {
-      openTimeout = undefined;
-      if (
-        !isStale(id, expectedGeneration, ws) &&
-        ws.readyState === WebSocket.CONNECTING
-      ) {
-        reconnect();
-      }
-    }, STREAM_OPEN_TIMEOUT_MS);
-
-    ws.onopen = async () => {
-      if (isStale(id, expectedGeneration, ws)) {
-        ws.close();
-        return;
-      }
-      clearOpenTimeout();
-      reconnectAttempt = 0;
-      lastHeartbeatAt = Date.now();
-      sendHeartbeat(ws, id, expectedGeneration);
-      await resyncLogs();
-    };
-    ws.onmessage = (message) => {
-      if (isStale(id, expectedGeneration, ws)) {
-        ws.close();
-        return;
-      }
-      lastHeartbeatAt = Date.now();
-      lastPingSentAt = undefined;
-      const log = parseStreamLog(message.data);
-      if (log !== undefined) {
-        if (resyncState?.generation === expectedGeneration) {
-          resyncState.logs.push(log);
-        }
-        queueStreamLog(log);
-      }
-    };
-    ws.onerror = () => {
-      if (!isStale(id, expectedGeneration, ws)) {
-        ws.close();
-      }
-    };
-    ws.onclose = () => {
-      if (isStale(id, expectedGeneration, ws)) {
-        return;
-      }
-      clearOpenTimeout();
-      connection = undefined;
-      lastPingSentAt = undefined;
-      if (reconnectTimeout !== undefined || id === "") {
-        return;
-      }
-      const delay = Math.min(10_000, 250 * 2 ** Math.min(reconnectAttempt, 6));
-      reconnectAttempt += 1;
-      reconnectTimeout = setTimeout(
-        () => {
-          reconnectTimeout = undefined;
-          if (!isStale(id, expectedGeneration)) {
-            openStream(id);
-          }
-        },
-        Math.round(delay * (0.8 + Math.random() * 0.4)),
-      );
-    };
-  };
+      queueStreamLog(log);
+    },
+  });
 
   watch(
     resolvedInstanceId,
     (id) => {
       generation += 1;
-      reconnectAttempt = 0;
       dropPendingStreamLogs();
-      closeConnection();
       replaceLogs([]);
       olderLogsCursor.value = undefined;
-      if (id !== "") {
-        openStream(id);
-      }
+      socket.connect(id);
     },
     { immediate: true },
   );
@@ -458,38 +307,6 @@ export const useInstanceLogStream = (
     { immediate: true },
   );
 
-  healthInterval = setInterval(() => {
-    const id = resolvedInstanceId.value;
-    if (id === "") return;
-    if (connection === undefined) {
-      openStream(id);
-      return;
-    }
-    if (
-      connection.readyState === WebSocket.CLOSING ||
-      connection.readyState === WebSocket.CLOSED
-    ) {
-      closeConnection();
-      openStream(id);
-      return;
-    }
-    if (connection.readyState !== WebSocket.OPEN) return;
-
-    const now = Date.now();
-    if (
-      lastPingSentAt !== undefined &&
-      now - lastPingSentAt > STREAM_HEARTBEAT_TIMEOUT_MS
-    ) {
-      closeConnection();
-      openStream(id);
-    } else if (
-      lastPingSentAt === undefined &&
-      now - lastHeartbeatAt >= STREAM_HEARTBEAT_INTERVAL_MS
-    ) {
-      sendHeartbeat(connection, id, generation);
-    }
-  }, STREAM_HEARTBEAT_INTERVAL_MS);
-
   const onVisibilityChange = async () => {
     if (
       document.visibilityState !== "visible" ||
@@ -498,18 +315,15 @@ export const useInstanceLogStream = (
       return;
     }
     await resyncLogs();
-    if (connection === undefined) {
-      openStream(resolvedInstanceId.value);
-    }
+    socket.ensureConnected();
   };
   document.addEventListener("visibilitychange", onVisibilityChange);
 
   onBeforeUnmount(() => {
     generation += 1;
     dropPendingStreamLogs();
-    if (healthInterval !== undefined) clearInterval(healthInterval);
     document.removeEventListener("visibilitychange", onVisibilityChange);
-    closeConnection();
+    socket.dispose();
   });
 
   return {

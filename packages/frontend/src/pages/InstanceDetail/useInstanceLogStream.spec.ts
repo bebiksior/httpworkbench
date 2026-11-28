@@ -1,9 +1,9 @@
 import { createRenderer, defineComponent, nextTick, ref } from "vue";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { InstanceDetailResponse, Log } from "shared";
+import { parseStreamLog } from "./logSocket";
 import {
   MAX_RETAINED_RECENT_LOGS,
-  parseStreamLog,
   STREAM_FLUSH_INTERVAL_MS,
   useInstanceLogStream,
 } from "./useInstanceLogStream";
