@@ -82,6 +82,7 @@ const copyCreatedKey = async () => {
         <InputText
           :model-value="createdApiKey.secret"
           readonly
+          aria-label="New API key"
           class="w-full font-mono"
         />
         <div class="flex flex-col gap-2 sm:flex-row">
@@ -102,7 +103,7 @@ const copyCreatedKey = async () => {
         </div>
       </div>
 
-      <template v-else>
+      <form v-else class="flex flex-col gap-4" @submit.prevent="createApiKey">
         <Message
           v-if="createApiKeyMutation.isError.value"
           severity="error"
@@ -153,13 +154,13 @@ const copyCreatedKey = async () => {
         </div>
 
         <Button
+          type="submit"
           label="Create API Key"
           icon="pi pi-key"
           :loading="createApiKeyMutation.isPending.value"
           :disabled="!canCreate"
-          @click="createApiKey"
         />
-      </template>
+      </form>
     </div>
   </Dialog>
 </template>
