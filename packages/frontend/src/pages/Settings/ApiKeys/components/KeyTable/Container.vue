@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import Button from "primevue/button";
-import Column from "primevue/column";
-import DataTable from "primevue/datatable";
 import { useConfirm } from "primevue/useconfirm";
 import type { ApiKey } from "shared";
 import { useRevokeApiKey } from "@/queries/domains/useApiKeys";
+import { tableClasses } from "../../../tableClasses";
 import { formatScopes } from "../../scopes";
 
 defineProps<{ apiKeys: ApiKey[] }>();
@@ -59,60 +58,71 @@ const formatDateTime = (timestamp?: number) => {
 
 <template>
   <div class="overflow-x-auto">
-    <DataTable :value="apiKeys" striped-rows class="min-w-[640px]">
-      <Column field="name" header="Name" style="width: 22%" />
-      <Column field="scopes" header="Scopes" style="width: 40%">
-        <template #body="{ data }">
-          <span class="text-sm text-surface-600 dark:text-surface-300">
-            {{ formatScopes(data.scopes) }}
-          </span>
-        </template>
-      </Column>
-      <Column
-        field="createdAt"
-        header="Created"
-        style="width: 14%"
-        header-style="white-space: nowrap"
-      >
-        <template #body="{ data }">
-          <span
-            v-tooltip.top="formatDateTime(data.createdAt)"
-            class="whitespace-nowrap"
+    <table :class="tableClasses.table" class="min-w-[640px]">
+      <thead>
+        <tr>
+          <th :class="tableClasses.headerCell" class="w-[22%]">Name</th>
+          <th :class="tableClasses.headerCell" class="w-[40%]">Scopes</th>
+          <th
+            :class="tableClasses.headerCell"
+            class="w-[14%] whitespace-nowrap"
           >
-            {{ formatDate(data.createdAt) }}
-          </span>
-        </template>
-      </Column>
-      <Column
-        field="lastUsedAt"
-        header="Last Used"
-        style="width: 14%"
-        header-style="white-space: nowrap"
-      >
-        <template #body="{ data }">
-          <span
-            v-tooltip.top="formatDateTime(data.lastUsedAt)"
-            class="whitespace-nowrap"
+            Created
+          </th>
+          <th
+            :class="tableClasses.headerCell"
+            class="w-[14%] whitespace-nowrap"
           >
-            {{ formatDate(data.lastUsedAt) }}
-          </span>
-        </template>
-      </Column>
-      <Column
-        header="Actions"
-        style="width: 10%"
-        header-style="white-space: nowrap"
-      >
-        <template #body="{ data }">
-          <Button
-            icon="pi pi-trash"
-            severity="danger"
-            text
-            size="small"
-            @click="revokeApiKey(data)"
-          />
-        </template>
-      </Column>
-    </DataTable>
+            Last Used
+          </th>
+          <th
+            :class="tableClasses.headerCell"
+            class="w-[10%] whitespace-nowrap"
+          >
+            Actions
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr
+          v-for="apiKey in apiKeys"
+          :key="apiKey.id"
+          :class="tableClasses.row"
+        >
+          <td :class="tableClasses.bodyCell">{{ apiKey.name }}</td>
+          <td :class="tableClasses.bodyCell">
+            <span class="text-sm text-surface-600 dark:text-surface-300">
+              {{ formatScopes(apiKey.scopes) }}
+            </span>
+          </td>
+          <td :class="tableClasses.bodyCell">
+            <span
+              v-tooltip.top="formatDateTime(apiKey.createdAt)"
+              class="whitespace-nowrap"
+            >
+              {{ formatDate(apiKey.createdAt) }}
+            </span>
+          </td>
+          <td :class="tableClasses.bodyCell">
+            <span
+              v-tooltip.top="formatDateTime(apiKey.lastUsedAt)"
+              class="whitespace-nowrap"
+            >
+              {{ formatDate(apiKey.lastUsedAt) }}
+            </span>
+          </td>
+          <td :class="tableClasses.bodyCell">
+            <Button
+              icon="pi pi-trash"
+              severity="danger"
+              text
+              size="small"
+              :aria-label="`Revoke ${apiKey.name}`"
+              @click="revokeApiKey(apiKey)"
+            />
+          </td>
+        </tr>
+      </tbody>
+    </table>
   </div>
 </template>

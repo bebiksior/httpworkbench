@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import Button from "primevue/button";
-import DataTable from "primevue/datatable";
-import Column from "primevue/column";
 import { useConfirm } from "primevue/useconfirm";
 import type { Webhook } from "shared";
 import { toRefs } from "vue";
 import { useDeleteWebhook } from "@/queries/domains/useWebhooks";
+import { tableClasses } from "../tableClasses";
 
 const props = defineProps<{
   webhooks: Webhook[];
@@ -78,67 +77,79 @@ const truncateMessage = (message?: string, maxLength = 45) => {
 
 <template>
   <div class="overflow-x-auto">
-    <DataTable
-      :value="webhooks"
-      :loading="isLoading"
-      striped-rows
+    <table
+      :class="tableClasses.table"
       class="min-w-[560px]"
+      :aria-busy="isLoading"
     >
-      <Column field="name" header="Name" style="width: 25%" />
-      <Column field="message" header="Message" style="width: 45%">
-        <template #body="{ data }">
-          <span
-            class="block truncate text-sm"
-            :class="{
-              'font-mono': data.message !== undefined,
-              'text-surface-600 dark:text-surface-300':
-                data.message === undefined,
-            }"
-            :title="data.message ?? 'Default embed only'"
+      <thead>
+        <tr>
+          <th :class="tableClasses.headerCell" class="w-[25%]">Name</th>
+          <th :class="tableClasses.headerCell" class="w-[45%]">Message</th>
+          <th
+            :class="tableClasses.headerCell"
+            class="w-[18%] whitespace-nowrap"
           >
-            {{ truncateMessage(data.message) }}
-          </span>
-        </template>
-      </Column>
-      <Column
-        field="createdAt"
-        header="Created"
-        style="width: 18%"
-        header-style="white-space: nowrap"
-      >
-        <template #body="{ data }">
-          <span
-            v-tooltip.top="formatDateTime(data.createdAt)"
-            class="whitespace-nowrap"
+            Created
+          </th>
+          <th
+            :class="tableClasses.headerCell"
+            class="w-[12%] whitespace-nowrap"
           >
-            {{ formatDate(data.createdAt) }}
-          </span>
-        </template>
-      </Column>
-      <Column
-        header="Actions"
-        style="width: 12%"
-        header-style="white-space: nowrap"
-      >
-        <template #body="{ data }">
-          <div class="flex gap-1">
-            <Button
-              icon="pi pi-pencil"
-              severity="secondary"
-              text
-              size="small"
-              @click="handleEdit(data)"
-            />
-            <Button
-              icon="pi pi-trash"
-              severity="danger"
-              text
-              size="small"
-              @click="handleDelete(data)"
-            />
-          </div>
-        </template>
-      </Column>
-    </DataTable>
+            Actions
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr
+          v-for="webhook in webhooks"
+          :key="webhook.id"
+          :class="tableClasses.row"
+        >
+          <td :class="tableClasses.bodyCell">{{ webhook.name }}</td>
+          <td :class="tableClasses.bodyCell">
+            <span
+              class="block truncate text-sm"
+              :class="{
+                'font-mono': webhook.message !== undefined,
+                'text-surface-600 dark:text-surface-300':
+                  webhook.message === undefined,
+              }"
+              :title="webhook.message ?? 'Default embed only'"
+            >
+              {{ truncateMessage(webhook.message) }}
+            </span>
+          </td>
+          <td :class="tableClasses.bodyCell">
+            <span
+              v-tooltip.top="formatDateTime(webhook.createdAt)"
+              class="whitespace-nowrap"
+            >
+              {{ formatDate(webhook.createdAt) }}
+            </span>
+          </td>
+          <td :class="tableClasses.bodyCell">
+            <div class="flex gap-1">
+              <Button
+                icon="pi pi-pencil"
+                severity="secondary"
+                text
+                size="small"
+                :aria-label="`Edit ${webhook.name}`"
+                @click="handleEdit(webhook)"
+              />
+              <Button
+                icon="pi pi-trash"
+                severity="danger"
+                text
+                size="small"
+                :aria-label="`Delete ${webhook.name}`"
+                @click="handleDelete(webhook)"
+              />
+            </div>
+          </td>
+        </tr>
+      </tbody>
+    </table>
   </div>
 </template>
