@@ -16,7 +16,7 @@ import { logs } from "../../storage/schema";
 process.env.JWT_SECRET = "instance-routes-test-secret";
 
 const { issueAuthToken } = await import("../auth");
-const { createGuestInstance } = await import("../instances/service");
+const { createGuestInstance } = await import("../instances/guestService");
 const { instancesRoutes } = await import("./instances");
 const app = new Elysia().use(instancesRoutes);
 let dataDir = "";

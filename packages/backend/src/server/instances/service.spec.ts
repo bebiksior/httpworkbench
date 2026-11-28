@@ -20,12 +20,9 @@ import { instances } from "../../storage/schema";
 
 process.env.JWT_SECRET = "instance-service-test-secret";
 
-const {
-  createGuestInstance,
-  createInstance,
-  replaceGuestInstance,
-  replaceInstance,
-} = await import("./service");
+const { createInstance, replaceInstance } = await import("./service");
+const { createGuestInstance, replaceGuestInstance } =
+  await import("./guestService");
 
 const validRaw = "HTTP/1.1 200 OK\nContent-Type: text/plain\n\nhello";
 const originalInstanceLimit = instancePolicies.maxInstancesPerOwner;

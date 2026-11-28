@@ -23,8 +23,8 @@ import {
   replaceInstance,
   setInstanceLocked,
   setInstanceRoute,
-  type InstanceServiceResult,
 } from "../instances/service";
+import type { InstanceServiceResult } from "../instances/validation";
 import { hasApiKeyScope } from "../apiKeyAuth";
 import {
   getAuthContext,

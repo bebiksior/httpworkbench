@@ -27,7 +27,7 @@ import {
 import {
   createGuestInstance,
   replaceGuestInstance,
-} from "../instances/service";
+} from "../instances/guestService";
 import { createBoundedProtocolRateLimiter } from "../protocolRateLimit";
 import { clampLogLimit, decodeLogsCursor, encodeLogsCursor } from "../utils";
 

@@ -1,136 +1,19 @@
-import {
-  GUEST_INSTANCE_RAW_LIMIT_BYTES,
-  GUEST_INSTANCE_TTL_MS,
-  GUEST_MAX_ACTIVE_INSTANCES,
-  GUEST_OWNER_ID,
-  MAX_INSTANCE_ROUTES,
-  routeKey,
-  type Instance,
-  type InstanceRoute,
-} from "shared";
+import { routeKey, type Instance, type InstanceRoute } from "shared";
 import { dnsConfig, instancePolicies } from "../../config";
 import {
   addInstance,
-  addGuestInstance,
   countActiveInstancesByOwner,
   getInstanceById,
-  getWebhooksByOwner,
   updateInstance,
 } from "../../storage";
-import { issueGuestManagementToken } from "../guestAccess";
-import { generateInstanceID, validateStaticRaw } from "../utils";
-
-type InstanceServiceErrorCode =
-  | "invalid_raw"
-  | "invalid_routes"
-  | "invalid_webhooks"
-  | "instance_limit"
-  | "not_found"
-  | "forbidden";
-
-export type InstanceServiceError = {
-  code: InstanceServiceErrorCode;
-  message: string;
-  status: number;
-};
-
-export type InstanceServiceResult<T> =
-  { ok: true; value: T } | { ok: false; error: InstanceServiceError };
-
-const fail = (
-  code: InstanceServiceErrorCode,
-  message: string,
-  status: number,
-): InstanceServiceResult<never> => ({
-  ok: false,
-  error: { code, message, status },
-});
-
-const validateWebhookIds = (
-  ownerId: string,
-  webhookIds: string[],
-): InstanceServiceResult<string[]> => {
-  if (webhookIds.length === 0) {
-    return { ok: true, value: [] };
-  }
-
-  if (new Set(webhookIds).size !== webhookIds.length) {
-    return fail("invalid_webhooks", "Invalid webhook selection", 400);
-  }
-
-  const ownedIds = new Set(
-    getWebhooksByOwner(ownerId).map((webhook) => webhook.id),
-  );
-  if (webhookIds.some((webhookId) => !ownedIds.has(webhookId))) {
-    return fail("invalid_webhooks", "Invalid webhook selection", 400);
-  }
-  return { ok: true, value: webhookIds };
-};
-
-const validateRaw = (raw: string): InstanceServiceResult<string> => {
-  const result = validateStaticRaw(raw);
-  return result.ok
-    ? { ok: true, value: result.raw }
-    : fail("invalid_raw", result.error, result.status);
-};
-
-const rawEncoder = new TextEncoder();
-
-const validateRoutes = (
-  raw: string,
-  routes: readonly InstanceRoute[],
-): InstanceServiceResult<InstanceRoute[]> => {
-  if (routes.length > MAX_INSTANCE_ROUTES) {
-    return fail(
-      "invalid_routes",
-      `An instance can have at most ${MAX_INSTANCE_ROUTES} path responses`,
-      400,
-    );
-  }
-  const keys = new Set<string>();
-  const normalized: InstanceRoute[] = [];
-  let totalBytes = rawEncoder.encode(raw).length;
-  for (const route of routes) {
-    const key = routeKey(route);
-    if (keys.has(key)) {
-      return fail(
-        "invalid_routes",
-        `Duplicate path response for ${key.replace(/^\* /, "")}`,
-        400,
-      );
-    }
-    keys.add(key);
-    const routeRaw = validateStaticRaw(route.raw);
-    if (!routeRaw.ok) {
-      return fail(
-        "invalid_raw",
-        `${route.path}: ${routeRaw.error}`,
-        routeRaw.status,
-      );
-    }
-    totalBytes += rawEncoder.encode(routeRaw.raw).length;
-    normalized.push({
-      ...(route.method === undefined ? {} : { method: route.method }),
-      path: route.path,
-      raw: routeRaw.raw,
-    });
-  }
-  if (totalBytes > instancePolicies.rawLimitBytes) {
-    return fail(
-      "invalid_raw",
-      `Responses exceed the ${instancePolicies.rawLimitBytes / (1024 * 1024)}MB instance limit`,
-      413,
-    );
-  }
-  return { ok: true, value: normalized };
-};
-
-const validateGuestRaw = (raw: string): InstanceServiceResult<string> => {
-  if (rawEncoder.encode(raw).length > GUEST_INSTANCE_RAW_LIMIT_BYTES) {
-    return fail("invalid_raw", "Guest response exceeds 1MB limit", 413);
-  }
-  return validateRaw(raw);
-};
+import { generateInstanceID } from "../utils";
+import {
+  fail,
+  validateRaw,
+  validateRoutes,
+  validateWebhookIds,
+  type InstanceServiceResult,
+} from "./validation";
 
 export const getOwnedInstance = (
   instanceId: string,
@@ -350,64 +233,6 @@ export const setInstanceLocked = (input: {
     expiresAt: input.locked
       ? extendedExpiration(instance.expiresAt, instancePolicies.maxTtlMs)
       : instance.expiresAt,
-  }));
-  return updated === undefined
-    ? fail("not_found", "Not found", 404)
-    : { ok: true, value: updated };
-};
-
-export const createGuestInstance = async (
-  raw: string,
-): Promise<InstanceServiceResult<{ instance: Instance; token: string }>> => {
-  const validatedRaw = validateGuestRaw(raw);
-  if (!validatedRaw.ok) {
-    return validatedRaw;
-  }
-  if (
-    countActiveInstancesByOwner(GUEST_OWNER_ID) >= GUEST_MAX_ACTIVE_INSTANCES
-  ) {
-    return fail("instance_limit", "Guest instance limit reached", 503);
-  }
-
-  const now = Date.now();
-  const expiresAt = now + GUEST_INSTANCE_TTL_MS;
-  const instanceId = generateInstanceID();
-  const token = await issueGuestManagementToken(
-    { id: instanceId, createdAt: now },
-    expiresAt,
-  );
-  const instance = addGuestInstance({
-    id: instanceId,
-    ownerId: GUEST_OWNER_ID,
-    createdAt: now,
-    expiresAt,
-    webhookIds: [],
-    public: false,
-    locked: false,
-    raw: validatedRaw.value,
-  });
-  return {
-    ok: true,
-    value: { instance, token },
-  };
-};
-
-export const replaceGuestInstance = (
-  instanceId: string,
-  raw: string,
-): InstanceServiceResult<Instance> => {
-  const owned = getOwnedInstance(instanceId, GUEST_OWNER_ID);
-  if (!owned.ok) {
-    return owned;
-  }
-  const validatedRaw = validateGuestRaw(raw);
-  if (!validatedRaw.ok) {
-    return validatedRaw;
-  }
-  const updated = updateInstance(instanceId, (instance) => ({
-    ...instance,
-    raw: validatedRaw.value,
-    webhookIds: [],
   }));
   return updated === undefined
     ? fail("not_found", "Not found", 404)

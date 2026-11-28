@@ -13,7 +13,7 @@ const {
   readGuestWebSocketProtocol,
 } = await import("./guestAccess");
 const { issueAuthToken } = await import("./auth");
-const { createGuestInstance } = await import("./instances/service");
+const { createGuestInstance } = await import("./instances/guestService");
 
 let dataDir = "";
 

@@ -35,8 +35,8 @@ import {
   getOwnedInstance,
   replaceInstance,
   setInstanceLocked,
-  type InstanceServiceError,
 } from "../instances/service";
+import type { InstanceServiceError } from "../instances/validation";
 import { clampLogLimit, decodeLogsCursor, encodeLogsCursor } from "../utils";
 
 const LogsQuerySchema = z.object({
