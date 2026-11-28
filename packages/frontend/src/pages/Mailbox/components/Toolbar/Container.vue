@@ -11,6 +11,7 @@ const props = defineProps<{
   mailbox: Mailbox;
   folder: MailFolder;
   isOwner: boolean;
+  showBack: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -79,9 +80,11 @@ const copyAddress = () => copy(props.mailbox.address);
 
 <template>
   <header
-    class="flex h-16 shrink-0 items-center gap-2 border-b border-surface-200 bg-white px-2 sm:gap-3 sm:px-4 dark:border-surface-700 dark:bg-surface-800"
+    class="flex h-16 shrink-0 items-center gap-2 border-b border-surface-200 bg-white pr-2 sm:gap-3 sm:px-4 dark:border-surface-700 dark:bg-surface-800"
+    :class="showBack ? 'pl-2' : 'pl-4'"
   >
     <Button
+      v-if="showBack"
       icon="pi pi-arrow-left"
       severity="secondary"
       text

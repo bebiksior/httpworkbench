@@ -41,12 +41,20 @@ const {
 
 const prefetchMessage = usePrefetchMailMessage(mailboxId);
 
+const isMessageOpenOnPhone = computed(
+  () => selectedId.value !== undefined && !isWide.value,
+);
+// Visitors of a public mailbox have nowhere to go back to but the message list.
+const showBack = computed(
+  () => authStore.isAuthenticated || isMessageOpenOnPhone.value,
+);
+
 const goBack = () => {
-  if (selectedId.value !== undefined && !isWide.value) {
+  if (isMessageOpenOnPhone.value) {
     void selectMessage(undefined);
     return;
   }
-  void router.push(authStore.isAuthenticated ? "/mail" : "/");
+  void router.push("/mail");
 };
 
 const composeVisible = ref(false);
@@ -103,6 +111,7 @@ const {
       :mailbox="mailbox"
       :folder="folder"
       :is-owner="isOwner"
+      :show-back="showBack"
       @back="goBack"
       @compose="openCompose()"
       @edit="editVisible = true"
