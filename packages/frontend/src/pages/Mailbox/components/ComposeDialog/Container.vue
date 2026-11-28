@@ -2,46 +2,35 @@
 import Button from "primevue/button";
 import Dialog from "primevue/dialog";
 import ToggleSwitch from "primevue/toggleswitch";
-import { computed, nextTick, reactive, ref, watch } from "vue";
-import {
-  MAIL_CONTENT_TYPE_PATTERN,
-  MAX_MAIL_ATTACHMENTS,
-  type MailAttachmentInput,
-} from "shared";
-import { useNotify } from "@/composables";
-import { useSendMail } from "@/queries/domains/useMailboxes";
-import {
-  MAX_ATTACHMENT_BYTES,
-  addAttachments,
-  emptyDraft,
-  formatSize,
-  parseRecipients,
-  type ComposeDraft,
-} from "../../mail";
+import { nextTick, ref, toRefs, watch } from "vue";
+import type { ComposeDraft } from "../../mail";
+import { FileChips } from "./FileChips";
+import { useComposeForm } from "./useComposeForm";
 
 const props = defineProps<{
   mailboxId: string;
   from: string;
   draft: ComposeDraft;
 }>();
+const { mailboxId, draft } = toRefs(props);
 
 const visible = defineModel<boolean>("visible", { required: true });
 const emit = defineEmits<{ sent: [] }>();
 
-const notify = useNotify();
-const sendMutation = useSendMail(() => props.mailboxId);
-const form = reactive<ComposeDraft>(emptyDraft());
+const { form, files, canSend, isSending, reset, attach, removeFile, send } =
+  useComposeForm(mailboxId, () => {
+    visible.value = false;
+    emit("sent");
+  });
+
 const bodyInput = ref<HTMLTextAreaElement>();
 const fileInput = ref<HTMLInputElement>();
-const files = ref<File[]>([]);
-const preparing = ref(false);
 let isFreshDraft = false;
 
 watch(
-  () => props.draft,
-  (draft) => {
-    Object.assign(form, emptyDraft(), draft);
-    files.value = [];
+  draft,
+  (value) => {
+    reset(value);
     isFreshDraft = true;
   },
   { immediate: true },
@@ -55,91 +44,6 @@ watch(visible, async (isVisible) => {
   await nextTick();
   bodyInput.value?.setSelectionRange(0, 0);
 });
-
-const recipients = computed(() => parseRecipients(form.to));
-const canSend = computed(
-  () =>
-    recipients.value.length > 0 &&
-    !preparing.value &&
-    !sendMutation.isPending.value,
-);
-
-const attach = (event: Event) => {
-  const input = event.target as HTMLInputElement;
-  const { files: next, skipped } = addAttachments(files.value, [
-    ...(input.files ?? []),
-  ]);
-  files.value = next;
-  input.value = "";
-  if (skipped > 0) {
-    notify.warn(
-      "Too many attachments",
-      `Up to ${MAX_MAIL_ATTACHMENTS} files, ${formatSize(MAX_ATTACHMENT_BYTES)} in total`,
-    );
-  }
-};
-
-const removeFile = (index: number) => files.value.splice(index, 1);
-
-const readBase64 = (file: File) =>
-  new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const url = String(reader.result);
-      resolve(url.slice(url.indexOf(",") + 1));
-    };
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-
-const toAttachment = async (file: File): Promise<MailAttachmentInput> => ({
-  filename: file.name,
-  contentType: MAIL_CONTENT_TYPE_PATTERN.test(file.type)
-    ? file.type
-    : undefined,
-  content: await readBase64(file),
-});
-
-const send = async () => {
-  if (!canSend.value) {
-    return;
-  }
-  preparing.value = true;
-  const attachments = await Promise.all(files.value.map(toAttachment))
-    .catch((err: unknown) => {
-      notify.error("Failed to read attachment", err);
-      return undefined;
-    })
-    .finally(() => (preparing.value = false));
-  if (attachments === undefined) {
-    return;
-  }
-  sendMutation.mutate(
-    {
-      to: recipients.value,
-      subject: form.subject,
-      text: form.html ? "" : form.body,
-      html: form.html ? form.body : undefined,
-      inReplyTo: form.inReplyTo,
-      attachments: attachments.length > 0 ? attachments : undefined,
-    },
-    {
-      onSuccess: ({ rejected }) => {
-        visible.value = false;
-        emit("sent");
-        if (rejected.length > 0) {
-          notify.warn(
-            `Not delivered to ${rejected.length === 1 ? rejected[0]?.address : `${rejected.length} recipients`}`,
-            rejected.map(({ error }) => error).join("\n"),
-          );
-        } else {
-          notify.success("Sent");
-        }
-      },
-      onError: (err) => notify.error("Failed to send", err),
-    },
-  );
-};
 </script>
 
 <template>
@@ -210,26 +114,7 @@ const send = async () => {
         :class="{ 'font-mono text-[13px]': form.html }"
         aria-label="Message"
       />
-      <ul v-if="files.length > 0" class="flex flex-wrap gap-2 pb-3">
-        <li
-          v-for="(file, index) in files"
-          :key="`${file.name}-${index}`"
-          class="inline-flex max-w-64 items-center gap-2 rounded-md border border-surface-200 py-1 pr-1 pl-2.5 text-xs text-surface-700 dark:border-surface-700 dark:text-surface-200"
-        >
-          <span class="truncate">{{ file.name }}</span>
-          <span class="shrink-0 text-surface-400 tabular-nums">{{
-            formatSize(file.size)
-          }}</span>
-          <button
-            type="button"
-            class="flex size-5 shrink-0 items-center justify-center rounded text-surface-400 transition-colors duration-150 hover:bg-surface-100 hover:text-surface-700 dark:hover:bg-surface-700 dark:hover:text-surface-100"
-            :aria-label="`Remove ${file.name}`"
-            @click="removeFile(index)"
-          >
-            <i class="pi pi-times text-[10px]" aria-hidden="true" />
-          </button>
-        </li>
-      </ul>
+      <FileChips v-if="files.length > 0" :files="files" @remove="removeFile" />
       <div
         class="flex items-center justify-between gap-3 border-t border-surface-200 pt-4 dark:border-surface-700"
       >
@@ -267,7 +152,7 @@ const send = async () => {
             label="Send"
             icon="pi pi-send"
             icon-pos="right"
-            :loading="preparing || sendMutation.isPending.value"
+            :loading="isSending"
             :disabled="!canSend"
           />
         </div>
