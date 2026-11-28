@@ -1,18 +1,17 @@
 import type { McpServer } from "@modelcontextprotocol/server";
-import {
-  folderDirection,
-  MailFolderSchema,
-  type MailMessageSummary,
-} from "shared";
+import { MailFolderSchema, type MailMessageSummary } from "shared";
 import * as z from "zod/v4";
 import {
   deleteMailMessage,
   latestMailMessageSeq,
-  listMailMessages,
   listMailMessagesAfter,
   setMailMessageRead,
 } from "../../storage";
-import { readMailMessage, waitForMailboxMessage } from "../mailboxes";
+import {
+  listMailboxMessages,
+  readMailMessage,
+  waitForMailboxMessage,
+} from "../mailboxes";
 import { cleanPreview, extractCode, extractLinks } from "../mailboxes/parse";
 import { decodeLogsCursor, encodeLogsCursor } from "../utils";
 import {
@@ -74,20 +73,18 @@ export const registerMailMessageTools = (server: McpServer) => {
       const auth = getAuthContext(extra);
       requireScope(auth, "mailboxes:read");
       requireOwnedMailbox(mailboxId, auth);
-      const page = listMailMessages({
-        mailboxId,
-        direction: folderDirection(folder),
+      const page = listMailboxMessages(mailboxId, {
+        folder,
         query,
         limit,
-        beforeSeq: decodeCursor(cursor),
+        cursor,
       });
-      return jsonToolResult({
-        messages: page.messages.map(serializeMessage),
-        nextCursor:
-          page.nextSeq === undefined
-            ? undefined
-            : encodeLogsCursor({ seq: page.nextSeq }),
-      });
+      return page.ok
+        ? jsonToolResult({
+            messages: page.value.messages.map(serializeMessage),
+            nextCursor: page.value.nextCursor,
+          })
+        : toolError(page.error.message);
     },
   );
 

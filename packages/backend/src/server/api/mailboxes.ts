@@ -17,7 +17,6 @@ import {
   clearMailMessages,
   deleteMailMessage,
   getMailMessage,
-  listMailMessages,
   setMailMessageRead,
 } from "../../storage";
 import {
@@ -34,6 +33,7 @@ import {
   extendOwnedMailbox,
   getOwnedMailbox,
   getReadableMailbox,
+  listMailboxMessages,
   listOwnedMailboxes,
   readMailAttachment,
   readMailMessage,
@@ -45,7 +45,6 @@ import {
   type MailboxServiceError,
   type MailboxServiceResult,
 } from "../mailboxes";
-import { decodeLogsCursor, encodeLogsCursor } from "../utils";
 
 const MessagesQuerySchema = z.object({
   folder: MailFolderSchema.optional(),
@@ -245,24 +244,13 @@ const routes = new Elysia({ name: "routes/mailboxes" })
       if (!loaded.ok) {
         return loaded.res;
       }
-      const cursor =
-        query.cursor === undefined ? undefined : decodeLogsCursor(query.cursor);
-      if (query.cursor !== undefined && cursor === undefined) {
-        return status(400, { error: "Invalid cursor" });
-      }
-      const page = listMailMessages({
-        mailboxId: params.id,
-        direction: folderDirection(query.folder ?? "inbox"),
-        limit: query.limit ?? 50,
-        beforeSeq: cursor?.seq,
-      });
-      return {
-        messages: page.messages,
-        nextCursor:
-          page.nextSeq === undefined
-            ? undefined
-            : encodeLogsCursor({ seq: page.nextSeq }),
-      };
+      return respond(
+        listMailboxMessages(params.id, {
+          folder: query.folder ?? "inbox",
+          limit: query.limit ?? 50,
+          cursor: query.cursor,
+        }),
+      );
     },
     {
       query: MessagesQuerySchema,

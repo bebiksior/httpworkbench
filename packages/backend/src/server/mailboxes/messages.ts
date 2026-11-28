@@ -1,5 +1,17 @@
-import type { MailDirection, MailMessage, MailMessageSummary } from "shared";
-import { addMailMessage, getMailMessage } from "../../storage";
+import {
+  folderDirection,
+  type MailDirection,
+  type MailFolder,
+  type MailMessage,
+  type MailMessagesPage,
+  type MailMessageSummary,
+} from "shared";
+import {
+  addMailMessage,
+  getMailMessage,
+  listMailMessages,
+} from "../../storage";
+import { decodeLogsCursor, encodeLogsCursor } from "../utils";
 import { createKeyedWaiters } from "../waiters";
 import {
   flattenAddresses,
@@ -8,6 +20,7 @@ import {
   parseEmail,
   summarizeEmail,
 } from "./parse";
+import { fail, type MailboxServiceResult } from "./result";
 
 const messageWaiters = createKeyedWaiters();
 
@@ -61,6 +74,34 @@ export const storeInboundMail = async (input: {
   timestamp: number;
 }): Promise<void> => {
   await storeMailMessage({ ...input, direction: "inbound" });
+};
+
+export const listMailboxMessages = (
+  mailboxId: string,
+  input: { folder: MailFolder; query?: string; limit: number; cursor?: string },
+): MailboxServiceResult<MailMessagesPage> => {
+  const cursor =
+    input.cursor === undefined ? undefined : decodeLogsCursor(input.cursor);
+  if (input.cursor !== undefined && cursor === undefined) {
+    return fail("Invalid cursor", 400);
+  }
+  const page = listMailMessages({
+    mailboxId,
+    direction: folderDirection(input.folder),
+    query: input.query,
+    limit: input.limit,
+    beforeSeq: cursor?.seq,
+  });
+  return {
+    ok: true,
+    value: {
+      messages: page.messages,
+      nextCursor:
+        page.nextSeq === undefined
+          ? undefined
+          : encodeLogsCursor({ seq: page.nextSeq }),
+    },
+  };
 };
 
 export const readMailMessage = async (
