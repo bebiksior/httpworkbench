@@ -47,29 +47,30 @@ export const routeLabel = (route: Pick<InstanceRoute, "method" | "path">) =>
 export const routeKey = (route: Pick<InstanceRoute, "method" | "path">) =>
   `${route.method ?? "*"} ${route.path}`;
 
-const patternCache = new Map<string, RegExp>();
-
-const patternToRegExp = (pattern: string) => {
-  const cached = patternCache.get(pattern);
-  if (cached !== undefined) {
-    return cached;
+// Segment matching instead of a RegExp: a pattern like /*a*a*a*b compiles to
+// a backtracking expression that takes exponential time on a long path.
+const wildcardMatches = (pattern: string, path: string) => {
+  const parts = pattern.split("*");
+  const first = parts[0] ?? "";
+  const last = parts[parts.length - 1] ?? "";
+  const end = path.length - last.length;
+  if (end < first.length || !path.startsWith(first) || !path.endsWith(last)) {
+    return false;
   }
-  const source = pattern
-    .split("*")
-    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-    .join(".*");
-  const regExp = new RegExp(`^${source}$`);
-  if (patternCache.size > 1_000) {
-    patternCache.clear();
+  let position = first.length;
+  for (let index = 1; index < parts.length - 1; index += 1) {
+    const part = parts[index] ?? "";
+    const found = path.indexOf(part, position);
+    if (found === -1 || found + part.length > end) {
+      return false;
+    }
+    position = found + part.length;
   }
-  patternCache.set(pattern, regExp);
-  return regExp;
+  return true;
 };
 
-export const routePathMatches = (pattern: string, path: string) =>
-  pattern.includes("*")
-    ? patternToRegExp(pattern).test(path)
-    : pattern === path;
+const routePathMatches = (pattern: string, path: string) =>
+  pattern.includes("*") ? wildcardMatches(pattern, path) : pattern === path;
 
 const routeMethodMatches = (
   routeMethod: RouteMethod | undefined,
@@ -79,20 +80,34 @@ const routeMethodMatches = (
   routeMethod === method ||
   (routeMethod === "GET" && method === "HEAD");
 
-const specificity = (route: InstanceRoute, method: string) => [
-  route.path.includes("*") ? 0 : 1,
-  route.path.replaceAll("*", "").length,
-  route.method === method ? 2 : route.method === undefined ? 0 : 1,
-];
-
-const compareSpecificity = (a: number[], b: number[]) => {
-  for (let index = 0; index < a.length; index += 1) {
-    const difference = (a[index] ?? 0) - (b[index] ?? 0);
-    if (difference !== 0) {
-      return difference;
+const literalLength = (path: string) => {
+  let length = 0;
+  for (const character of path) {
+    if (character !== "*") {
+      length += 1;
     }
   }
-  return 0;
+  return length;
+};
+
+const methodRank = (route: InstanceRoute, method: string) =>
+  route.method === method ? 2 : route.method === undefined ? 0 : 1;
+
+const isMoreSpecific = (
+  route: InstanceRoute,
+  than: InstanceRoute,
+  method: string,
+) => {
+  const exact = !route.path.includes("*");
+  if (exact !== !than.path.includes("*")) {
+    return exact;
+  }
+  const length = literalLength(route.path);
+  const thanLength = literalLength(than.path);
+  if (length !== thanLength) {
+    return length > thanLength;
+  }
+  return methodRank(route, method) > methodRank(than, method);
 };
 
 export const findInstanceRoute = <T extends InstanceRoute>(
@@ -100,20 +115,17 @@ export const findInstanceRoute = <T extends InstanceRoute>(
   method: string,
   path: string,
 ): T | undefined => {
-  let best: { route: T; score: number[] } | undefined;
+  let best: T | undefined;
   for (const route of routes) {
     if (
-      !routeMethodMatches(route.method, method) ||
-      !routePathMatches(route.path, path)
+      routeMethodMatches(route.method, method) &&
+      routePathMatches(route.path, path) &&
+      (best === undefined || isMoreSpecific(route, best, method))
     ) {
-      continue;
-    }
-    const score = specificity(route, method);
-    if (best === undefined || compareSpecificity(score, best.score) > 0) {
-      best = { route, score };
+      best = route;
     }
   }
-  return best?.route;
+  return best;
 };
 
 export const parseRequestTarget = (

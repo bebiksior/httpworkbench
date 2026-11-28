@@ -38,6 +38,37 @@ describe("findInstanceRoute", () => {
     expect(findInstanceRoute(getOnly, "POST", "/x")).toBeUndefined();
   });
 
+  test.each([
+    ["/a*b*c", "/aXbYc", true],
+    ["/a*b*c", "/abc", true],
+    ["/a*b*c", "/acb", false],
+    ["/*a", "/a", true],
+    ["/x*x", "/x", false],
+    ["/x*x", "/xx", true],
+    ["/**", "/", true],
+  ])("matches %s against %s: %s", (pattern, path, matches) => {
+    expect(findInstanceRoute([route(pattern)], "GET", path) !== undefined).toBe(
+      matches,
+    );
+  });
+
+  test("matches many wildcards against a long path quickly", () => {
+    const started = Date.now();
+    expect(
+      findInstanceRoute(
+        [route(`/${"*a".repeat(200)}b`)],
+        "GET",
+        `/${"a".repeat(8_000)}`,
+      ),
+    ).toBeUndefined();
+    expect(Date.now() - started).toBeLessThan(100);
+  });
+
+  test("keeps the first of equally specific routes", () => {
+    const routes = [route("/a*"), route("/*a")];
+    expect(findInstanceRoute(routes, "GET", "/aa")?.path).toBe("/a*");
+  });
+
   test("treats regex characters in paths literally", () => {
     expect(findInstanceRoute([route("/a.b")], "GET", "/aXb")).toBeUndefined();
     expect(findInstanceRoute([route("/a.b")], "GET", "/a.b")).toBeDefined();
