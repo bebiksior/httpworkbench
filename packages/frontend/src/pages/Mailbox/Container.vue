@@ -2,7 +2,7 @@
 import Button from "primevue/button";
 import { useConfirm } from "primevue/useconfirm";
 import { useMediaQuery } from "@vueuse/core";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { NotFoundError } from "@/api/errors";
 import { useNotify } from "@/composables";
@@ -74,9 +74,17 @@ const composeDraft = ref<ComposeDraft>(emptyDraft());
 const editVisible = ref(false);
 
 const openCompose = (draft: ComposeDraft = emptyDraft()) => {
-  composeDraft.value = draft;
+  if (draft.inReplyTo !== composeDraft.value.inReplyTo) {
+    composeDraft.value = draft;
+  }
   composeVisible.value = true;
 };
+
+watch(mailboxId, () => {
+  composeVisible.value = false;
+  editVisible.value = false;
+  composeDraft.value = emptyDraft();
+});
 
 const extendMutation = useExtendMailbox();
 const lockMutation = useSetMailboxLocked();
@@ -245,6 +253,7 @@ const deleteMailbox = () =>
       :mailbox-id="mailboxId"
       :from="mailbox.address"
       :draft="composeDraft"
+      @sent="composeDraft = emptyDraft()"
     />
     <EditDialog
       v-if="isOwner"

@@ -26,6 +26,7 @@ const props = defineProps<{
 }>();
 
 const visible = defineModel<boolean>("visible", { required: true });
+const emit = defineEmits<{ sent: [] }>();
 
 const notify = useNotify();
 const sendMutation = useSendMail(() => props.mailboxId);
@@ -34,13 +35,23 @@ const bodyInput = ref<HTMLTextAreaElement>();
 const fileInput = ref<HTMLInputElement>();
 const files = ref<File[]>([]);
 const preparing = ref(false);
+let isFreshDraft = false;
+
+watch(
+  () => props.draft,
+  (draft) => {
+    Object.assign(form, emptyDraft(), draft);
+    files.value = [];
+    isFreshDraft = true;
+  },
+  { immediate: true },
+);
 
 watch(visible, async (isVisible) => {
-  if (!isVisible) {
+  if (!isVisible || !isFreshDraft) {
     return;
   }
-  Object.assign(form, emptyDraft(), props.draft);
-  files.value = [];
+  isFreshDraft = false;
   await nextTick();
   bodyInput.value?.setSelectionRange(0, 0);
 });
@@ -115,6 +126,7 @@ const send = async () => {
     {
       onSuccess: ({ rejected }) => {
         visible.value = false;
+        emit("sent");
         if (rejected.length > 0) {
           notify.warn(
             `Not delivered to ${rejected.length === 1 ? rejected[0]?.address : `${rejected.length} recipients`}`,
