@@ -286,3 +286,14 @@ export const getDb = () => {
 
   return initialized.db;
 };
+
+export const preparedStatement = <T>(prepare: (db: DrizzleDb) => T) => {
+  let cached: { db: DrizzleDb; statement: T } | undefined;
+  return (): T => {
+    const db = getDb();
+    if (cached?.db !== db) {
+      cached = { db, statement: prepare(db) };
+    }
+    return cached.statement;
+  };
+};

@@ -5,12 +5,22 @@ import {
   type InstanceRoute,
 } from "shared";
 import { InstanceSchema } from "shared";
-import { and, asc, count, eq, gt, isNull, or } from "drizzle-orm";
-import { getDb } from "../db";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  gt,
+  isNull,
+  or,
+  sql,
+  type Placeholder,
+} from "drizzle-orm";
+import { getDb, preparedStatement } from "../db";
 import { toDomainInstance, toInstanceRow } from "../records";
 import { instances, instanceWebhooks } from "../schema";
 
-export const activeInstanceCondition = (now: number) =>
+export const activeInstanceCondition = (now: number | Placeholder) =>
   or(isNull(instances.expiresAt), gt(instances.expiresAt, now));
 
 type WebhookMutationStore = Pick<ReturnType<typeof getDb>, "delete" | "insert">;
@@ -55,6 +65,7 @@ export function addInstance(instance: InstanceInput): Instance {
     },
     { behavior: "immediate" },
   );
+  forgetServableInstance(parsed.id);
   return parsed;
 }
 
@@ -64,6 +75,7 @@ export function addGuestInstance(instance: InstanceInput): Instance {
     throw new Error("Invalid guest instance");
   }
   getDb().insert(instances).values(toInstanceRow(parsed)).run();
+  forgetServableInstance(parsed.id);
   return parsed;
 }
 
@@ -97,34 +109,33 @@ export type InstanceAccessMetadata = Pick<
   "id" | "ownerId" | "createdAt" | "public"
 >;
 
-export function getServableInstanceById(
-  id: string,
-): ServableInstance | undefined {
-  return getDb()
+const activeByIdCondition = and(
+  eq(instances.id, sql.placeholder("id")),
+  activeInstanceCondition(sql.placeholder("now")),
+);
+
+const activeInstanceIdStatement = preparedStatement((db) =>
+  db
+    .select({ id: instances.id })
+    .from(instances)
+    .where(activeByIdCondition)
+    .prepare(),
+);
+
+const servableInstanceStatement = preparedStatement((db) =>
+  db
     .select({
       id: instances.id,
       raw: instances.raw,
       routes: instances.routesJson,
     })
     .from(instances)
-    .where(and(eq(instances.id, id), activeInstanceCondition(Date.now())))
-    .get();
-}
+    .where(eq(instances.id, sql.placeholder("id")))
+    .prepare(),
+);
 
-export function hasActiveInstance(id: string): boolean {
-  return (
-    getDb()
-      .select({ id: instances.id })
-      .from(instances)
-      .where(and(eq(instances.id, id), activeInstanceCondition(Date.now())))
-      .get() !== undefined
-  );
-}
-
-export function getInstanceAccessMetadata(
-  id: string,
-): InstanceAccessMetadata | undefined {
-  return getDb()
+const instanceAccessMetadataStatement = preparedStatement((db) =>
+  db
     .select({
       id: instances.id,
       ownerId: instances.ownerId,
@@ -132,8 +143,80 @@ export function getInstanceAccessMetadata(
       public: instances.isPublic,
     })
     .from(instances)
-    .where(and(eq(instances.id, id), activeInstanceCondition(Date.now())))
-    .get();
+    .where(activeByIdCondition)
+    .prepare(),
+);
+
+const maxServableCacheBytes = 64 * 1024 * 1024;
+const servableCache = new Map<
+  string,
+  { instance: ServableInstance; size: number }
+>();
+let servableCacheBytes = 0;
+let servableCacheDb: ReturnType<typeof getDb> | undefined;
+
+const forgetServableInstance = (id: string) => {
+  const entry = servableCache.get(id);
+  if (entry !== undefined) {
+    servableCache.delete(id);
+    servableCacheBytes -= entry.size;
+  }
+};
+
+const rememberServableInstance = (instance: ServableInstance) => {
+  const size =
+    (instance.raw.length +
+      instance.routes.reduce((total, route) => total + route.raw.length, 0)) *
+    2;
+  if (size > maxServableCacheBytes) {
+    return;
+  }
+  for (const [oldestId] of servableCache) {
+    if (servableCacheBytes + size <= maxServableCacheBytes) {
+      break;
+    }
+    forgetServableInstance(oldestId);
+  }
+  servableCache.set(instance.id, { instance, size });
+  servableCacheBytes += size;
+};
+
+// Every request checks the row is still active, so deletes and expiry need no
+// cache invalidation; content changes go through updateInstance, which forgets.
+export function getServableInstanceById(
+  id: string,
+): ServableInstance | undefined {
+  const db = getDb();
+  if (servableCacheDb !== db) {
+    servableCache.clear();
+    servableCacheBytes = 0;
+    servableCacheDb = db;
+  }
+  if (activeInstanceIdStatement().get({ id, now: Date.now() }) === undefined) {
+    forgetServableInstance(id);
+    return undefined;
+  }
+  const cached = servableCache.get(id);
+  if (cached !== undefined) {
+    servableCache.delete(id);
+    servableCache.set(id, cached);
+    return cached.instance;
+  }
+  const instance = servableInstanceStatement().get({ id });
+  if (instance !== undefined) {
+    rememberServableInstance(instance);
+  }
+  return instance;
+}
+
+export function hasActiveInstance(id: string): boolean {
+  return activeInstanceIdStatement().get({ id, now: Date.now() }) !== undefined;
+}
+
+export function getInstanceAccessMetadata(
+  id: string,
+): InstanceAccessMetadata | undefined {
+  return instanceAccessMetadataStatement().get({ id, now: Date.now() });
 }
 
 export function getWebhookIdsForInstance(instanceId: string): string[] {
@@ -146,22 +229,27 @@ export function getWebhookIdsForInstance(instanceId: string): string[] {
     .map(({ webhookId }) => webhookId);
 }
 
-export function getActiveWebhookIdsForInstance(
-  instanceId: string,
-  now = Date.now(),
-): string[] {
-  return getDb()
+const activeWebhookIdsStatement = preparedStatement((db) =>
+  db
     .select({ webhookId: instanceWebhooks.webhookId })
     .from(instanceWebhooks)
     .innerJoin(instances, eq(instances.id, instanceWebhooks.instanceId))
     .where(
       and(
-        eq(instanceWebhooks.instanceId, instanceId),
-        activeInstanceCondition(now),
+        eq(instanceWebhooks.instanceId, sql.placeholder("instanceId")),
+        activeInstanceCondition(sql.placeholder("now")),
       ),
     )
     .orderBy(asc(instanceWebhooks.position))
-    .all()
+    .prepare(),
+);
+
+export function getActiveWebhookIdsForInstance(
+  instanceId: string,
+  now = Date.now(),
+): string[] {
+  return activeWebhookIdsStatement()
+    .all({ instanceId, now })
     .map(({ webhookId }) => webhookId);
 }
 
@@ -186,6 +274,7 @@ export function updateInstance(
     },
     { behavior: "immediate" },
   );
+  forgetServableInstance(id);
   return parsed;
 }
 

@@ -69,6 +69,7 @@ const encodeInstanceResponse = (response: {
   const { cacheKey, raw } = response;
   const cached = responseCache.get(cacheKey);
   if (cached?.raw === raw) {
+    cached.raw = raw;
     responseCache.delete(cacheKey);
     responseCache.set(cacheKey, cached);
     return cached.encoded;

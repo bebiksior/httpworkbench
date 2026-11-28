@@ -1,7 +1,7 @@
 import type { Log } from "shared";
 import { LogSchema } from "shared";
-import { and, asc, desc, eq, gt, gte, lt } from "drizzle-orm";
-import { getDb } from "../db";
+import { and, asc, desc, eq, gt, gte, lt, sql } from "drizzle-orm";
+import { getDb, preparedStatement } from "../db";
 import {
   flushDiscordNotificationQueue,
   queueDiscordNotification,
@@ -41,12 +41,27 @@ const toLog = ({
 
 export type AddLogOutcome = { log: Log; tombstoned: boolean };
 
+const insertLogStatement = preparedStatement((db) =>
+  db
+    .insert(logs)
+    .values({
+      id: sql.placeholder("id"),
+      instanceId: sql.placeholder("instanceId"),
+      type: sql.placeholder("type"),
+      timestamp: sql.placeholder("timestamp"),
+      address: sql.placeholder("address"),
+      raw: sql.placeholder("raw"),
+      route: sql.placeholder("route"),
+    })
+    .prepare(),
+);
+
 export function addLogWithOutcome(log: Log): AddLogOutcome {
   const parsed = LogSchema.parse(log);
   const now = parsed.timestamp;
   const { tombstoned } = getDb().transaction(
     (tx) => {
-      tx.insert(logs).values(parsed).run();
+      insertLogStatement().run({ ...parsed, route: parsed.route ?? null });
       return recordRequestAndMaybeTombstoneInTransaction(
         tx,
         parsed.instanceId,
