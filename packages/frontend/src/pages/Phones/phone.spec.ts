@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatPhoneNumber, formatWakeWindow } from "./phone";
+import { formatPhoneNumber, formatWakeWindow, smsCode } from "./phone";
 
 describe("formatPhoneNumber", () => {
   it("formats US numbers and leaves others alone", () => {
@@ -23,5 +23,48 @@ describe("formatWakeWindow", () => {
     expect(
       formatWakeWindow({ ...wake, scheduled: false }, start),
     ).toBeUndefined();
+  });
+});
+
+describe("smsCode", () => {
+  const sms = (text: string, parsedCode?: string) => ({
+    id: "s",
+    to: "+13305550100",
+    timestamp: 0,
+    text,
+    parsedCode,
+  });
+
+  it("offers codes from verification texts", () => {
+    expect(
+      smsCode(
+        sms("Your ACME verification code is 482913. Valid 10 min", "482913"),
+      ),
+    ).toBe("482913");
+    expect(smsCode(sms("123456 is your one-time PIN.", "123456"))).toBe(
+      "123456",
+    );
+    expect(
+      smsCode(sms("Tu código de Uber es 4821. Expira en 5 min", "4821")),
+    ).toBe("4821");
+    expect(
+      smsCode(sms("G-551203 is your Google verification code.", "551203")),
+    ).toBe("551203");
+    expect(smsCode(sms("Use 7781 to log in to Foo. 10 min", "7781"))).toBe(
+      "7781",
+    );
+    expect(smsCode(sms("Foo: 902114", "902114"))).toBe("902114");
+  });
+
+  it("drops numbers picked out of other texts", () => {
+    expect(
+      smsCode(
+        sms(
+          "Your booking for Dec 12 2026 at Hotel Lux is confirmed. Ref BK-77812.",
+          "2026",
+        ),
+      ),
+    ).toBeUndefined();
+    expect(smsCode(sms("Hi", undefined))).toBeUndefined();
   });
 });

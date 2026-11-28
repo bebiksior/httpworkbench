@@ -4,15 +4,19 @@ import Button from "primevue/button";
 import Skeleton from "primevue/skeleton";
 import dayjs from "dayjs";
 import type { Phone } from "shared";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { TextShimmer } from "@/components/TextShimmer";
 import { usePhoneSms } from "@/queries/domains/usePhones";
 import { formatMailTime } from "../../../Mailbox/mail";
-import { formatPhoneNumber } from "../../phone";
+import { formatPhoneNumber, smsCode } from "../../phone";
 
 const props = defineProps<{ phone: Phone }>();
 
 const { data, isLoading, error, refetch } = usePhoneSms(() => props.phone.id);
+const messages = computed(
+  () =>
+    data.value?.messages.map((sms) => ({ ...sms, code: smsCode(sms) })) ?? [],
+);
 
 const { copy, copied } = useClipboard({ copiedDuring: 1200, legacy: true });
 const copiedId = ref<string>();
@@ -49,7 +53,7 @@ const isCopied = (id: string) => copied.value && copiedId.value === id;
     </div>
 
     <div
-      v-else-if="(data?.messages.length ?? 0) === 0"
+      v-else-if="messages.length === 0"
       class="flex flex-1 flex-col items-center justify-center gap-2 px-6 pb-10 text-center"
     >
       <p class="text-sm font-medium">
@@ -79,7 +83,7 @@ const isCopied = (id: string) => copied.value && copiedId.value === id;
     <div v-else class="min-h-0 flex-1 overflow-y-auto">
       <ul aria-label="SMS">
         <li
-          v-for="sms in data?.messages"
+          v-for="sms in messages"
           :key="sms.id"
           class="border-b border-surface-100 px-4 py-3 sm:px-6 dark:border-surface-700/60"
         >
@@ -103,14 +107,14 @@ const isCopied = (id: string) => copied.value && copiedId.value === id;
               {{ sms.text || "(empty)" }}
             </p>
             <button
-              v-if="sms.parsedCode"
+              v-if="sms.code"
               type="button"
               class="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-surface-200 px-2 py-1.5 font-mono text-sm font-semibold text-surface-900 transition-colors duration-150 hover:border-surface-400 hover:bg-surface-50 focus-visible:outline-2 focus-visible:outline-primary dark:border-surface-700 dark:text-surface-0 dark:hover:border-surface-500 dark:hover:bg-surface-700/40"
               :aria-label="isCopied(sms.id) ? 'Copied' : 'Copy code'"
               v-tooltip.left="'Copy code'"
-              @click="copyValue(sms.id, sms.parsedCode)"
+              @click="copyValue(sms.id, sms.code)"
             >
-              {{ sms.parsedCode }}
+              {{ sms.code }}
               <i
                 class="pi text-[11px] text-surface-400"
                 :class="isCopied(sms.id) ? 'pi-check' : 'pi-copy'"
