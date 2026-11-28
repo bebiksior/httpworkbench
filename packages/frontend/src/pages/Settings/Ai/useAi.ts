@@ -7,7 +7,6 @@ import {
   type DeviceAuthorizationPoll,
 } from "@/api/domains/ai";
 import { useNotify } from "@/composables";
-import { useAgentsStore } from "@/stores";
 import { getErrorMessage } from "@/utils/error";
 import {
   clearAiApiKey,
@@ -59,7 +58,6 @@ export const useAi = () => {
   const { isEnabled, apiKeys, subscriptions } = useAiSettings();
   const confirm = useConfirm();
   const notify = useNotify();
-  const agentsStore = useAgentsStore();
   const connectionStates = ref<
     Record<AiSubscriptionProviderId, SubscriptionConnectionState>
   >({
@@ -145,7 +143,9 @@ export const useAi = () => {
         return;
       }
       if (!value) {
-        agentsStore.abortAgent();
+        void import("@/stores/agents").then(({ useAgentsStore }) =>
+          useAgentsStore().abortAgent(),
+        );
         for (const provider of [...connectionControllers.keys()]) {
           cancelConnection(provider);
         }
