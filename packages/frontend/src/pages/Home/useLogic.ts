@@ -1,4 +1,3 @@
-import type { InstanceSummary } from "shared";
 import { useConfirm } from "primevue/useconfirm";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
@@ -10,7 +9,6 @@ import {
   useInstances,
 } from "@/queries/domains/useInstances";
 import { matchesInstanceQuery } from "@/utils/instanceSearch";
-import { isAbsent } from "@/utils/types";
 import { DEFAULT_HTTP_RESPONSE } from "@/utils/httpResponse";
 
 const INSTANCE_LIST_REFETCH_INTERVAL_MS = 5_000;
@@ -64,30 +62,20 @@ export const useHomeLogic = () => {
     searchQuery.value.trim().toLowerCase(),
   );
 
-  const filteredInstances = computed(() => {
-    if (isAbsent(instances.value)) {
-      return [];
-    }
+  const sortedInstances = computed(() =>
+    [...(instances.value ?? [])].sort(
+      (a, b) =>
+        Number(a.locked) - Number(b.locked) || b.createdAt - a.createdAt,
+    ),
+  );
 
-    const sortInstances = (list: InstanceSummary[]) =>
-      [...list].sort((a, b) => {
-        const lockedDiff = Number(a.locked) - Number(b.locked);
-        if (lockedDiff !== 0) return lockedDiff;
-        return (
-          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-        );
-      });
-
-    if (normalizedQuery.value === "") {
-      return sortInstances(instances.value);
-    }
-
-    const filtered = instances.value.filter((instance: InstanceSummary) =>
-      matchesInstanceQuery(instance, normalizedQuery.value),
-    );
-
-    return sortInstances(filtered);
-  });
+  const filteredInstances = computed(() =>
+    normalizedQuery.value === ""
+      ? sortedInstances.value
+      : sortedInstances.value.filter((instance) =>
+          matchesInstanceQuery(instance, normalizedQuery.value),
+        ),
+  );
 
   const handleCreateInstance = () => {
     createMutation.mutate(
