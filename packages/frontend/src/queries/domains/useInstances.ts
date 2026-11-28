@@ -15,6 +15,7 @@ import { guestInstancesApi } from "@/api/domains/guestInstances";
 import { instancesApi } from "@/api/domains/instances";
 import { ForbiddenError } from "@/api/errors";
 import {
+  instanceListQueries,
   instanceListQueryKey,
   invalidateInstanceQueries,
   queryKeys,
@@ -233,12 +234,27 @@ export const useDeleteInstance = () => {
       }
       return instancesApi.delete(id);
     },
-    onSuccess: async (_, id) => {
+    onMutate: async (id) => {
+      await queryClient.cancelQueries(instanceListQueries);
+      const previousLists =
+        queryClient.getQueriesData<InstanceSummary[]>(instanceListQueries);
+      queryClient.setQueriesData<InstanceSummary[]>(
+        instanceListQueries,
+        (list) => list?.filter((instance) => instance.id !== id),
+      );
+      return { previousLists };
+    },
+    onError: (_error, _id, context) => {
+      for (const [queryKey, list] of context?.previousLists ?? []) {
+        queryClient.setQueryData(queryKey, list);
+      }
+    },
+    onSuccess: (_, id) => {
       if (isGuest.value) {
         guestInstancesStore.forgetInstance(id);
       }
-      await invalidateInstanceQueries(queryClient);
     },
+    onSettled: () => invalidateInstanceQueries(queryClient),
   });
 };
 

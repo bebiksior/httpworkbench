@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/vue-query";
+import type { QueryClient, QueryFilters } from "@tanstack/vue-query";
 
 export const queryKeys = {
   instances: {
@@ -35,21 +35,21 @@ export const instanceListQueryKey = (isGuest: boolean, guestKey?: string) =>
     ? ([...queryKeys.instances.all, "guest", guestKey] as const)
     : ([...queryKeys.instances.all, "user"] as const);
 
+export const instanceListQueries = {
+  predicate: (query) => {
+    const key = query.queryKey;
+    return (
+      key[0] === queryKeys.instances.all[0] &&
+      (key[1] === "guest" || key[1] === "user")
+    );
+  },
+} satisfies QueryFilters;
+
 export const invalidateInstanceQueries = async (
   queryClient: QueryClient,
   id?: string,
 ) => {
-  const invalidations = [
-    queryClient.invalidateQueries({
-      predicate: (query) => {
-        const key = query.queryKey;
-        return (
-          key[0] === queryKeys.instances.all[0] &&
-          (key[1] === "guest" || key[1] === "user")
-        );
-      },
-    }),
-  ];
+  const invalidations = [queryClient.invalidateQueries(instanceListQueries)];
   if (id !== undefined) {
     invalidations.push(
       queryClient.invalidateQueries({
