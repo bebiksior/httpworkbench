@@ -184,6 +184,61 @@ describe("auth macro enforcement (e2e)", () => {
     expect(invalidKey.status).toBe(401);
   });
 
+  test("rejects cookie-authenticated writes from other origins", async () => {
+    const { auth } = await loadModules();
+    const app = new Elysia()
+      .use(auth.authPlugin)
+      .post("/write", ({ user }) => ({ id: user.id }), {
+        scope: "instances:write",
+      })
+      .post("/session-write", ({ user }) => ({ id: user.id }), {
+        session: true,
+      })
+      .get("/read", ({ user }) => ({ id: user.id }), {
+        scope: "instances:read",
+      });
+    const cookie = `auth_token=${await auth.issueAuthToken("user-1")}`;
+    const request = (
+      method: string,
+      pathname: string,
+      headers: Record<string, string>,
+    ) =>
+      app.handle(
+        new Request(`http://localhost${pathname}`, { method, headers }),
+      );
+    const instanceOrigin = "http://evil.instances.localhost.example";
+
+    expect(
+      (await request("POST", "/write", { cookie, origin: instanceOrigin }))
+        .status,
+    ).toBe(403);
+    expect(
+      (
+        await request("POST", "/session-write", {
+          cookie,
+          origin: instanceOrigin,
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await request("POST", "/write", { cookie, origin: "http://localhost" }))
+        .status,
+    ).toBe(200);
+    expect((await request("POST", "/write", { cookie })).status).toBe(200);
+    expect(
+      (await request("GET", "/read", { cookie, origin: instanceOrigin }))
+        .status,
+    ).toBe(200);
+    expect(
+      (
+        await request("POST", "/write", {
+          authorization: `Bearer ${await auth.issueAuthToken("user-1")}`,
+          origin: instanceOrigin,
+        })
+      ).status,
+    ).toBe(200);
+  });
+
   test("session route accepts a JWT but rejects API keys", async () => {
     const { auth, apiKeyAuth } = await loadModules();
     const app = new Elysia()

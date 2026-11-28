@@ -16,6 +16,7 @@ import {
 } from "./apiKeyAuth";
 import { jwtSecret } from "./jwtSecret";
 import { createFixedWindowRateLimiter } from "./rateLimit";
+import { isAllowedBrowserOrigin } from "./webSocketOrigin";
 
 const AUTH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -232,9 +233,23 @@ export const readSessionCookie = (cookie: {
   return typeof value === "string" ? value : undefined;
 };
 
+const safeMethods = new Set(["GET", "HEAD", "OPTIONS"]);
+
+// Instance pages serve attacker-written HTML and can share the dashboard's
+// site, where SameSite=lax still attaches the session cookie to their POSTs.
+const isCrossOriginCookieWrite = (request: Request) =>
+  !safeMethods.has(request.method) &&
+  request.headers.get("authorization") === null &&
+  !isAllowedBrowserOrigin(request);
+
+const invalidOriginResponse = () => status(403, { error: "Invalid origin" });
+
 export const authPlugin = new Elysia({ name: "auth" }).macro({
   session: {
     async resolve({ request, set, cookie }) {
+      if (isCrossOriginCookieWrite(request)) {
+        return invalidOriginResponse();
+      }
       const session = await authenticateSession(
         request,
         readSessionCookie(cookie),
@@ -255,6 +270,9 @@ export const authPlugin = new Elysia({ name: "auth" }).macro({
   scope(required: ApiKeyScope) {
     return {
       async resolve({ request, set, cookie }) {
+        if (isCrossOriginCookieWrite(request)) {
+          return invalidOriginResponse();
+        }
         const outcome = await resolveAccessOutcome(
           request,
           readSessionCookie(cookie),
