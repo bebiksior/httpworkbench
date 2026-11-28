@@ -1,6 +1,7 @@
 export * from "./apiKeys";
 export * from "./ai";
 export * from "./guestInstances";
+export * from "./instanceLogStream";
 export * from "./instanceLogs";
 export * from "./instances";
 export * from "./mailboxes";

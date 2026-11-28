@@ -17,3 +17,23 @@ export const canReadInstance = ({
 
   return instance.public;
 };
+
+export type LogStreamViewer =
+  | { kind: "guest"; instanceCreatedAt: number }
+  | { kind: "account"; user: User | undefined; mayStreamPrivate: boolean };
+
+export const canStreamInstance = (
+  instance: Pick<Instance, "ownerId" | "public" | "createdAt">,
+  viewer: LogStreamViewer,
+) => {
+  if (viewer.kind === "guest") {
+    return (
+      instance.ownerId === GUEST_OWNER_ID &&
+      instance.createdAt === viewer.instanceCreatedAt
+    );
+  }
+  return (
+    canReadInstance({ instance, user: viewer.user }) &&
+    (viewer.mayStreamPrivate || instance.public)
+  );
+};
