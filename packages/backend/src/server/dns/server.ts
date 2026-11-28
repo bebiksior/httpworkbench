@@ -2,9 +2,9 @@ import { createServer, type Server as TcpServer, type Socket } from "node:net";
 import dgram, { type RemoteInfo, type Socket as UdpSocket } from "node:dgram";
 import type { Packet } from "dns-packet";
 import type { Log } from "shared";
-import type { AddLogOutcome } from "../../storage";
 import { dnsConfig, type DnsConfig } from "../../config";
 import { createBoundedProtocolRateLimiter } from "../protocolRateLimit";
+import { recordLog, type LogRecorder } from "../utils";
 import {
   buildDnsAcmeChallengeAnswers,
   buildDnsInstanceAnswers,
@@ -38,11 +38,9 @@ const dnsLogRateLimit = createBoundedProtocolRateLimiter({
 export type DnsServerDependencies = {
   hasActiveInstance: (id: string) => Promise<boolean>;
   hasActiveMailbox: (id: string) => Promise<boolean>;
-  addLog: (log: Log) => Log | AddLogOutcome | Promise<Log | AddLogOutcome>;
-  broadcastLog: (log: Log) => void;
   createId: () => string;
   now: () => number;
-};
+} & LogRecorder;
 
 type DnsRequestParams = {
   payload: Uint8Array;
@@ -245,18 +243,7 @@ export const handleDnsRequest = async ({
           } satisfies Log;
 
           try {
-            const pendingOutcome = deps.addLog(log);
-            const outcome =
-              pendingOutcome instanceof Promise
-                ? await pendingOutcome
-                : pendingOutcome;
-            if (
-              outcome === undefined ||
-              !("tombstoned" in outcome) ||
-              !outcome.tombstoned
-            ) {
-              deps.broadcastLog(log);
-            }
+            await recordLog(deps, log);
           } catch (error) {
             console.error("Failed to persist DNS log", error);
           }

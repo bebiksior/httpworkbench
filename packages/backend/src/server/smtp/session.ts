@@ -1,6 +1,6 @@
 import type { Log } from "shared";
-import type { AddLogOutcome } from "../../storage";
 import { createBoundedProtocolRateLimiter } from "../protocolRateLimit";
+import { recordLog, type LogRecorder } from "../utils";
 import {
   formatSmtpLogRaw,
   maxSmtpDataBytes,
@@ -39,11 +39,9 @@ export type InboundMailboxMessage = {
 export type SmtpServerDependencies = {
   findRecipient: (id: string) => Promise<SmtpRecipientKind | undefined>;
   storeMailboxMessage: (message: InboundMailboxMessage) => Promise<void>;
-  addLog: (log: Log) => Log | AddLogOutcome | Promise<Log | AddLogOutcome>;
-  broadcastLog: (log: Log) => void;
   createId: () => string;
   now: () => number;
-};
+} & LogRecorder;
 
 type SmtpLineResult = {
   replies: string[];
@@ -162,18 +160,7 @@ export const createSmtpSession = ({
       } satisfies Log;
 
       try {
-        const pendingOutcome = deps.addLog(log);
-        const outcome =
-          pendingOutcome instanceof Promise
-            ? await pendingOutcome
-            : pendingOutcome;
-        if (
-          outcome === undefined ||
-          !("tombstoned" in outcome) ||
-          !outcome.tombstoned
-        ) {
-          deps.broadcastLog(log);
-        }
+        await recordLog(deps, log);
       } catch (error) {
         console.error("Failed to persist SMTP log", error);
       }
