@@ -4,8 +4,10 @@ import {
   addInstance,
   countActiveInstancesByOwner,
   deleteInstance,
+  getInstanceAccessMetadata,
   getInstanceById,
   updateInstance,
+  type InstanceAccessMetadata,
 } from "../../storage";
 import { generateInstanceID } from "../utils";
 import { closeLogStreams } from "./logStream";
@@ -17,11 +19,10 @@ import {
   type InstanceServiceResult,
 } from "./validation";
 
-export const getOwnedInstance = (
-  instanceId: string,
+const checkOwner = <T extends { ownerId: string }>(
+  instance: T | undefined,
   ownerId: string,
-): InstanceServiceResult<Instance> => {
-  const instance = getInstanceById(instanceId);
+): InstanceServiceResult<T> => {
   if (instance === undefined) {
     return fail("not_found", "Not found", 404);
   }
@@ -30,6 +31,19 @@ export const getOwnedInstance = (
   }
   return { ok: true, value: instance };
 };
+
+export const getOwnedInstance = (
+  instanceId: string,
+  ownerId: string,
+): InstanceServiceResult<Instance> =>
+  checkOwner(getInstanceById(instanceId), ownerId);
+
+// Ownership without loading responses and routes, which can total megabytes.
+export const getOwnedInstanceAccess = (
+  instanceId: string,
+  ownerId: string,
+): InstanceServiceResult<InstanceAccessMetadata> =>
+  checkOwner(getInstanceAccessMetadata(instanceId), ownerId);
 
 type CreateInstanceInput = {
   ownerId: string;

@@ -9,7 +9,7 @@ import type { ApiKeyAuthContext } from "../apiKeyAuth";
 import type { InstanceServiceResult } from "../instances/validation";
 import { dnsConfig } from "../../config";
 import { hasApiKeyScope } from "../apiKeyAuth";
-import { getOwnedInstance } from "../instances/service";
+import { getOwnedInstanceAccess } from "../instances/service";
 import { getRemovalNoticeForInstance } from "../../storage";
 
 export const jsonToolResult = (value: Record<string, unknown>) => ({
@@ -50,7 +50,7 @@ export const requireOwnedInstance = (
   instanceId: string,
   auth: ApiKeyAuthContext,
 ) => {
-  const result = getOwnedInstance(instanceId, auth.user.id);
+  const result = getOwnedInstanceAccess(instanceId, auth.user.id);
   if (!result.ok) {
     throw new Error(missingInstanceMessage(instanceId, auth));
   }

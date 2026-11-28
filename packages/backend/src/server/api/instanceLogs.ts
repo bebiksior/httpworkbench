@@ -3,7 +3,7 @@ import { z } from "zod";
 import { GUEST_OWNER_ID, RecentLogsPageResponseSchema } from "shared";
 import {
   clearLogsForInstance,
-  getInstanceById,
+  getInstanceAccessMetadata,
   getLogsForInstancePage,
   getRecentLogsForInstancePage,
 } from "../../storage";
@@ -16,7 +16,7 @@ import {
   resolveOptionalAccess,
 } from "../auth";
 import { canReadInstance } from "../instances/access";
-import { getOwnedInstance } from "../instances/service";
+import { getOwnedInstanceAccess } from "../instances/service";
 import { clampLogLimit, decodeLogsCursor, encodeLogsCursor } from "../utils";
 import { serviceErrorResponse } from "./instances";
 
@@ -38,7 +38,7 @@ export const instanceLogsRoutes = new Elysia({ name: "routes/instance-logs" })
   .get(
     "/api/instances/:id/logs/recent",
     async ({ params, query, request, cookie }) => {
-      const instance = getInstanceById(params.id);
+      const instance = getInstanceAccessMetadata(params.id);
       if (instance === undefined || instance.ownerId === GUEST_OWNER_ID) {
         return status(404, { error: "Not found" });
       }
@@ -92,7 +92,7 @@ export const instanceLogsRoutes = new Elysia({ name: "routes/instance-logs" })
   .get(
     "/api/instances/:id/logs",
     ({ params, query, user }) => {
-      const current = getInstanceById(params.id);
+      const current = getInstanceAccessMetadata(params.id);
       if (current?.ownerId !== user.id) {
         return status(404, { error: "Not found" });
       }
@@ -132,7 +132,7 @@ export const instanceLogsRoutes = new Elysia({ name: "routes/instance-logs" })
   .delete(
     "/api/instances/:id/logs",
     ({ params, user }) => {
-      const owned = getOwnedInstance(params.id, user.id);
+      const owned = getOwnedInstanceAccess(params.id, user.id);
       if (!owned.ok) {
         return serviceErrorResponse(owned.error);
       }

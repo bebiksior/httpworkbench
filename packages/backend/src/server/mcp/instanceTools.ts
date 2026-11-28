@@ -7,6 +7,7 @@ import {
   createInstance,
   deleteOwnedInstance,
   extendInstance,
+  getOwnedInstance,
   replaceInstance,
   setInstanceLocked,
   setInstancePublic,
@@ -18,7 +19,6 @@ import {
   jsonToolResult,
   missingInstanceMessage,
   publicInstancePageUrl,
-  requireOwnedInstance,
   requireScope,
   serializeInstance,
   toolError,
@@ -107,11 +107,14 @@ export const registerInstanceTools = (server: McpServer) => {
     async ({ instanceId }, extra) => {
       const auth = getAuthContext(extra);
       requireScope(auth, "instances:read");
-      const instance = requireOwnedInstance(instanceId, auth);
+      const owned = getOwnedInstance(instanceId, auth.user.id);
+      if (!owned.ok) {
+        return toolError(missingInstanceMessage(instanceId, auth));
+      }
       const logs = hasApiKeyScope(auth.apiKey, "logs:read")
-        ? getRecentLogsForInstance(instance.id, mcpLogPreviewLimit)
+        ? getRecentLogsForInstance(instanceId, mcpLogPreviewLimit)
         : [];
-      return jsonToolResult({ instance: serializeInstance(instance), logs });
+      return jsonToolResult({ instance: serializeInstance(owned.value), logs });
     },
   );
 
