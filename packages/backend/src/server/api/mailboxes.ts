@@ -8,6 +8,7 @@ import {
 } from "shared";
 import { instancePolicies, smtpConfig } from "../../config";
 import { authPlugin } from "../auth";
+import { conditionalJson } from "./conditionalJson";
 import {
   createMailbox,
   deleteOwnedMailbox,
@@ -23,14 +24,19 @@ import { mailMessagesRoutes } from "./mailMessages";
 
 const routes = new Elysia({ name: "routes/mailboxes" })
   .use(authPlugin)
-  .get("/api/mailboxes", ({ user }) => listOwnedMailboxes(user.id), {
-    scope: "mailboxes:read",
-    detail: {
-      tags: ["Mailboxes"],
-      summary: "List mailboxes",
-      description: "List the key user's mailboxes, newest first.",
+  .get(
+    "/api/mailboxes",
+    ({ request, user }) =>
+      conditionalJson(request, listOwnedMailboxes(user.id)),
+    {
+      scope: "mailboxes:read",
+      detail: {
+        tags: ["Mailboxes"],
+        summary: "List mailboxes",
+        description: "List the key user's mailboxes, newest first.",
+      },
     },
-  })
+  )
   .post(
     "/api/mailboxes",
     ({ body, user }) =>

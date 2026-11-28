@@ -24,6 +24,7 @@ import {
   resolveOptionalAccess,
 } from "../auth";
 import { canReadInstance } from "../instances/access";
+import { conditionalJson } from "./conditionalJson";
 import {
   createInstance,
   deleteOwnedInstance,
@@ -55,14 +56,19 @@ const INSTANCE_DETAIL_LOG_LIMIT = 100;
 
 export const instancesRoutes = new Elysia({ name: "routes/instances" })
   .use(authPlugin)
-  .get("/api/instances", ({ user }) => getInstanceSummariesByOwner(user.id), {
-    scope: "instances:read",
-    detail: {
-      tags: ["Instances"],
-      summary: "List instances",
-      description: "List every instance owned by the key's user.",
+  .get(
+    "/api/instances",
+    ({ request, user }) =>
+      conditionalJson(request, getInstanceSummariesByOwner(user.id)),
+    {
+      scope: "instances:read",
+      detail: {
+        tags: ["Instances"],
+        summary: "List instances",
+        description: "List every instance owned by the key's user.",
+      },
     },
-  })
+  )
   .post(
     "/api/instances",
     ({ body, user, access }) => {
