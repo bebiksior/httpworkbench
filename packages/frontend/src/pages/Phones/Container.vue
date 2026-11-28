@@ -94,7 +94,10 @@ const editingPhone = ref<Phone>();
       :phone="selected"
       :phone-count="phoneList.length"
       :wake="selected ? wakes[selected.id] : undefined"
-      :is-waking="wakeMutation.isPending.value"
+      :is-waking="
+        wakeMutation.isPending.value &&
+        wakeMutation.variables.value === selected?.id
+      "
       @back="selectPhone(undefined)"
       @wake="wake"
       @edit-notes="editingPhone = selected"
