@@ -59,12 +59,15 @@ export const getEnvFilePath = (rootDir: string): string => {
   return path.join(rootDir, ".env");
 };
 
+export const readEnvFile = (rootDir: string): Record<string, string> =>
+  parseEnvFile(getEnvFilePath(rootDir));
+
 export const hasEnvFile = (rootDir: string): boolean => {
   return existsSync(getEnvFilePath(rootDir));
 };
 
 export const loadExistingConfig = (rootDir: string): Partial<SetupConfig> => {
-  const env = parseEnvFile(getEnvFilePath(rootDir));
+  const env = readEnvFile(rootDir);
   const domain = normalizeDomain(env.DOMAIN ?? "");
   const frontendUrl = env.FRONTEND_URL?.trim();
   const instancesDomain =
@@ -105,15 +108,24 @@ export const loadExistingConfig = (rootDir: string): Partial<SetupConfig> => {
   };
 };
 
-export const buildEnvFileContent = (config: SetupConfig): string => {
-  return [
+const GOOGLE_ENV_KEYS = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"];
+
+// Settings the wizard does not ask about keep their saved values, so a rerun
+// cannot switch off hosting, mail or an in-progress credentials key rotation.
+export const buildEnvFileContent = (
+  config: SetupConfig,
+  existingEnv: Record<string, string> = {},
+): string => {
+  const saved = (key: string, fallback: string) =>
+    `${key}=${existingEnv[key] ?? fallback}`;
+  const lines = [
     `DOMAIN=${config.domain}`,
     `FRONTEND_URL=${config.frontendUrl}`,
     `INSTANCES_DOMAIN=${config.instancesDomain}`,
     `INSTANCES_ACME_CHALLENGE_DOMAIN=${config.instancesAcmeChallengeDomain}`,
     "",
-    "API_PORT=8081",
-    "INSTANCES_PORT=8082",
+    saved("API_PORT", "8081"),
+    saved("INSTANCES_PORT", "8082"),
     "",
     `PUBLIC_IP=${config.serverIp}`,
     `JWT_SECRET=${config.jwtSecret}`,
@@ -128,14 +140,22 @@ export const buildEnvFileContent = (config: SetupConfig): string => {
     "",
     `CLOUDFLARE_API_TOKEN=${config.cloudflareApiToken}`,
     "",
-    "DATA_DIR=/app/data",
+    saved("DATA_DIR", "/app/data"),
     "",
-    "IS_HOSTED=false",
-    "ALLOW_GUEST=false",
+    saved("IS_HOSTED", "false"),
+    saved("ALLOW_GUEST", "false"),
     "",
     `DNS_ENABLED=${config.dnsEnabled ? "true" : "false"}`,
     `DNS_PORT=${config.dnsPort}`,
     `DNS_NAMESERVERS=${formatNameservers(config.dnsNameservers)}`,
     "",
-  ].join("\n");
+  ];
+  const writtenKeys = new Set([
+    ...GOOGLE_ENV_KEYS,
+    ...lines.map((line) => line.slice(0, line.indexOf("="))),
+  ]);
+  const kept = Object.entries(existingEnv)
+    .filter(([key]) => !writtenKeys.has(key))
+    .map(([key, value]) => `${key}=${value}`);
+  return [...lines, ...(kept.length === 0 ? [] : [...kept, ""])].join("\n");
 };

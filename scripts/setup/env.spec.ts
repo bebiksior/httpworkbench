@@ -7,7 +7,9 @@ import {
   getEnvFilePath,
   hasEnvFile,
   loadExistingConfig,
+  readEnvFile,
 } from "./env";
+import type { SetupConfig } from "./types";
 
 describe("setup env helpers", () => {
   test("loads safely when .env does not exist", () => {
@@ -136,6 +138,71 @@ describe("setup env helpers", () => {
     try {
       writeFileSync(getEnvFilePath(tempDir), "GOOGLE_CLIENT_ID=client-id\n");
       expect(loadExistingConfig(tempDir).authMode).toBe("google");
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  test("keeps settings the wizard does not ask about when rewriting .env", () => {
+    const tempDir = mkdtempSync(path.join(os.tmpdir(), "httpworkbench-setup-"));
+    const preserved = {
+      CREDENTIALS_ENCRYPTION_PREVIOUS_KEYS: "old-key-1,old-key-2",
+      IS_HOSTED: "true",
+      ALLOW_GUEST: "true",
+      SMTP_ENABLED: "true",
+      SMTP_PORT: "2525",
+      SMTP_SENDING_ENABLED: "true",
+      SMTP2GO_USERNAME: "smtp-user",
+      SMTP2GO_PASSWORD: "smtp=pass",
+      SMTP_RELAY_URL: "",
+      REAP_UNUSED_INSTANCES_AFTER_HOURS: "48",
+      MAX_INSTANCES_PER_OWNER: "500",
+      REMOVE_NOISY_INSTANCES: "true",
+    };
+
+    try {
+      writeFileSync(
+        getEnvFilePath(tempDir),
+        Object.entries({
+          DOMAIN: "example.com",
+          JWT_SECRET: "jwt",
+          CREDENTIALS_ENCRYPTION_KEY: "new-key",
+          AUTH_MODE: "password",
+          GOOGLE_CLIENT_ID: "stale-client-id",
+          ...preserved,
+        })
+          .map(([key, value]) => `${key}=${value}`)
+          .join("\n"),
+      );
+      const loaded = loadExistingConfig(tempDir);
+      const config: SetupConfig = {
+        domain: "example.com",
+        frontendUrl: "https://example.com",
+        serverIp: "203.0.113.10",
+        instancesDomain: "instances.example.com",
+        instancesAcmeChallengeDomain:
+          "_acme-challenge.instances-wildcard.example.com",
+        jwtSecret: loaded.jwtSecret ?? "",
+        credentialsEncryptionKey: loaded.credentialsEncryptionKey ?? "",
+        authMode: loaded.authMode ?? "google",
+        googleClientId: "",
+        googleClientSecret: "",
+        cloudflareApiToken: "cloudflare-token",
+        dnsEnabled: true,
+        dnsPort: 53,
+        dnsNameservers: ["ns1.example.com", "ns2.example.com"],
+      };
+      writeFileSync(
+        getEnvFilePath(tempDir),
+        buildEnvFileContent(config, readEnvFile(tempDir)),
+      );
+
+      const rewritten = readEnvFile(tempDir);
+      expect(rewritten).toMatchObject({
+        ...preserved,
+        CREDENTIALS_ENCRYPTION_KEY: "new-key",
+      });
+      expect(rewritten.GOOGLE_CLIENT_ID).toBeUndefined();
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
