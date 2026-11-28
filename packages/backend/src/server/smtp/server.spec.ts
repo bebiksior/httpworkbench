@@ -216,6 +216,29 @@ describe("createSmtpSession", () => {
     ]);
   });
 
+  test("caps recipients per message across aliases of one mailbox", async () => {
+    const { deps } = createCapturingDeps("abc");
+    const session = createSmtpSession({
+      clientAddress: "9.9.9.10",
+      config: runtimeConfig,
+      deps,
+    });
+
+    const replies = await drive(session, [
+      "EHLO x",
+      "MAIL FROM:<a@b.com>",
+      ...Array.from(
+        { length: 11 },
+        (_, index) => `RCPT TO:<alias${index}@mbx.instances.example.com>`,
+      ),
+    ]);
+
+    expect(
+      replies.filter((reply) => reply === "250 2.1.5 OK\r\n"),
+    ).toHaveLength(10);
+    expect(replies.at(-1)).toBe("452 4.5.3 Too many recipients\r\n");
+  });
+
   test("defers mailbox mail that could not be stored", async () => {
     const { deps } = createCapturingDeps("abc");
     deps.storeMailboxMessage = async () => {

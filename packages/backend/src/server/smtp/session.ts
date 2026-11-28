@@ -263,7 +263,11 @@ export const createSmtpSession = ({
           return reply("503 5.5.1 Send MAIL FROM first");
         }
 
-        if (recipients.length >= maxSmtpRecipients) {
+        const recipientCount = recipients.reduce(
+          (total, recipient) => total + recipient.addresses.length,
+          0,
+        );
+        if (recipientCount >= maxSmtpRecipients) {
           return reply("452 4.5.3 Too many recipients");
         }
 
