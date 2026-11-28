@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -20,7 +20,9 @@ import { instances } from "../../storage/schema";
 
 process.env.JWT_SECRET = "instance-service-test-secret";
 
-const { createInstance, replaceInstance } = await import("./service");
+const { createInstance, replaceInstance, setInstancePublic } =
+  await import("./service");
+const { subscribeToLogStream } = await import("./logStream");
 const { createGuestInstance, replaceGuestInstance } =
   await import("./guestService");
 
@@ -68,6 +70,23 @@ describe("instance service", () => {
       );
     },
   );
+
+  test("drops live log viewers when an instance stops being public", () => {
+    const created = createInstance({ ownerId: "owner-1", raw: validRaw });
+    if (!created.ok) {
+      throw new Error(created.error.message);
+    }
+    const instanceId = created.value.id;
+    setInstancePublic({ instanceId, ownerId: "owner-1", public: true });
+    const viewer = { readyState: 1, send: mock(), close: mock() };
+    subscribeToLogStream(instanceId, viewer);
+
+    setInstancePublic({ instanceId, ownerId: "owner-1", public: true });
+    expect(viewer.close).not.toHaveBeenCalled();
+
+    setInstancePublic({ instanceId, ownerId: "owner-1", public: false });
+    expect(viewer.close).toHaveBeenCalledWith(1008, "Instance access changed");
+  });
 
   test("normalizes raw responses and persists owned webhooks", () => {
     addOwnedWebhook("webhook-1", "owner-1");

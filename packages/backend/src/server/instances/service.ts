@@ -8,6 +8,7 @@ import {
   updateInstance,
 } from "../../storage";
 import { generateInstanceID } from "../utils";
+import { closeLogStreams } from "./logStream";
 import {
   fail,
   validateRaw,
@@ -243,11 +244,17 @@ export const setInstancePublic = (input: {
   instanceId: string;
   ownerId: string;
   public: boolean;
-}): InstanceServiceResult<Instance> =>
-  updateOwnedInstance(input.instanceId, input.ownerId, (instance) => ({
-    ...instance,
-    public: input.public,
-  }));
+}): InstanceServiceResult<Instance> => {
+  const result = updateOwnedInstance(
+    input.instanceId,
+    input.ownerId,
+    (instance) => ({ ...instance, public: input.public }),
+  );
+  if (result.ok && !input.public) {
+    closeLogStreams(input.instanceId);
+  }
+  return result;
+};
 
 export const renameInstance = (input: {
   instanceId: string;
@@ -271,5 +278,6 @@ export const deleteOwnedInstance = (input: {
     return fail("locked", "Instance is locked", 409);
   }
   deleteInstance(input.instanceId);
+  closeLogStreams(input.instanceId);
   return owned;
 };
