@@ -77,6 +77,47 @@ describe("sendSmtp", () => {
     }
   });
 
+  test("does not echo relay credentials from a rejected AUTH reply", async () => {
+    const server = createServer((socket) => {
+      socket.write("220 echo.test\r\n");
+      socket.on("data", (chunk) => {
+        const line = chunk.toString().trim();
+        if (line.startsWith("EHLO")) {
+          socket.write("250-echo.test\r\n250 AUTH LOGIN\r\n");
+        } else if (line === "AUTH LOGIN") {
+          socket.write("334 VXNlcm5hbWU6\r\n");
+        } else {
+          socket.write(`500 5.5.1 Unrecognized command ${line}\r\n`);
+        }
+      });
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    const address = server.address();
+    const port =
+      typeof address === "object" && address !== null ? address.port : 0;
+
+    try {
+      const error = await sendSmtp(
+        {
+          host: "127.0.0.1",
+          port,
+          tls: "none",
+          verifyCertificate: false,
+          auth: { user: "relay-user", pass: "relay-pass" },
+          heloName: "client.test",
+          timeoutMs: 2000,
+          deadlineMs: 5000,
+        },
+        { from: "a@b.c", to: ["x@y.z"], data: "x" },
+      ).catch((caught: unknown) => caught);
+      expect((error as Error).message).toBe("AUTH failed with code 500");
+    } finally {
+      server.close();
+    }
+  });
+
   test("times out a stalled STARTTLS handshake", async () => {
     const server = createServer((socket) => {
       socket.write("220 stall.test\r\n");

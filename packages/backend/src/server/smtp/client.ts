@@ -225,6 +225,13 @@ const requireReply = (reply: SmtpReply, codes: number[], step: string) => {
   }
 };
 
+// Some servers echo the rejected line, which here is the base64 credentials.
+const requireAuthReply = (reply: SmtpReply, code: number) => {
+  if (reply.code !== code) {
+    throw new Error(`AUTH failed with code ${reply.code}`);
+  }
+};
+
 const capabilities = (reply: SmtpReply) =>
   new Set(
     reply.lines.slice(1).map((line) => line.slice(4).trim().toUpperCase()),
@@ -283,22 +290,16 @@ export const sendSmtp = async (
       const { user, pass } = options.auth;
       if (authMechanisms(caps).includes("PLAIN")) {
         const token = Buffer.from(`\0${user}\0${pass}`).toString("base64");
-        requireReply(
-          await session.command(`AUTH PLAIN ${token}`),
-          [235],
-          "AUTH",
-        );
+        requireAuthReply(await session.command(`AUTH PLAIN ${token}`), 235);
       } else {
-        requireReply(await session.command("AUTH LOGIN"), [334], "AUTH");
-        requireReply(
+        requireAuthReply(await session.command("AUTH LOGIN"), 334);
+        requireAuthReply(
           await session.command(Buffer.from(user).toString("base64")),
-          [334],
-          "AUTH",
+          334,
         );
-        requireReply(
+        requireAuthReply(
           await session.command(Buffer.from(pass).toString("base64")),
-          [235],
-          "AUTH",
+          235,
         );
       }
     }
