@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, shallowRef, toRefs, watch } from "vue";
-import { EmailFrame } from "@/components/EmailFrame";
+import { EmailFrame, RemoteContentNotice } from "@/components/EmailFrame";
 import { HttpEditor } from "@/components/HttpEditor";
 import { loadSmtpLogRender, type SmtpLogRender } from "./smtpLogRender";
 import type { SmtpLogDisplayMode } from "./useSmtpLogDisplay";
@@ -44,19 +44,10 @@ watch(
 
 <template>
   <template v-if="mode === 'html'">
-    <div
+    <RemoteContentNotice
       v-if="render?.email?.hasRemoteContent && !allowRemote"
-      class="flex items-center justify-between gap-3 border-b border-surface-200 bg-surface-50 px-4 py-1.5 text-xs text-surface-600 dark:border-surface-700 dark:bg-surface-900/40 dark:text-surface-300"
-    >
-      Remote images are blocked
-      <button
-        type="button"
-        class="rounded px-1.5 py-0.5 font-medium text-surface-900 transition-colors duration-150 hover:bg-surface-200 dark:text-surface-0 dark:hover:bg-surface-700"
-        @click="allowRemote = true"
-      >
-        Load images
-      </button>
-    </div>
+      @load="allowRemote = true"
+    />
     <EmailFrame
       v-if="render?.email"
       :email="render.email"
