@@ -1,19 +1,12 @@
 <script setup lang="ts">
 import Button from "primevue/button";
-import { useConfirm } from "primevue/useconfirm";
 import { useMediaQuery } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { NotFoundError } from "@/api/errors";
-import { useNotify } from "@/composables";
 import {
-  useClearMessages,
-  useDeleteMailbox,
-  useExtendMailbox,
   useMailboxes,
   usePrefetchMailMessage,
-  useSetMailboxLocked,
-  useSetMailboxPublic,
 } from "@/queries/domains/useMailboxes";
 import { useAuthStore } from "@/stores/auth";
 import { ComposeDialog } from "./components/ComposeDialog";
@@ -22,12 +15,11 @@ import { MessageList } from "./components/MessageList";
 import { MessageView } from "./components/MessageView";
 import { Toolbar } from "./components/Toolbar";
 import { emptyDraft, type ComposeDraft } from "./mail";
+import { useMailboxActions } from "./useMailboxActions";
 import { useMailboxPage } from "./useMailboxPage";
 
 const route = useRoute();
 const router = useRouter();
-const notify = useNotify();
-const confirm = useConfirm();
 const authStore = useAuthStore();
 const mailboxId = computed(() => route.params.id as string);
 
@@ -86,84 +78,14 @@ watch(mailboxId, () => {
   composeDraft.value = emptyDraft();
 });
 
-const extendMutation = useExtendMailbox();
-const lockMutation = useSetMailboxLocked();
-const publicMutation = useSetMailboxPublic();
-const deleteMutation = useDeleteMailbox();
-const clearMutation = useClearMessages(mailboxId);
-
-const extend = () =>
-  extendMutation.mutate(
-    { id: mailboxId.value },
-    {
-      onSuccess: () => notify.success("Mailbox extended"),
-      onError: (err) => notify.error("Failed to extend mailbox", err),
-    },
-  );
-
-const keepForever = () =>
-  extendMutation.mutate(
-    { id: mailboxId.value, input: { forever: true } },
-    {
-      onSuccess: () => notify.success("Mailbox will no longer expire"),
-      onError: (err) => notify.error("Failed to update mailbox", err),
-    },
-  );
-
-const toggleLock = () => {
-  const locked = !(mailbox.value?.locked ?? false);
-  lockMutation.mutate(
-    { id: mailboxId.value, locked },
-    {
-      onSuccess: () =>
-        notify.success(locked ? "Mailbox locked" : "Mailbox unlocked"),
-      onError: (err) => notify.error("Failed to update lock", err),
-    },
-  );
-};
-
-const togglePublic = () => {
-  const isPublic = !(mailbox.value?.public ?? false);
-  publicMutation.mutate(
-    { id: mailboxId.value, isPublic },
-    {
-      onSuccess: () =>
-        notify.success(
-          isPublic ? "Mailbox is now public" : "Mailbox is now private",
-        ),
-      onError: (err) => notify.error("Failed to update visibility", err),
-    },
-  );
-};
-
-const clearFolder = () => {
-  const target = folder.value;
-  confirm.require({
-    header: target === "sent" ? "Clear sent" : "Clear inbox",
-    message: `Delete every message in ${target === "sent" ? "Sent" : "the inbox"}?`,
-    rejectProps: { label: "Cancel", severity: "secondary", outlined: true },
-    acceptProps: { label: "Clear", severity: "danger" },
-    accept: () =>
-      clearMutation.mutate(target, {
-        onSuccess: () => selectMessage(undefined),
-        onError: (err) => notify.error("Failed to clear messages", err),
-      }),
-  });
-};
-
-const deleteMailbox = () =>
-  confirm.require({
-    header: "Delete mailbox",
-    message:
-      "Delete this mailbox and all of its messages? This cannot be undone.",
-    rejectProps: { label: "Cancel", severity: "secondary", outlined: true },
-    acceptProps: { label: "Delete", severity: "danger" },
-    accept: () =>
-      deleteMutation.mutate(mailboxId.value, {
-        onSuccess: () => router.push("/mail"),
-        onError: (err) => notify.error("Failed to delete mailbox", err),
-      }),
-  });
+const {
+  extend,
+  keepForever,
+  toggleLock,
+  togglePublic,
+  clearFolder,
+  deleteMailbox,
+} = useMailboxActions({ mailboxId, mailbox, folder, selectMessage });
 </script>
 
 <template>
