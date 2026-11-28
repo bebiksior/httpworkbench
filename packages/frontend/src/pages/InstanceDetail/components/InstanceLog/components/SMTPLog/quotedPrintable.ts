@@ -3,56 +3,46 @@ const quotedPrintableHexPattern = /^[0-9a-fA-F]{2}$/;
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder("utf-8", { fatal: false });
 
-const appendTextBytes = (bytes: number[], value: string): void => {
-  bytes.push(...textEncoder.encode(value));
-};
-
 export const quotedPrintableBytes = (value: string): Uint8Array => {
-  const bytes: number[] = [];
+  // A UTF-16 code unit never encodes to more than 3 UTF-8 bytes.
+  const output = new Uint8Array(value.length * 3);
+  let written = 0;
+  let literalStart = 0;
 
-  for (let index = 0; index < value.length; index += 1) {
-    const character = value[index];
-
-    if (character !== "=") {
-      const codePoint = value.codePointAt(index);
-      if (codePoint === undefined) {
-        continue;
-      }
-
-      appendTextBytes(bytes, String.fromCodePoint(codePoint));
-      if (codePoint > 0xffff) {
-        index += 1;
-      }
-      continue;
+  const writeLiteral = (end: number) => {
+    if (end > literalStart) {
+      written += textEncoder.encodeInto(
+        value.slice(literalStart, end),
+        output.subarray(written),
+      ).written;
     }
+  };
 
+  for (
+    let index = value.indexOf("=");
+    index !== -1;
+    index = value.indexOf("=", index + 1)
+  ) {
     const next = value[index + 1];
-    const afterNext = value[index + 2];
-
-    if (next === "\r" && afterNext === "\n") {
-      index += 2;
-      continue;
-    }
-
-    if (next === "\n") {
-      index += 1;
-      continue;
-    }
-
+    const softBreakLength =
+      next === "\r" && value[index + 2] === "\n" ? 3 : next === "\n" ? 2 : 0;
     const encodedByte = value.slice(index + 1, index + 3);
-    if (
-      encodedByte.length === 2 &&
-      quotedPrintableHexPattern.test(encodedByte)
-    ) {
-      bytes.push(Number.parseInt(encodedByte, 16));
-      index += 2;
-      continue;
+
+    if (softBreakLength > 0) {
+      writeLiteral(index);
+      literalStart = index + softBreakLength;
+      index = literalStart - 1;
+    } else if (quotedPrintableHexPattern.test(encodedByte)) {
+      writeLiteral(index);
+      output[written] = Number.parseInt(encodedByte, 16);
+      written += 1;
+      literalStart = index + 3;
+      index = literalStart - 1;
     }
-
-    appendTextBytes(bytes, character);
   }
+  writeLiteral(value.length);
 
-  return new Uint8Array(bytes);
+  return output.slice(0, written);
 };
 
 export const decodeQuotedPrintable = (value: string): string =>

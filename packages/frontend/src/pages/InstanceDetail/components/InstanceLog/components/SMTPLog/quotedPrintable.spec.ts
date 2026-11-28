@@ -29,4 +29,17 @@ describe("decodeQuotedPrintable", () => {
       "a=xy b= c= q=\rstill",
     );
   });
+
+  test("keeps characters outside the BMP next to escapes", () => {
+    expect(decodeQuotedPrintable("=F0=9F=94=92 \u{1f512}=3D")).toBe(
+      "\u{1f512} \u{1f512}=",
+    );
+  });
+
+  test("decodes large bodies", () => {
+    const line = "caf=C3=A9 au lait=\r\n";
+    expect(decodeQuotedPrintable(line.repeat(100_000))).toBe(
+      "caf\u00e9 au lait".repeat(100_000),
+    );
+  });
 });
