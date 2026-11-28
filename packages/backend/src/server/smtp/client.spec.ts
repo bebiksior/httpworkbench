@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { createServer } from "node:net";
 import { dotStuff, sendSmtp, SmtpConnectionError } from "./client";
-import { createSmtpServer, type InboundMailboxMessage } from "./server";
+import { createSmtpServer } from "./server";
+import type { InboundMailboxMessage } from "./session";
 
 describe("dotStuff", () => {
   test("escapes leading dots and normalizes line endings", () => {

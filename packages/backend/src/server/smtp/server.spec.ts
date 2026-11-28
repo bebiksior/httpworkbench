@@ -1,12 +1,12 @@
 import { createConnection } from "node:net";
 import { describe, expect, test } from "bun:test";
 import type { Log } from "shared";
+import { createSmtpServer } from "./server";
 import {
-  createSmtpServer,
   createSmtpSession,
   type InboundMailboxMessage,
   type SmtpServerDependencies,
-} from "./server";
+} from "./session";
 import { maxSmtpDataBytes } from "./utils";
 
 const runtimeConfig = {
