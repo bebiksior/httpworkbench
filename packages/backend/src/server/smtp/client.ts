@@ -37,8 +37,10 @@ const serverName = (host: string) => (isIP(host) === 0 ? host : undefined);
 const formatReply = (reply: SmtpReply) =>
   reply.lines.map((line) => line.trim()).join(" ");
 
+// Bare CR and LF become CRLF so no receiving server can read a lone "\r.\r" or
+// "\n.\n" as the end of data and run the rest as commands on this session.
 export const dotStuff = (data: string): string => {
-  const normalized = data.replace(/\r?\n/g, "\r\n");
+  const normalized = data.replace(/\r\n|\r|\n/g, "\r\n");
   const stuffed = normalized.replace(/(^|\r\n)\./g, "$1..");
   return stuffed.endsWith("\r\n") ? stuffed : `${stuffed}\r\n`;
 };

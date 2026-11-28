@@ -10,6 +10,12 @@ describe("dotStuff", () => {
       "..hidden\r\n...two\r\nplain\r\n",
     );
   });
+
+  test("turns bare carriage returns into line breaks so data cannot end early", () => {
+    expect(dotStuff("a\r.\rMAIL FROM:<x@y>\n.\r\nb")).toBe(
+      "a\r\n..\r\nMAIL FROM:<x@y>\r\n..\r\nb\r\n",
+    );
+  });
 });
 
 describe("sendSmtp", () => {
