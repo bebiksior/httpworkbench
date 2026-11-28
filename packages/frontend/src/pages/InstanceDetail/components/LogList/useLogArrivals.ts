@@ -1,28 +1,19 @@
 import type { Log } from "shared";
-import {
-  nextTick,
-  onBeforeUnmount,
-  shallowRef,
-  watch,
-  type Ref,
-  type WatchSource,
-} from "vue";
+import { onBeforeUnmount, ref, shallowRef, watch, type Ref } from "vue";
 
 const TOP_THRESHOLD_PX = 24;
 const HIGHLIGHT_MS = 1200;
 
+// New logs are held back while the reader is away from the top, so every
+// prepend seen here lands at the top of a list the reader is looking at.
 export const useLogArrivals = (
   logs: Ref<Log[]>,
   visibleLogs: Ref<Log[]>,
-  scroller: Ref<HTMLElement | null>,
-  offsetOfIndex: (index: number) => number | undefined,
-  resetOn: WatchSource,
+  listTop: () => number | undefined,
 ) => {
   const freshIds = shallowRef(new Set<string>());
-  const unseenIds = shallowRef<string[]>([]);
+  const isAwayFromTop = ref(false);
   const timers = new Set<ReturnType<typeof setTimeout>>();
-
-  const isAtTop = () => (scroller.value?.scrollTop ?? 0) <= TOP_THRESHOLD_PX;
 
   const highlight = (ids: string[]) => {
     if (ids.length === 0) {
@@ -39,7 +30,7 @@ export const useLogArrivals = (
   };
 
   // Only prepends to the unfiltered list are arrivals; filter changes are not.
-  watch(logs, async (next, prev) => {
+  watch(logs, (next, prev) => {
     const previousFirst = prev?.[0];
     if (previousFirst === undefined) {
       return;
@@ -49,54 +40,20 @@ export const useLogArrivals = (
       return;
     }
     const arrived = new Set(next.slice(0, anchor).map((log) => log.id));
-    const wasAtTop = isAtTop();
-    const scrollTop = scroller.value?.scrollTop ?? 0;
-    await nextTick();
-
-    let visibleArrived = 0;
-    while (
-      visibleArrived < visibleLogs.value.length &&
-      arrived.has(visibleLogs.value[visibleArrived]?.id ?? "")
-    ) {
-      visibleArrived += 1;
-    }
-    const ids = visibleLogs.value.slice(0, visibleArrived).map((log) => log.id);
-    if (ids.length === 0) {
-      return;
-    }
-    if (wasAtTop || scroller.value === null) {
-      highlight(ids);
-      return;
-    }
-
-    // Prepending shifts every row down; keep the row being read in place.
-    unseenIds.value = [...ids, ...unseenIds.value];
-    const shift = offsetOfIndex(visibleArrived);
-    if (shift !== undefined && scroller.value !== null) {
-      scroller.value.scrollTop = scrollTop + shift;
-    }
+    highlight(
+      visibleLogs.value
+        .slice(0, anchor)
+        .filter((log) => arrived.has(log.id))
+        .map((log) => log.id),
+    );
   });
 
-  watch(resetOn, () => {
-    unseenIds.value = [];
-  });
-
-  const onScroll = () => {
-    if (unseenIds.value.length > 0 && isAtTop()) {
-      highlight(unseenIds.value);
-      unseenIds.value = [];
-    }
-  };
-
-  const showNewest = () => {
-    if (scroller.value !== null) {
-      scroller.value.scrollTop = 0;
-    }
-    highlight(unseenIds.value);
-    unseenIds.value = [];
+  const updatePosition = () => {
+    const top = listTop();
+    isAwayFromTop.value = top !== undefined && top < -TOP_THRESHOLD_PX;
   };
 
   onBeforeUnmount(() => timers.forEach(clearTimeout));
 
-  return { freshIds, unseenIds, onScroll, showNewest };
+  return { freshIds, isAwayFromTop, updatePosition };
 };

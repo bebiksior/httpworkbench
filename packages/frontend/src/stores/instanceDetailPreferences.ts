@@ -3,7 +3,7 @@ import type { LogType } from "shared";
 import { ref, watch } from "vue";
 
 const STORAGE_KEY = "httpworkbench.instanceDetail.preferences";
-const DEFAULT_LOG_TYPES: LogType[] = ["http", "dns", "smtp"];
+export const ALL_LOG_TYPES: readonly LogType[] = ["http", "dns", "smtp"];
 
 type InstanceDetailPreferences = {
   sidePanelHidden: boolean;
@@ -15,7 +15,7 @@ const isLogType = (value: unknown): value is LogType =>
 
 const getDefaultPreferences = (): InstanceDetailPreferences => ({
   sidePanelHidden: false,
-  selectedLogTypes: [...DEFAULT_LOG_TYPES],
+  selectedLogTypes: [...ALL_LOG_TYPES],
 });
 
 const getStorage = (): Storage | undefined => {
@@ -40,7 +40,7 @@ const readPreferences = (): InstanceDetailPreferences => {
     const parsed = JSON.parse(stored) as Partial<InstanceDetailPreferences>;
     const selectedLogTypes = Array.isArray(parsed.selectedLogTypes)
       ? [...new Set(parsed.selectedLogTypes.filter(isLogType))]
-      : DEFAULT_LOG_TYPES;
+      : [...ALL_LOG_TYPES];
 
     return {
       sidePanelHidden:

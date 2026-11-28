@@ -3,6 +3,7 @@ import type {
   Instance,
   InstanceDetailResponse,
   InstanceSummary,
+  LogType,
   RecentLogsPageResponse,
   RenameInstanceInput,
   SetInstanceLockedInput,
@@ -24,8 +25,11 @@ import { apiClient } from "../client";
 import { parseResponse } from "../parseResponse";
 import { apiPaths } from "../paths";
 
-const recentLogsQuery = (cursor: string) => {
+export const recentLogsQuery = (cursor: string, type?: LogType) => {
   const params = new URLSearchParams({ limit: "100", cursor });
+  if (type !== undefined) {
+    params.set("type", type);
+  }
   return `?${params.toString()}`;
 };
 
@@ -43,9 +47,10 @@ export const instancesApi = {
   getOlderLogs: async (
     id: string,
     cursor: string,
+    type?: LogType,
   ): Promise<RecentLogsPageResponse> => {
     const data = await apiClient.get<unknown>(
-      apiPaths.instanceRecentLogs(id, recentLogsQuery(cursor)),
+      apiPaths.instanceRecentLogs(id, recentLogsQuery(cursor, type)),
     );
     return parseResponse(RecentLogsPageResponseSchema, data, "older logs");
   },

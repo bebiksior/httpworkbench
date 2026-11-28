@@ -293,7 +293,7 @@ describe("instance log stream lifecycle", () => {
     expect(logs()?.value).toHaveLength(100);
     expect(logs()?.value[0]?.id).toBe(`log-${MAX_RETAINED_RECENT_LOGS + 1}`);
     await stream()?.loadOlder();
-    expect(loadOlderPage).toHaveBeenCalledWith("refreshed-cursor");
+    expect(loadOlderPage).toHaveBeenCalledWith("refreshed-cursor", undefined);
     app.unmount();
   });
 
@@ -396,7 +396,7 @@ describe("instance log stream lifecycle", () => {
     await nextTick();
 
     await stream()?.loadOlder();
-    expect(loadOlderPage).toHaveBeenCalledWith("first-page");
+    expect(loadOlderPage).toHaveBeenCalledWith("first-page", undefined);
     expect(logs()?.value.map(({ id }) => id)).toEqual([
       "recent-2",
       "recent-1",
@@ -456,6 +456,86 @@ describe("instance log stream lifecycle", () => {
     detail.value = { ...detail.value, logs: [] };
     await nextTick();
     expect(logs()?.value).toEqual([]);
+    app.unmount();
+  });
+
+  test("holds new logs while they are being read and adds them on release", async () => {
+    const reading = ref(false);
+    const { app, detail, logs, stream } = mountStream(vi.fn(), {
+      holdNewLogs: () => reading.value,
+    });
+    const socket = FakeWebSocket.instances[0];
+    detail.value = {
+      instance: {
+        id: "instance-1",
+        ownerId: "owner",
+        createdAt: 1,
+        webhookIds: [],
+        public: false,
+        locked: false,
+        routes: [],
+        raw: "HTTP/1.1 200 OK\r\n\r\nok",
+      },
+      logs: [{ ...log, id: "recent" }],
+    };
+    await nextTick();
+    reading.value = true;
+    await nextTick();
+
+    socket?.message(JSON.stringify({ ...log, id: "new-1" }));
+    socket?.message(JSON.stringify({ ...log, id: "new-2" }));
+    vi.advanceTimersByTime(STREAM_FLUSH_INTERVAL_MS);
+    expect(logs()?.value.map(({ id }) => id)).toEqual(["recent"]);
+    expect(stream()?.heldLogs.value.map(({ id }) => id)).toEqual([
+      "new-2",
+      "new-1",
+    ]);
+
+    reading.value = false;
+    await nextTick();
+    expect(logs()?.value.map(({ id }) => id)).toEqual([
+      "new-2",
+      "new-1",
+      "recent",
+    ]);
+    expect(stream()?.heldLogs.value).toEqual([]);
+    app.unmount();
+  });
+
+  test("loads older pages of the filtered type from where the recent logs end", async () => {
+    const type = ref<"smtp" | undefined>(undefined);
+    const loadOlderPage = vi.fn(async (cursor: string) => ({
+      logs: [{ ...log, id: `older-${cursor}` }],
+      olderLogsCursor: `after-${cursor}`,
+    }));
+    const { app, detail, logs, stream } = mountStream(vi.fn(), {
+      loadOlderPage,
+      olderLogsType: () => type.value,
+    });
+    detail.value = {
+      instance: {
+        id: "instance-1",
+        ownerId: "owner",
+        createdAt: 1,
+        webhookIds: [],
+        public: false,
+        locked: false,
+        routes: [],
+        raw: "HTTP/1.1 200 OK\r\n\r\nok",
+      },
+      logs: [{ ...log, id: "recent" }],
+      olderLogsCursor: "base",
+    };
+    await nextTick();
+    await stream()?.loadOlder();
+    expect(loadOlderPage).toHaveBeenLastCalledWith("base", undefined);
+
+    type.value = "smtp";
+    await nextTick();
+    expect(logs()?.value.map(({ id }) => id)).toEqual(["recent"]);
+    await stream()?.loadOlder();
+    expect(loadOlderPage).toHaveBeenLastCalledWith("base", "smtp");
+    expect(logs()?.value.map(({ id }) => id)).toEqual(["recent", "older-base"]);
     app.unmount();
   });
 

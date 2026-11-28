@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { useResizeObserver } from "@vueuse/core";
 import { useVirtualizer } from "@tanstack/vue-virtual";
+import Button from "primevue/button";
 import type { Log } from "shared";
-import { computed, ref, toRefs } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, toRefs, watch } from "vue";
 import { InstanceLog } from "../InstanceLog";
+import NoMatches from "./NoMatches.vue";
 import { useLogArrivals } from "./useLogArrivals";
 
 const props = defineProps<{
@@ -11,14 +14,50 @@ const props = defineProps<{
   isLoading: boolean;
   resetKey: string;
   canShowResponse: (label: string) => boolean;
+  // Set on narrow screens, where the list scrolls with the page instead of on its own.
+  pageScroller?: HTMLElement;
+  newLogCount: number;
+  hasOlderLogs: boolean;
+  isLoadingOlder: boolean;
+  hasActiveFilters: boolean;
+  filterDescription: string;
 }>();
 const emit = defineEmits<{
   selectResponse: [label: string];
+  loadOlder: [];
+  clearFilters: [];
 }>();
+const isReading = defineModel<boolean>("isReading", { required: true });
 
-const { logs, filteredLogs, resetKey } = toRefs(props);
+const { logs, filteredLogs, resetKey, pageScroller } = toRefs(props);
 
-const scrollerRef = ref<HTMLElement | null>(null);
+const ownScroller = ref<HTMLElement | null>(null);
+const listRef = ref<HTMLElement | null>(null);
+const scrollElement = computed(
+  () => pageScroller.value ?? ownScroller.value ?? null,
+);
+
+const scrollMargin = ref(0);
+const measureScrollMargin = () => {
+  const page = pageScroller.value;
+  if (page === undefined || listRef.value === null) {
+    scrollMargin.value = 0;
+    return;
+  }
+  scrollMargin.value = Math.round(
+    listRef.value.getBoundingClientRect().top -
+      page.getBoundingClientRect().top +
+      page.scrollTop,
+  );
+};
+useResizeObserver(
+  () =>
+    [...(pageScroller.value?.children ?? [])].filter(
+      (child) => child instanceof HTMLElement,
+    ),
+  measureScrollMargin,
+);
+watch([pageScroller, listRef], measureScrollMargin, { flush: "post" });
 
 const estimateLogSize = (index: number) => {
   switch (filteredLogs.value[index]?.type) {
@@ -34,9 +73,10 @@ const estimateLogSize = (index: number) => {
 const rowVirtualizer = useVirtualizer(
   computed(() => ({
     count: filteredLogs.value.length,
-    getScrollElement: () => scrollerRef.value,
+    getScrollElement: () => scrollElement.value,
     estimateSize: estimateLogSize,
     overscan: 4,
+    scrollMargin: scrollMargin.value,
     getItemKey: (index: number) => filteredLogs.value[index]?.id ?? index,
   })),
 );
@@ -44,15 +84,58 @@ const rowVirtualizer = useVirtualizer(
 const virtualRows = computed(() => rowVirtualizer.value.getVirtualItems());
 const totalSize = computed(() => rowVirtualizer.value.getTotalSize());
 
-const { freshIds, unseenIds, onScroll, showNewest } = useLogArrivals(
+const listTop = () => {
+  const scroller = scrollElement.value;
+  if (scroller === null || listRef.value === null) {
+    return undefined;
+  }
+  return (
+    listRef.value.getBoundingClientRect().top -
+    scroller.getBoundingClientRect().top
+  );
+};
+
+const { freshIds, isAwayFromTop, updatePosition } = useLogArrivals(
   logs,
   filteredLogs,
-  scrollerRef,
-  (index) => {
-    rowVirtualizer.value.getVirtualItems();
-    return rowVirtualizer.value.measurementsCache[index]?.start;
+  listTop,
+);
+watch(isAwayFromTop, (away) => {
+  if (away) {
+    isReading.value = true;
+    return;
+  }
+  // The virtualizer learns the new offset from the scroll event; releasing held
+  // logs before that makes its size corrections scroll back to the old offset.
+  requestAnimationFrame(() => {
+    isReading.value = isAwayFromTop.value;
+  });
+});
+
+const scrollToNewest = () => {
+  const scroller = scrollElement.value;
+  const top = listTop();
+  if (scroller !== null && top !== undefined && top < 0) {
+    scroller.scrollTop += top;
+  }
+  updatePosition();
+};
+
+watch(resetKey, async () => {
+  await nextTick();
+  scrollToNewest();
+});
+watch(
+  scrollElement,
+  (scroller, previous) => {
+    previous?.removeEventListener("scroll", updatePosition);
+    scroller?.addEventListener("scroll", updatePosition, { passive: true });
+    updatePosition();
   },
-  resetKey,
+  { immediate: true },
+);
+onBeforeUnmount(() =>
+  scrollElement.value?.removeEventListener("scroll", updatePosition),
 );
 
 const measureRow = (el: unknown) => {
@@ -70,7 +153,7 @@ const redirectWheelToList = (event: WheelEvent) => {
   if (editor.classList.contains("cm-focused")) {
     return;
   }
-  const scroller = scrollerRef.value;
+  const scroller = scrollElement.value;
   if (scroller === null) {
     return;
   }
@@ -83,7 +166,7 @@ const blurFocusedLog = () => {
   const active = document.activeElement;
   if (
     active instanceof HTMLElement &&
-    scrollerRef.value?.contains(active) === true &&
+    listRef.value?.contains(active) === true &&
     active.closest(".cm-editor") !== null
   ) {
     active.blur();
@@ -98,34 +181,60 @@ const exitLogOnEscape = (event: KeyboardEvent) => {
 </script>
 
 <template>
+  <!-- The virtualizer corrects the scroll position itself; browser anchoring would apply it twice. -->
   <div
-    class="relative mt-4 flex-1 min-h-0 overflow-hidden"
+    class="relative mt-4 flex flex-1 flex-col [overflow-anchor:none]"
+    :class="{ 'min-h-0 overflow-hidden': pageScroller === undefined }"
     @wheel.capture="redirectWheelToList"
     @keydown="exitLogOnEscape"
   >
+    <div class="sticky top-2 z-10 h-0">
+      <Transition name="new-logs-pill">
+        <button
+          v-if="newLogCount > 0"
+          type="button"
+          class="absolute left-1/2 top-0 -translate-x-1/2 cursor-pointer whitespace-nowrap rounded-full bg-surface-900 px-3 py-1.5 text-xs font-medium text-surface-0 shadow-md transition-colors hover:bg-surface-700 dark:bg-surface-0 dark:text-surface-900 dark:hover:bg-surface-200"
+          @click="scrollToNewest"
+        >
+          <i class="pi pi-arrow-up mr-1 text-[10px]" aria-hidden="true" />{{
+            newLogCount
+          }}
+          new
+        </button>
+      </Transition>
+    </div>
+
     <div
       v-if="!isLoading && logs.length === 0"
-      class="flex h-full flex-col items-center justify-center text-center text-surface-700 dark:text-surface-400"
+      class="flex flex-1 flex-col items-center justify-center py-10 text-center text-surface-700 dark:text-surface-400"
     >
-      <i class="pi pi-inbox text-4xl mb-2 block"></i>
+      <i class="pi pi-inbox text-4xl mb-2 block" aria-hidden="true"></i>
       Waiting for requests...
     </div>
 
-    <div
+    <NoMatches
       v-else-if="!isLoading && filteredLogs.length === 0"
-      class="flex h-full flex-col items-center justify-center text-center text-surface-700 dark:text-surface-400"
-    >
-      <i class="pi pi-search text-4xl mb-2 block"></i>
-      No logs match the current search and filters.
-    </div>
+      :description="filterDescription"
+      :loaded-count="logs.length"
+      :has-older-logs="hasOlderLogs"
+      :is-loading-older="isLoadingOlder"
+      :has-active-filters="hasActiveFilters"
+      @load-older="emit('loadOlder')"
+      @clear-filters="emit('clearFilters')"
+    />
 
     <div
       v-else-if="filteredLogs.length > 0"
-      ref="scrollerRef"
-      class="h-full overflow-y-auto"
-      @scroll.passive="onScroll"
+      ref="ownScroller"
+      :class="{
+        'min-h-0 flex-1 overflow-y-auto': pageScroller === undefined,
+      }"
     >
-      <div class="relative w-full" :style="{ height: `${totalSize}px` }">
+      <div
+        ref="listRef"
+        class="relative w-full"
+        :style="{ height: `${totalSize}px` }"
+      >
         <div
           v-for="virtualRow in virtualRows"
           :key="String(virtualRow.key)"
@@ -137,7 +246,9 @@ const exitLogOnEscape = (event: KeyboardEvent) => {
               filteredLogs[virtualRow.index]?.id ?? '',
             ),
           }"
-          :style="{ transform: `translateY(${virtualRow.start}px)` }"
+          :style="{
+            transform: `translateY(${virtualRow.start - scrollMargin}px)`,
+          }"
         >
           <InstanceLog
             :log="filteredLogs[virtualRow.index]"
@@ -146,18 +257,25 @@ const exitLogOnEscape = (event: KeyboardEvent) => {
           />
         </div>
       </div>
-    </div>
-    <Transition name="new-logs-pill">
-      <button
-        v-if="unseenIds.length > 0"
-        type="button"
-        class="absolute left-1/2 top-2 z-10 -translate-x-1/2 cursor-pointer rounded-full bg-surface-900 px-3 py-1 text-xs font-medium text-surface-0 shadow-md transition-colors hover:bg-surface-700 dark:bg-surface-0 dark:text-surface-900 dark:hover:bg-surface-200"
-        @click="showNewest"
+      <div
+        v-if="hasOlderLogs"
+        class="flex flex-col items-center gap-2 pb-4 text-sm text-surface-600 dark:text-surface-400"
       >
-        <i class="pi pi-arrow-up mr-1 text-[10px]" />{{ unseenIds.length }}
-        new
-      </button>
-    </Transition>
+        <span v-if="hasActiveFilters">
+          {{ filteredLogs.length.toLocaleString() }} matching of
+          {{ logs.length.toLocaleString() }} loaded events
+        </span>
+        <Button
+          label="Load older"
+          icon="pi pi-history"
+          severity="secondary"
+          outlined
+          size="small"
+          :loading="isLoadingOlder"
+          @click="emit('loadOlder')"
+        />
+      </div>
+    </div>
   </div>
 </template>
 

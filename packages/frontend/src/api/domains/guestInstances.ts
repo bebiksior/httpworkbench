@@ -5,6 +5,7 @@ import type {
   Instance,
   InstanceDetailResponse,
   InstanceSummary,
+  LogType,
   RecentLogsPageResponse,
   SetInstanceLockedInput,
   UpdateInstanceInput,
@@ -22,17 +23,13 @@ import {
 import { apiClient } from "../client";
 import { parseResponse } from "../parseResponse";
 import { apiPaths } from "../paths";
+import { recentLogsQuery } from "./instances";
 
 const GUEST_TOKEN_HEADER = "X-Guest-Token";
 
 const guestTokenHeaders = (token: string) => ({
   [GUEST_TOKEN_HEADER]: token,
 });
-
-const recentLogsQuery = (cursor: string) => {
-  const params = new URLSearchParams({ limit: "100", cursor });
-  return `?${params.toString()}`;
-};
 
 export const guestInstancesApi = {
   getSummaries: async (
@@ -119,9 +116,10 @@ export const guestInstancesApi = {
     id: string,
     token: string,
     cursor: string,
+    type?: LogType,
   ): Promise<RecentLogsPageResponse> => {
     const data = await apiClient.get<unknown>(
-      apiPaths.guestInstanceRecentLogs(id, recentLogsQuery(cursor)),
+      apiPaths.guestInstanceRecentLogs(id, recentLogsQuery(cursor, type)),
       guestTokenHeaders(token),
     );
     return parseResponse(

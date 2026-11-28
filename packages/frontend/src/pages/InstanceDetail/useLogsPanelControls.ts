@@ -1,12 +1,22 @@
-import { useInstanceDetailPreferencesStore } from "@/stores/instanceDetailPreferences";
+import {
+  ALL_LOG_TYPES,
+  useInstanceDetailPreferencesStore,
+} from "@/stores/instanceDetailPreferences";
 import type { Log, LogType } from "shared";
 import { refDebounced } from "@vueuse/core";
 import { storeToRefs } from "pinia";
 import { computed, ref, toValue, type MaybeRefOrGetter, watch } from "vue";
 import { useRoute } from "vue-router";
 
+const LOG_TYPE_LABELS: Record<LogType, string> = {
+  http: "HTTP",
+  dns: "DNS",
+  smtp: "SMTP",
+};
+
 export const useLogsPanelControls = (
   logs: MaybeRefOrGetter<Log[]>,
+  heldLogs: MaybeRefOrGetter<Log[]>,
   setSidePanelHidden: (hidden: boolean) => void,
 ) => {
   const route = useRoute();
@@ -40,29 +50,53 @@ export const useLogsPanelControls = (
     return searchableText;
   };
 
-  const filteredLogs = computed(() => {
+  const matchesFilters = (log: Log) => {
+    if (!selectedTypes.value.includes(log.type)) {
+      return false;
+    }
     const query = debouncedSearchQuery.value;
+    return query === "" || getSearchableText(log).includes(query);
+  };
 
-    return toValue(logs).filter((log) => {
-      if (!selectedTypes.value.includes(log.type)) {
-        return false;
-      }
-
-      if (query === "") {
-        return true;
-      }
-
-      return getSearchableText(log).includes(query);
-    });
-  });
+  const filteredLogs = computed(() => toValue(logs).filter(matchesFilters));
+  const newLogCount = computed(
+    () => toValue(heldLogs).filter(matchesFilters).length,
+  );
 
   const eventsLabel = computed(() => {
     const totalLogs = toValue(logs).length;
     if (filteredLogs.value.length === totalLogs) {
-      return `${filteredLogs.value.length} events`;
+      return `${totalLogs} events`;
     }
-    return `${filteredLogs.value.length} of ${totalLogs} events`;
+    return `${filteredLogs.value.length} of ${totalLogs} loaded`;
   });
+
+  const hasActiveFilters = computed(
+    () =>
+      debouncedSearchQuery.value !== "" ||
+      selectedTypes.value.length < ALL_LOG_TYPES.length,
+  );
+  const filterDescription = computed(() => {
+    if (selectedTypes.value.length === 0) {
+      return "No log types are selected";
+    }
+    const types =
+      selectedTypes.value.length < ALL_LOG_TYPES.length
+        ? ALL_LOG_TYPES.filter((type) => selectedTypes.value.includes(type))
+            .map((type) => LOG_TYPE_LABELS[type])
+            .join(" or ")
+        : "";
+    const search = debouncedSearchQuery.value;
+    return [
+      `No ${types === "" ? "" : `${types} `}logs`,
+      search === "" ? "" : ` match “${searchQuery.value.trim()}”`,
+    ].join("");
+  });
+
+  const clearFilters = () => {
+    searchQuery.value = "";
+    selectedTypes.value = [...ALL_LOG_TYPES];
+  };
 
   const isTypeSelected = (type: LogType) => selectedTypes.value.includes(type);
 
@@ -101,7 +135,11 @@ export const useLogsPanelControls = (
   return {
     searchQuery,
     filteredLogs,
+    newLogCount,
     eventsLabel,
+    hasActiveFilters,
+    filterDescription,
+    clearFilters,
     isTypeSelected,
     toggleType,
     getFilterButtonClass,

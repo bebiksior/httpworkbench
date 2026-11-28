@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { useMediaQuery } from "@vueuse/core";
 import { routeLabel } from "shared";
 import { useCanEditResponses } from "@/composables";
-import { computed } from "vue";
+import { computed, ref, useTemplateRef } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useInstanceDetailLogic } from "./useLogic";
 import { useLogsPanelControls } from "./useLogsPanelControls";
@@ -13,15 +14,17 @@ import { LogsToolbar } from "./components/LogsToolbar";
 const route = useRoute();
 const router = useRouter();
 const instanceId = computed(() => route.params.id as string);
+const isReadingLogs = ref(false);
 const {
   instance,
   isLoadingInstance,
   logs,
+  heldLogs,
   showNotFound,
   hasOlderLogs,
   isLoadingOlder,
   loadOlderLogs,
-} = useInstanceDetailLogic(instanceId);
+} = useInstanceDetailLogic(instanceId, { isReading: isReadingLogs });
 const {
   isHidden: isSidePanelHidden,
   isTransitioning: isSidePanelTransitioning,
@@ -30,11 +33,22 @@ const {
 const {
   searchQuery,
   filteredLogs,
+  newLogCount,
   eventsLabel,
+  hasActiveFilters,
+  filterDescription,
+  clearFilters,
   isTypeSelected,
   toggleType,
   getFilterButtonClass,
-} = useLogsPanelControls(logs, setSidePanelHidden);
+} = useLogsPanelControls(logs, heldLogs, setSidePanelHidden);
+
+// Side by side each panel scrolls; stacked, the page scrolls as one.
+const isSideBySide = useMediaQuery("(min-width: 1024px)");
+const page = useTemplateRef<HTMLElement>("page");
+const pageScroller = computed(() =>
+  isSideBySide.value ? undefined : (page.value ?? undefined),
+);
 
 const canEditResponses = useCanEditResponses(instance);
 const routeLabels = computed(
@@ -64,6 +78,7 @@ const logListResetKey = computed(() =>
 
 <template>
   <div
+    ref="page"
     class="flex h-full flex-col overflow-y-auto p-2 pt-0 transition-[gap] duration-[220ms] ease-out lg:flex-row lg:overflow-hidden"
     :class="isSidePanelHidden ? 'gap-0' : 'gap-1.5'"
   >
@@ -97,7 +112,7 @@ const logListResetKey = computed(() =>
     </div>
 
     <div
-      class="flex min-h-[65vh] w-full flex-1 flex-col rounded-lg bg-surface-50 dark:bg-surface-900 lg:min-h-0 lg:w-[50%] xl:w-[65%]"
+      class="flex min-h-[65vh] w-full shrink-0 flex-col rounded-lg bg-surface-50 dark:bg-surface-900 lg:min-h-0 lg:w-[50%] lg:flex-1 xl:w-[65%]"
     >
       <div class="flex flex-1 min-h-0 flex-col p-3 sm:p-4">
         <LogsToolbar
@@ -115,12 +130,21 @@ const logListResetKey = computed(() =>
         />
 
         <LogList
+          v-model:is-reading="isReadingLogs"
           :logs="logs"
           :filtered-logs="filteredLogs"
           :is-loading="isLoadingInstance"
           :reset-key="logListResetKey"
           :can-show-response="canShowResponse"
+          :page-scroller="pageScroller"
+          :new-log-count="newLogCount"
+          :has-older-logs="hasOlderLogs"
+          :is-loading-older="isLoadingOlder"
+          :has-active-filters="hasActiveFilters"
+          :filter-description="filterDescription"
           @select-response="showResponse"
+          @load-older="loadOlderLogs"
+          @clear-filters="clearFilters"
         />
       </div>
     </div>

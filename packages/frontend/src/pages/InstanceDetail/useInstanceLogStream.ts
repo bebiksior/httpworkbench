@@ -1,4 +1,4 @@
-import type { InstanceDetailResponse, Log } from "shared";
+import type { InstanceDetailResponse, Log, LogType } from "shared";
 import {
   computed,
   type MaybeRefOrGetter,
@@ -20,9 +20,15 @@ type OlderLogsPage = {
 };
 
 type InstanceLogStreamOptions = {
-  loadOlderPage?: (cursor: string) => Promise<OlderLogsPage>;
+  loadOlderPage?: (
+    cursor: string,
+    type: LogType | undefined,
+  ) => Promise<OlderLogsPage>;
   getWebSocketProtocols?: () => string[] | undefined;
   canStream?: () => boolean;
+  // While true, new logs wait in heldLogs so the rows being read stay put.
+  holdNewLogs?: () => boolean;
+  olderLogsType?: () => LogType | undefined;
 };
 
 export const useInstanceLogStream = (
@@ -40,6 +46,7 @@ export const useInstanceLogStream = (
     ...recentLogs.value,
     ...explicitlyLoadedOlderLogs.value,
   ]);
+  const heldLogs = shallowRef<Log[]>([]);
   const logIds = new Set<string>();
   const olderLogsCursor = ref<string>();
   const isLoadingOlder = ref(false);
@@ -50,6 +57,9 @@ export const useInstanceLogStream = (
   let generation = 0;
   let paginationGeneration = 0;
   let hasLoadedOlderPages = false;
+  let heldLogsOverflowed = false;
+  // Where older pages start: the end of the recent logs, whatever type they load.
+  let baseCursor: string | undefined;
   let resyncState:
     | {
         generation: number;
@@ -80,6 +90,8 @@ export const useInstanceLogStream = (
     }
     recentLogs.value = next;
     explicitlyLoadedOlderLogs.value = [];
+    heldLogs.value = [];
+    heldLogsOverflowed = false;
   };
 
   const prependLogs = (logs: readonly Log[], requestCompaction = true) => {
@@ -94,7 +106,20 @@ export const useInstanceLogStream = (
     if (added.length === 0) {
       return;
     }
-    const next = [...added.reverse(), ...recentLogs.value];
+    added.reverse();
+    if (options.holdNewLogs?.() === true) {
+      const held = [...added, ...heldLogs.value];
+      for (const log of held.splice(MAX_RETAINED_RECENT_LOGS)) {
+        logIds.delete(log.id);
+        heldLogsOverflowed = true;
+      }
+      heldLogs.value = held;
+      return;
+    }
+    commitRecentLogs([...added, ...recentLogs.value], requestCompaction);
+  };
+
+  const commitRecentLogs = (next: Log[], requestCompaction: boolean) => {
     const removed = next.splice(MAX_RETAINED_RECENT_LOGS);
     for (const log of removed) {
       logIds.delete(log.id);
@@ -108,11 +133,27 @@ export const useInstanceLogStream = (
     }
   };
 
+  const releaseHeldLogs = () => {
+    const held = heldLogs.value;
+    if (held.length === 0) {
+      return;
+    }
+    heldLogs.value = [];
+    commitRecentLogs([...held, ...recentLogs.value], true);
+    if (heldLogsOverflowed) {
+      // The oldest held logs were dropped, leaving a gap below the newest ones.
+      heldLogsOverflowed = false;
+      needsRetentionSnapshot.value = true;
+      void resyncLogs({ replaceSnapshot: true });
+    }
+  };
+
   const removeLogsById = (logs: readonly Log[]) => {
     if (logs.length === 0) {
       return;
     }
     const ids = new Set(logs.map((log) => log.id));
+    heldLogs.value = heldLogs.value.filter((log) => !ids.has(log.id));
     recentLogs.value = recentLogs.value.filter((log) => !ids.has(log.id));
     explicitlyLoadedOlderLogs.value = explicitlyLoadedOlderLogs.value.filter(
       (log) => !ids.has(log.id),
@@ -150,7 +191,10 @@ export const useInstanceLogStream = (
     const expectedPaginationGeneration = paginationGeneration;
     isLoadingOlder.value = true;
     try {
-      const page = await options.loadOlderPage(cursor);
+      const page = await options.loadOlderPage(
+        cursor,
+        options.olderLogsType?.(),
+      );
       if (
         generation !== expectedGeneration ||
         paginationGeneration !== expectedPaginationGeneration
@@ -206,6 +250,7 @@ export const useInstanceLogStream = (
           if (state.replaceSnapshot) {
             replaceLogs(snapshot.logs);
             olderLogsCursor.value = snapshot.olderLogsCursor;
+            baseCursor = snapshot.olderLogsCursor;
           } else {
             prependLogs(snapshot.logs);
           }
@@ -281,8 +326,33 @@ export const useInstanceLogStream = (
       dropPendingStreamLogs();
       replaceLogs([]);
       olderLogsCursor.value = undefined;
+      baseCursor = undefined;
     },
     { immediate: true },
+  );
+
+  watch(
+    () => options.holdNewLogs?.() === true,
+    (isHolding) => {
+      if (!isHolding) {
+        releaseHeldLogs();
+      }
+    },
+  );
+
+  // Older pages of another type would leave gaps in the filtered list.
+  watch(
+    () => options.olderLogsType?.(),
+    () => {
+      paginationGeneration += 1;
+      isLoadingOlder.value = false;
+      hasLoadedOlderPages = false;
+      for (const log of explicitlyLoadedOlderLogs.value) {
+        logIds.delete(log.id);
+      }
+      explicitlyLoadedOlderLogs.value = [];
+      olderLogsCursor.value = baseCursor;
+    },
   );
 
   watch(
@@ -307,6 +377,7 @@ export const useInstanceLogStream = (
         }
         if (!hasLoadedOlderPages) {
           olderLogsCursor.value = value.olderLogsCursor;
+          baseCursor = value.olderLogsCursor;
         }
       }
     },
@@ -334,6 +405,7 @@ export const useInstanceLogStream = (
 
   return {
     logs: streamLogs,
+    heldLogs,
     hasOlderLogs: computed(
       () =>
         !needsRetentionSnapshot.value && olderLogsCursor.value !== undefined,
