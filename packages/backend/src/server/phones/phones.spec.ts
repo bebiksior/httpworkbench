@@ -401,6 +401,54 @@ describe("phones", () => {
     }
   });
 
+  test("only a dashboard session can read, replace or remove a user's own provider", async () => {
+    await saveTextverified("alice", alice.username, "alice-key-0001");
+    const providerRequest = (token: string, method = "GET", suffix = "") =>
+      app.handle(
+        new Request(`http://localhost/api/phone-providers${suffix}`, {
+          method,
+          headers: { authorization: `Bearer ${token}` },
+        }),
+      );
+    const phoneKey = createApiKeyForUser({
+      userId: "alice",
+      name: "phones only",
+      scopes: ["phones:read", "phones:write"],
+    });
+    const fullKey = createApiKeyForUser({ userId: "alice", name: "full" });
+
+    expect((await providerRequest(phoneKey.secret)).status).toBe(401);
+    expect((await providerRequest(fullKey.secret)).status).toBe(401);
+    expect(
+      (await providerRequest(await issueAuthToken("alice", phoneKey))).status,
+    ).toBe(401);
+    expect(
+      (await providerRequest(await issueAuthToken("alice", fullKey))).status,
+    ).toBe(200);
+
+    const bobToken = await issueAuthToken("bob");
+    expect(await (await providerRequest(bobToken)).json()).toEqual([]);
+    expect(
+      (await providerRequest(bobToken, "POST", "/textverified/test")).status,
+    ).toBe(404);
+    expect(
+      (await providerRequest(bobToken, "DELETE", "/textverified")).status,
+    ).toBe(404);
+    expect((await call("alice", "/api/phones")).status).toBe(200);
+
+    const mcp = await connectMcp("alice");
+    try {
+      const { tools } = await mcp.client.listTools();
+      expect(tools.filter((tool) => tool.name.includes("provider"))).toEqual(
+        [],
+      );
+      const phones = await mcp.call("list_phones");
+      expect(JSON.stringify(phones)).not.toContain("alice-key");
+    } finally {
+      await mcp.client.close();
+    }
+  });
+
   test("updates notes with the provider", async () => {
     await saveTextverified("alice", "alice@example.com", "alice-key-0001");
 
