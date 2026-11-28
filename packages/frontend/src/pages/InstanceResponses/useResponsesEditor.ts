@@ -35,10 +35,14 @@ export const useResponsesEditor = (instance: Ref<Instance>) => {
   const draftRoutes = computed(() => toInstanceRoutes(drafts.value));
   const errors = computed(() => validateRouteDrafts(drafts.value));
   const hasErrors = computed(() => Object.keys(errors.value).length > 0);
-  const isDirty = computed(
+  const isFallbackDirty = computed(
     () =>
       normalizeLineEndings(fallbackRaw.value) !==
-        normalizeLineEndings(savedFallbackRaw.value) ||
+      normalizeLineEndings(savedFallbackRaw.value),
+  );
+  const isDirty = computed(
+    () =>
+      isFallbackDirty.value ||
       !routesEqual(draftRoutes.value, savedRoutes.value),
   );
   const canSave = computed(

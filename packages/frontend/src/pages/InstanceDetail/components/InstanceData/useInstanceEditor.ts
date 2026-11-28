@@ -27,8 +27,11 @@ export const useInstanceEditor = (
       isMutationPending.value || isSavingRaw.value || isSavingWebhooks.value,
   );
 
+  const normalizedSavedRaw = computed(() =>
+    normalizeLineEndings(savedRawContent.value),
+  );
   const hasUnsavedRawChanges = (value: string) =>
-    normalizeLineEndings(value) !== normalizeLineEndings(savedRawContent.value);
+    normalizeLineEndings(value) !== normalizedSavedRaw.value;
 
   let activeInstanceId: string | undefined;
 
