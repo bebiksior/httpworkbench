@@ -3,6 +3,7 @@ import { connect, type Socket } from "node:net";
 
 const loggedRequests: string[] = [];
 const instances = new Map<string, string>();
+let logCommit: Promise<void> = Promise.resolve();
 
 mock.module("../../config", () => ({
   dnsConfig: { instancesDomain: "instances.example.com" },
@@ -15,7 +16,11 @@ const addLogWithOutcome = (log: { raw: string }) => {
 
 mock.module("../../storage", () => ({
   addLogWithOutcome,
-  queueLog: async (log: { raw: string }) => addLogWithOutcome(log),
+  queueLog: async (log: { raw: string }) => {
+    const outcome = addLogWithOutcome(log);
+    await logCommit;
+    return outcome;
+  },
 }));
 
 mock.module("../../storage/repositories/instances", () => ({
@@ -97,6 +102,7 @@ const countOf = (value: string, part: string) => value.split(part).length - 1;
 
 describe("instance server connections", () => {
   beforeEach(() => {
+    logCommit = Promise.resolve();
     loggedRequests.length = 0;
     instances.clear();
     instances.set(
@@ -117,6 +123,32 @@ describe("instance server connections", () => {
 
     expect(connection.socket.closed).toBe(false);
     expect(loggedRequests).toEqual([get("/first"), get("/second")]);
+    connection.socket.end();
+  });
+
+  test("logs and answers each pipelined request once while a log commit is pending", async () => {
+    const commit = Promise.withResolvers<void>();
+    logCommit = commit.promise;
+    const connection = await open();
+
+    connection.socket.write(get("/one"));
+    while (loggedRequests.length === 0) {
+      await Bun.sleep(5);
+    }
+    connection.socket.write(get("/two"));
+    await Bun.sleep(50);
+    connection.socket.write(get("/three"));
+    await Bun.sleep(50);
+    expect(loggedRequests).toEqual([get("/one")]);
+    expect(connection.received()).toBe("");
+    commit.resolve();
+    await connection.waitFor(
+      (received) => countOf(received, "HTTP/1.1 200 OK") === 3,
+    );
+    await Bun.sleep(50);
+
+    expect(connection.received()).toBe(okResponse.repeat(3));
+    expect(loggedRequests).toEqual([get("/one"), get("/two"), get("/three")]);
     connection.socket.end();
   });
 
