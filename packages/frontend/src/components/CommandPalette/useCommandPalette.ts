@@ -3,7 +3,7 @@ import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import type { InstanceSummary } from "shared";
 import { useInstances } from "@/queries/domains/useInstances";
-import { matchesInstanceQuery } from "@/utils/instanceSearch";
+import { createInstanceMatcher } from "@/utils/instanceSearch";
 
 const MAX_COMMAND_RESULTS = 50;
 
@@ -12,10 +12,11 @@ export const filterCommandInstances = (
   query: string,
   limit = MAX_COMMAND_RESULTS,
 ) => {
+  const matchesQuery = createInstanceMatcher(query);
   const matches: InstanceSummary[] = [];
   for (const instance of instances) {
     if (matches.length === limit) break;
-    if (matchesInstanceQuery(instance, query)) matches.push(instance);
+    if (matchesQuery(instance)) matches.push(instance);
   }
   return matches;
 };

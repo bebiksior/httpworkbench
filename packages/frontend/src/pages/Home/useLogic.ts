@@ -8,7 +8,7 @@ import {
   useDeleteAllInstances,
   useInstances,
 } from "@/queries/domains/useInstances";
-import { matchesInstanceQuery } from "@/utils/instanceSearch";
+import { createInstanceMatcher } from "@/utils/instanceSearch";
 import { DEFAULT_HTTP_RESPONSE } from "@/utils/httpResponse";
 
 const INSTANCE_LIST_REFETCH_INTERVAL_MS = 5_000;
@@ -72,8 +72,8 @@ export const useHomeLogic = () => {
   const filteredInstances = computed(() =>
     normalizedQuery.value === ""
       ? sortedInstances.value
-      : sortedInstances.value.filter((instance) =>
-          matchesInstanceQuery(instance, normalizedQuery.value),
+      : sortedInstances.value.filter(
+          createInstanceMatcher(normalizedQuery.value),
         ),
   );
 
