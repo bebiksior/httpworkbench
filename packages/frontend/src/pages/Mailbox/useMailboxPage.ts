@@ -110,12 +110,15 @@ export const useMailboxPage = (mailboxId: Ref<string>) => {
 
   const markedRead = new Set<string>();
   watch(
-    () => messages.value.find((message) => message.id === selectedId.value),
-    (message) => {
+    [
+      () => messages.value.find((message) => message.id === selectedId.value),
+      isOwner,
+    ],
+    ([message, owner]) => {
       if (
         message !== undefined &&
         !message.read &&
-        isOwner.value &&
+        owner &&
         !markedRead.has(message.id)
       ) {
         markedRead.add(message.id);
