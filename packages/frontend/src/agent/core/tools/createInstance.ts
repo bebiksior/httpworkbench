@@ -1,4 +1,4 @@
-import z from "zod";
+import { z } from "zod";
 import { tool } from "ai";
 import type { Instance } from "shared";
 import { instancesApi } from "@/api/domains/instances";
