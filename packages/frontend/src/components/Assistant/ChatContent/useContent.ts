@@ -1,5 +1,5 @@
 import { computed } from "vue";
-import { useAgentsStore } from "@/stores";
+import { useAgentsStore } from "@/stores/agents";
 
 export const useContent = () => {
   const agentStore = useAgentsStore();

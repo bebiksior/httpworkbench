@@ -1,5 +1,5 @@
 import { computed } from "vue";
-import { useAgentsStore } from "@/stores";
+import { useAgentsStore } from "@/stores/agents";
 import { getErrorMessage } from "@/utils/error";
 import { isAbsent } from "@/utils/types";
 import { useAiSettings } from "@/utils/ai";

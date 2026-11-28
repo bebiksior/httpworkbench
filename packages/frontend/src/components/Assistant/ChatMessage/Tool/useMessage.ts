@@ -1,6 +1,6 @@
 import { computed, type Ref } from "vue";
 import type { MessageState } from "@/agent/types";
-import { useAgentsStore } from "@/stores";
+import { useAgentsStore } from "@/stores/agents";
 import {
   getToolMessagePresentation,
   type ToolState,

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useContent } from "./useContent";
-import { useAgentsStore } from "@/stores";
+import { useAgentsStore } from "@/stores/agents";
 
 const { error } = useContent();
 const agentsStore = useAgentsStore();

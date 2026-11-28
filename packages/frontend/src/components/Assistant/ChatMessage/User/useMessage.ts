@@ -1,6 +1,6 @@
 import { computed } from "vue";
 import type { CustomUIMessage } from "@/agent/types";
-import { useAgentsStore } from "@/stores";
+import { useAgentsStore } from "@/stores/agents";
 
 type MessagePartLike = { type: string; text?: string };
 

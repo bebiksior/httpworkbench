@@ -6,7 +6,7 @@ import { ChatMessageTool } from "../Tool";
 import { Markdown } from "./Markdown";
 import { Reasoning } from "./Reasoning";
 import { type CustomUIMessage } from "@/agent/types";
-import { useAgentsStore } from "@/stores";
+import { useAgentsStore } from "@/stores/agents";
 import { getDisplayParts } from "./messageParts";
 
 const props = defineProps<{

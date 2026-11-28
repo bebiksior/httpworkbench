@@ -5,7 +5,7 @@ import { useRouter } from "vue-router";
 import { useMagicKeys } from "@vueuse/core";
 import { useConfirm } from "primevue/useconfirm";
 import { storeToRefs } from "pinia";
-import { useBuilderStore, useAgentsStore } from "@/stores";
+import { useBuilderStore } from "@/stores";
 import { ThreePanelLayout, TwoPanelLayout, MobileLayout } from "./layouts";
 import { createLeaveGuard } from "./exitBuilder";
 import { provideBuilderPage, useBuilderPage } from "./useBuilderPage";
@@ -16,16 +16,7 @@ const confirm = useConfirm();
 const instanceId = computed(() => route.params.id as string);
 
 const builderStore = useBuilderStore();
-const agentsStore = useAgentsStore();
 const { showPreview } = storeToRefs(builderStore);
-
-watch(
-  instanceId,
-  (id) => {
-    agentsStore.setActiveInstance(id);
-  },
-  { immediate: true },
-);
 
 const builderPage = useBuilderPage(instanceId);
 provideBuilderPage(builderPage);
@@ -82,7 +73,6 @@ onMounted(() => {
 
 onUnmounted(() => {
   mediaQuery.removeEventListener("change", updateScreenSize);
-  agentsStore.clearActiveInstance();
   builderStore.reset();
 });
 
