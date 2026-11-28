@@ -1,4 +1,4 @@
-import { computed, ref, toValue, watch, type MaybeRefOrGetter } from "vue";
+import { computed, readonly, ref, toValue, type MaybeRefOrGetter } from "vue";
 import { decodeSmtpLog } from "./decodeMime";
 
 export type SmtpLogDisplayMode = "raw" | "decoded" | "html";
@@ -48,23 +48,23 @@ const writeDisplayModePreference = (mode: SmtpLogDisplayMode): void => {
   } catch {}
 };
 
-export const useSmtpLogDisplay = (raw: MaybeRefOrGetter<string>) => {
-  const displayMode = ref<SmtpLogDisplayMode>(readDisplayModePreference());
+const displayMode = ref<SmtpLogDisplayMode>(readDisplayModePreference());
+const sharedDisplayMode = readonly(displayMode);
 
+const setDisplayMode = (mode: SmtpLogDisplayMode) => {
+  displayMode.value = mode;
+  writeDisplayModePreference(mode);
+};
+
+export const useSmtpLogDisplay = (raw: MaybeRefOrGetter<string>) => {
   const displayedRaw = computed(() =>
     displayMode.value === "decoded"
       ? decodeSmtpLog(toValue(raw))
       : toValue(raw),
   );
 
-  const setDisplayMode = (mode: SmtpLogDisplayMode) => {
-    displayMode.value = mode;
-  };
-
-  watch(displayMode, writeDisplayModePreference);
-
   return {
-    displayMode,
+    displayMode: sharedDisplayMode,
     displayedRaw,
     setDisplayMode,
   };
