@@ -6,11 +6,12 @@ import {
 } from "shared";
 import {
   deletePhoneProvider,
+  getAllPhoneProviders,
   getPhoneProvidersByUser,
   setPhoneProvider,
   type PhoneProviderRecord,
 } from "../../storage";
-import { sealSecret } from "../secretBox";
+import { credentialsKeyEnv, secretBox } from "../secretBox";
 import { attempt, fail, type PhoneServiceResult } from "./provider";
 import {
   cacheInstance,
@@ -60,6 +61,12 @@ export const savePhoneProvider = async (
   userId: string,
   input: SavePhoneProviderInput,
 ): Promise<PhoneServiceResult<PhoneProviderConfig>> => {
+  if (!secretBox.canSeal) {
+    return fail(
+      `This server cannot store phone provider credentials until its operator sets ${credentialsKeyEnv}.`,
+      503,
+    );
+  }
   const invalid = fieldsError(input);
   if (invalid !== undefined) {
     return fail(invalid, 400);
@@ -68,7 +75,7 @@ export const savePhoneProvider = async (
   const record: PhoneProviderRecord = {
     userId,
     provider: input.provider,
-    credentialsCiphertext: sealSecret(
+    credentialsCiphertext: secretBox.seal(
       JSON.stringify(input.credentials),
       secretContext(userId, input.provider),
     ),
@@ -110,4 +117,28 @@ export const removePhoneProvider = (
   const deleted = deletePhoneProvider(userId, providerId);
   forgetInstance(userId, providerId);
   return deleted;
+};
+
+export const resealPhoneProviderCredentials = () => {
+  const counts = { resealed: 0, stale: 0, unreadable: 0 };
+  for (const record of getAllPhoneProviders()) {
+    const context = secretContext(record.userId, record.provider);
+    const opened = secretBox.open(record.credentialsCiphertext, context);
+    if (opened === undefined) {
+      counts.unreadable += 1;
+      continue;
+    }
+    if (opened.current) continue;
+    const resealed =
+      secretBox.canSeal &&
+      setPhoneProvider(
+        {
+          ...record,
+          credentialsCiphertext: secretBox.seal(opened.plaintext, context),
+        },
+        record.credentialsCiphertext,
+      );
+    counts[resealed ? "resealed" : "stale"] += 1;
+  }
+  return counts;
 };

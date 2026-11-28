@@ -19,6 +19,10 @@ import { Elysia } from "elysia";
 import type { ApiKeyScope } from "shared";
 
 process.env.JWT_SECRET = "phones-test-secret";
+process.env.CREDENTIALS_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
+// Alice's credentials sealed by the v1 scheme with the JWT_SECRET above.
+const legacyAliceCiphertext =
+  "v1.TV9sLj7X8yH7oh9s.QJwRQW8ON4ylZCXR_fXMw2So0jmslmxZYHvOnFqzQ-rxAFRl86k8hJqffcaCMiaylTTTuJffF6cD2f6FFjbeGz4Xd1Ed3JCSy_I";
 process.env.DOMAIN = "test.local";
 
 type FakeSms = {
@@ -125,6 +129,7 @@ const [
   { createApiKeyForUser },
   { phonesRoutes },
   { watchPhoneSms },
+  { resealPhoneProviderCredentials },
   { closeMcpHandler, handleMcpRequest },
 ] = await Promise.all([
   import("../../storage"),
@@ -132,6 +137,7 @@ const [
   import("../apiKeyAuth"),
   import("../api/phones"),
   import("./service"),
+  import("./providerConfig"),
   import("../mcp"),
 ]);
 
@@ -266,6 +272,7 @@ describe("phones", () => {
         "SELECT credentialsCiphertext FROM phoneProviders",
       )
       .get();
+    expect(stored?.credentialsCiphertext).toStartWith("v2.");
     expect(stored?.credentialsCiphertext).not.toContain("alice-key");
     expect(stored?.credentialsCiphertext).not.toContain("alice@example.com");
 
@@ -283,6 +290,38 @@ describe("phones", () => {
       "POST",
     );
     expect(revoked.status).toBe(400);
+  });
+
+  test("re-encrypts v1 credentials with the credentials key on start", async () => {
+    const insert = getDb().$client.prepare(
+      "INSERT INTO phoneProviders VALUES (?, 'textverified', ?, 1)",
+    );
+    insert.run("alice", legacyAliceCiphertext);
+    insert.run("bob", legacyAliceCiphertext);
+    const storedFor = (userId: string) =>
+      getDb()
+        .$client.query<{ credentialsCiphertext: string }, [string]>(
+          "SELECT credentialsCiphertext FROM phoneProviders WHERE userId = ?",
+        )
+        .get(userId)?.credentialsCiphertext;
+
+    expect(
+      await (await call("alice", "/api/phone-providers")).json(),
+    ).toMatchObject([
+      { credentials: { username: "alice@example.com", apiKey: "••••0001" } },
+    ]);
+
+    const server = new Elysia().use(phonesRoutes).listen(0);
+    await server.stop();
+
+    expect(storedFor("alice")).toStartWith("v2.");
+    expect(storedFor("bob")).toBe(legacyAliceCiphertext);
+    expect((await call("alice", "/api/phones")).status).toBe(200);
+    expect(resealPhoneProviderCredentials()).toEqual({
+      resealed: 0,
+      stale: 0,
+      unreadable: 1,
+    });
   });
 
   test("fully masks credentials shorter than the displayed suffix", async () => {

@@ -7,6 +7,7 @@ import {
 } from "shared";
 import { authPlugin } from "../auth";
 import { createFixedWindowRateLimiter } from "../rateLimit";
+import { credentialsKeyEnv } from "../secretBox";
 import { isAllowedBrowserOrigin } from "../webSocketOrigin";
 import {
   getUserPhone,
@@ -14,6 +15,7 @@ import {
   listPhoneSms,
   listUserPhones,
   removePhoneProvider,
+  resealPhoneProviderCredentials,
   savePhoneProvider,
   testPhoneProvider,
   updatePhoneNotes,
@@ -37,6 +39,25 @@ const providerCheckLimiter = createFixedWindowRateLimiter({
 const tooManyChecks = () =>
   status(429, { error: "Too many provider checks. Try again later." });
 
+const resealStoredCredentials = () => {
+  const { resealed, stale, unreadable } = resealPhoneProviderCredentials();
+  if (resealed > 0) {
+    console.log(
+      `Re-encrypted ${resealed} phone provider credentials with ${credentialsKeyEnv}`,
+    );
+  }
+  if (stale > 0) {
+    console.warn(
+      `${stale} phone provider credentials are not encrypted with ${credentialsKeyEnv} yet. Set it and restart to re-encrypt them.`,
+    );
+  }
+  if (unreadable > 0) {
+    console.warn(
+      `${unreadable} phone provider credentials cannot be decrypted with the configured keys`,
+    );
+  }
+};
+
 const respond = <T>(result: PhoneServiceResult<T>, created = false) => {
   if (!result.ok) {
     return status(result.error.status, { error: result.error.message });
@@ -46,6 +67,7 @@ const respond = <T>(result: PhoneServiceResult<T>, created = false) => {
 
 export const phonesRoutes = new Elysia({ name: "routes/phones" })
   .use(authPlugin)
+  .onStart(resealStoredCredentials)
   .onBeforeHandle(({ request }) => {
     if (request.method !== "GET" && !isAllowedBrowserOrigin(request)) {
       return status(403, { error: "Invalid origin" });

@@ -15,6 +15,9 @@ export const getPhoneProvidersByUser = (
     .orderBy(asc(phoneProviders.createdAt))
     .all();
 
+export const getAllPhoneProviders = (): PhoneProviderRecord[] =>
+  getDb().select().from(phoneProviders).all();
+
 export const setPhoneProvider = (
   record: PhoneProviderRecord,
   previousCiphertext: string | undefined,

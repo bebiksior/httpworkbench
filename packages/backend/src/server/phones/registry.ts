@@ -3,7 +3,7 @@ import {
   getPhoneProvidersByUser,
   type PhoneProviderRecord,
 } from "../../storage";
-import { openSecret } from "../secretBox";
+import { secretBox } from "../secretBox";
 import { PhoneProviderError, type PhoneProvider } from "./provider";
 import { createTextverifiedProvider } from "./textverified";
 
@@ -55,13 +55,13 @@ export const forgetInstance = (userId: string, provider: PhoneProviderId) => {
 };
 
 export const readCredentials = (record: PhoneProviderRecord) => {
-  const plaintext = openSecret(
+  const opened = secretBox.open(
     record.credentialsCiphertext,
     secretContext(record.userId, record.provider),
   );
-  return plaintext === undefined
+  return opened === undefined
     ? undefined
-    : (JSON.parse(plaintext) as Record<string, string>);
+    : (JSON.parse(opened.plaintext) as Record<string, string>);
 };
 
 export const instanceFor = (record: PhoneProviderRecord): ProviderInstance => {
