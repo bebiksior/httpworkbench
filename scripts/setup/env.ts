@@ -94,6 +94,7 @@ export const loadExistingConfig = (rootDir: string): Partial<SetupConfig> => {
     instancesAcmeChallengeDomain,
     serverIp: env.PUBLIC_IP?.trim(),
     jwtSecret: env.JWT_SECRET?.trim(),
+    credentialsEncryptionKey: env.CREDENTIALS_ENCRYPTION_KEY?.trim(),
     authMode: authMode === "google" ? "google" : "password",
     googleClientId: env.GOOGLE_CLIENT_ID?.trim(),
     googleClientSecret: env.GOOGLE_CLIENT_SECRET?.trim(),
@@ -116,6 +117,7 @@ export const buildEnvFileContent = (config: SetupConfig): string => {
     "",
     `PUBLIC_IP=${config.serverIp}`,
     `JWT_SECRET=${config.jwtSecret}`,
+    `CREDENTIALS_ENCRYPTION_KEY=${config.credentialsEncryptionKey}`,
     `AUTH_MODE=${config.authMode}`,
     ...(config.authMode === "google"
       ? [

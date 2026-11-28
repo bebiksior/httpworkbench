@@ -30,6 +30,7 @@ const config: SetupConfig = {
   instancesAcmeChallengeDomain:
     "_acme-challenge.instances-wildcard.example.com",
   jwtSecret: "secret",
+  credentialsEncryptionKey: "credentials-key",
   authMode: "google",
   googleClientId: "google-client-id",
   googleClientSecret: "google-client-secret",

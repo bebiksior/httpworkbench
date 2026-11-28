@@ -252,7 +252,9 @@ Mail to other mailboxes and instances on the same server is delivered locally. E
 
 The **Phones** view shows the numbers rented in your own SMS provider account and the SMS they receive, with the verification code parsed out. Connect an account under **Settings → Phones**; [Textverified](https://www.textverified.com) is supported. Each user connects their own account, and its numbers and SMS are only visible to that user. Phones are also available over the API and MCP (`list_phones`, `list_sms`, `watch_phone`, `wake_phone`, `update_phone`). HTTP Workbench never rents, renews or cancels numbers.
 
-Provider credentials are encrypted at rest with a key derived from `JWT_SECRET`. Changing `JWT_SECRET` makes stored credentials unreadable, so they have to be saved again.
+A Textverified API key can spend the account's balance, and Textverified has no read-only or scoped keys, so the server has to keep the key to sign in when an agent calls it. Keys are stored encrypted with AES-256-GCM under `CREDENTIALS_ENCRYPTION_KEY`, bound to the user they belong to, and the API only ever returns their last four characters. The setup wizard generates the key; otherwise create one with `openssl rand -base64 32`. Without it the server refuses to store provider credentials. Keep it out of database backups: the database alone cannot decrypt anything.
+
+The key is independent of `JWT_SECRET`, so either can be rotated without affecting the other. To rotate it, move the old value to `CREDENTIALS_ENCRYPTION_PREVIOUS_KEYS` (comma-separated), set a new `CREDENTIALS_ENCRYPTION_KEY` and restart: stored credentials are re-encrypted with the new key on start, after which the previous key can be removed. Credentials saved before `CREDENTIALS_ENCRYPTION_KEY` existed were encrypted with a key derived from `JWT_SECRET`; they keep working and are re-encrypted with the new key on the first start after it is set. Losing the key means users have to save their credentials again.
 
 ### Database migration backups
 

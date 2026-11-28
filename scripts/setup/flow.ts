@@ -44,6 +44,7 @@ export const shouldRestartAtCollectConfig = (
       isMissingConfigValue(config.instancesDomain) ||
       isMissingConfigValue(config.instancesAcmeChallengeDomain) ||
       isMissingConfigValue(config.serverIp) ||
+      isMissingConfigValue(config.credentialsEncryptionKey) ||
       config.dnsEnabled !== true ||
       (config.authMode === "google" &&
         (isMissingConfigValue(config.googleClientId) ||
@@ -105,6 +106,7 @@ export const ensureConfig = (
     config.instancesDomain,
     config.instancesAcmeChallengeDomain,
     config.jwtSecret,
+    config.credentialsEncryptionKey,
     config.authMode,
     ...(config.authMode === "google"
       ? [config.googleClientId, config.googleClientSecret]

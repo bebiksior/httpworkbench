@@ -311,7 +311,7 @@ export const runPreflight = async (
     checkDependency(
       "OpenSSL",
       () => commandExists("openssl"),
-      "Install OpenSSL so the wizard can generate a JWT secret.",
+      "Install OpenSSL so the wizard can generate secrets.",
     ),
   ]);
 
@@ -535,6 +535,11 @@ export const collectConfig = async (
     existingConfig.jwtSecret !== undefined && existingConfig.jwtSecret !== ""
       ? existingConfig.jwtSecret
       : await generateSecret("JWT secret");
+  const credentialsEncryptionKey =
+    existingConfig.credentialsEncryptionKey !== undefined &&
+    existingConfig.credentialsEncryptionKey !== ""
+      ? existingConfig.credentialsEncryptionKey
+      : await generateSecret("credentials encryption key");
 
   const config: SetupConfig = {
     domain,
@@ -543,6 +548,7 @@ export const collectConfig = async (
     instancesDomain,
     instancesAcmeChallengeDomain,
     jwtSecret,
+    credentialsEncryptionKey,
     authMode,
     googleClientId,
     googleClientSecret,

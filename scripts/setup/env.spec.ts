@@ -23,6 +23,7 @@ describe("setup env helpers", () => {
         instancesAcmeChallengeDomain: "",
         serverIp: undefined,
         jwtSecret: undefined,
+        credentialsEncryptionKey: undefined,
         authMode: "password",
         googleClientId: undefined,
         googleClientSecret: undefined,
@@ -70,6 +71,7 @@ describe("setup env helpers", () => {
       instancesAcmeChallengeDomain:
         "_acme-challenge.instances-wildcard.example.com",
       jwtSecret: "secret",
+      credentialsEncryptionKey: "credentials-key",
       authMode: "google",
       googleClientId: "google-client-id",
       googleClientSecret: "google-client-secret",
@@ -80,6 +82,7 @@ describe("setup env helpers", () => {
     });
 
     expect(content).toContain("PUBLIC_IP=203.0.113.10");
+    expect(content).toContain("CREDENTIALS_ENCRYPTION_KEY=credentials-key");
     expect(content).toContain("CLOUDFLARE_API_TOKEN=cloudflare-token");
     expect(content).toContain("IS_HOSTED=false");
     expect(content).not.toContain("AUTO_HTTPS=");
@@ -96,6 +99,7 @@ describe("setup env helpers", () => {
       instancesAcmeChallengeDomain:
         "_acme-challenge.instances-wildcard.example.com",
       jwtSecret: "secret",
+      credentialsEncryptionKey: "credentials-key",
       authMode: "password",
       googleClientId: "",
       googleClientSecret: "",
@@ -107,6 +111,23 @@ describe("setup env helpers", () => {
 
     expect(content).toContain("AUTH_MODE=password");
     expect(content).not.toContain("GOOGLE_CLIENT");
+  });
+
+  test("keeps the saved credentials encryption key", () => {
+    const tempDir = mkdtempSync(path.join(os.tmpdir(), "httpworkbench-setup-"));
+
+    try {
+      writeFileSync(
+        getEnvFilePath(tempDir),
+        "JWT_SECRET=jwt\nCREDENTIALS_ENCRYPTION_KEY=saved-key\n",
+      );
+      expect(loadExistingConfig(tempDir)).toMatchObject({
+        jwtSecret: "jwt",
+        credentialsEncryptionKey: "saved-key",
+      });
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 
   test("keeps Google sign-in for env files written before AUTH_MODE", () => {

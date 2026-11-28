@@ -23,6 +23,7 @@ const baseConfig: SetupConfig = {
   instancesAcmeChallengeDomain:
     "_acme-challenge.instances-wildcard.example.com",
   jwtSecret: "secret",
+  credentialsEncryptionKey: "credentials-key",
   authMode: "google",
   googleClientId: "google-client-id",
   googleClientSecret: "google-client-secret",
@@ -70,6 +71,12 @@ describe("setup flow helpers", () => {
       shouldRestartAtCollectConfig(state, {
         ...baseConfig,
         instancesDomain: "",
+      }),
+    ).toBe(true);
+    expect(
+      shouldRestartAtCollectConfig(state, {
+        ...baseConfig,
+        credentialsEncryptionKey: "",
       }),
     ).toBe(true);
   });
