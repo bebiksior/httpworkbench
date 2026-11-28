@@ -1,4 +1,3 @@
-import type { Socket } from "bun";
 import { dnsConfig } from "../../config";
 import { resolveInstanceName } from "../nameResolution";
 
@@ -6,10 +5,15 @@ const encoder = new TextEncoder();
 const responseLineBreakPattern = /\r?\n/;
 const responseHeaderSeparatorPattern = /\r?\n\r?\n/;
 
-export const createResponse = (status: string, message: string) => {
-  return encoder.encode(
-    `HTTP/1.1 ${status}\r\nContent-Type: text/plain\r\n\r\n${message}`,
+export const createErrorResponse = (status: string, message: string) => {
+  const body = encoder.encode(message);
+  const head = encoder.encode(
+    `HTTP/1.1 ${status}\r\nContent-Type: text/plain\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n`,
   );
+  const response = new Uint8Array(head.length + body.length);
+  response.set(head);
+  response.set(body, head.length);
+  return response;
 };
 
 type InstanceHostResult =
@@ -49,11 +53,6 @@ export const parseInstanceIdFromHost = (
 
 export const getInstanceIDFromHost = (host: string): InstanceHostResult => {
   return parseInstanceIdFromHost(host, dnsConfig.instancesDomain);
-};
-
-export const respond = <T>(socket: Socket<T>, raw: Uint8Array) => {
-  socket.write(raw);
-  socket.end();
 };
 
 export const getHeaderValue = (
@@ -129,4 +128,73 @@ export const adjustContentLength = (raw: string): string => {
     : [...headerLines, contentLengthHeader];
 
   return `${nextHeaderLines.join("\r\n")}\r\n\r\n${body}`;
+};
+
+export const hasHeaderToken = (value: string, token: string) =>
+  value
+    .split(",")
+    .some((candidate) => candidate.trim().toLowerCase() === token);
+
+const headerNamePattern = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const reusableStatusLinePattern = /^HTTP\/1\.1 ([2-5]\d\d)(?: |$)/;
+
+export type ResponseFraming = {
+  reusable: boolean;
+  emptyBody: boolean;
+  canSignalClose: boolean;
+};
+
+// Says whether a client reads exactly this response and nothing more, so the
+// connection can carry another request. Expects adjustContentLength output.
+export const describeResponseFraming = (response: string): ResponseFraming => {
+  const headerEnd = response.indexOf("\r\n\r\n");
+  const lines =
+    headerEnd === -1 ? [] : response.slice(0, headerEnd).split("\r\n");
+  const status = reusableStatusLinePattern.exec(lines[0] ?? "")?.[1];
+  const fields = lines.slice(1).map((line) => {
+    const separator = line.indexOf(":");
+    const name = line.slice(0, Math.max(separator, 0));
+    const value = line.slice(separator + 1);
+    return headerNamePattern.test(name) && !value.includes("\r")
+      ? { name: name.toLowerCase(), value }
+      : undefined;
+  });
+  if (status === undefined || fields.some((field) => field === undefined)) {
+    return { reusable: false, emptyBody: false, canSignalClose: false };
+  }
+
+  const emptyBody = headerEnd + 4 === response.length;
+  const closes = fields.some(
+    (field) =>
+      field?.name === "connection" && hasHeaderToken(field.value, "close"),
+  );
+  const transferEncoded = fields.some(
+    (field) => field?.name === "transfer-encoding",
+  );
+  const bodyless = status === "204" || status === "304";
+  return {
+    reusable: !closes && !transferEncoded && (!bodyless || emptyBody),
+    emptyBody,
+    canSignalClose: !closes,
+  };
+};
+
+const connectionCloseLine = encoder.encode("\r\nConnection: close");
+
+export const addConnectionClose = (response: Uint8Array): Uint8Array => {
+  const headerEnd = Buffer.from(
+    response.buffer,
+    response.byteOffset,
+    response.byteLength,
+  ).indexOf("\r\n\r\n");
+  const closing = new Uint8Array(
+    response.byteLength + connectionCloseLine.byteLength,
+  );
+  closing.set(response.subarray(0, headerEnd));
+  closing.set(connectionCloseLine, headerEnd);
+  closing.set(
+    response.subarray(headerEnd),
+    headerEnd + connectionCloseLine.byteLength,
+  );
+  return closing;
 };

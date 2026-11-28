@@ -232,7 +232,7 @@ describe("createInstancesServer", () => {
     const rawResponse = decode(socket.write.mock.calls[0]?.[0]);
     expect(rawResponse).toContain(`Content-Length: ${body.length}`);
     expect(rawResponse.endsWith(body)).toBe(true);
-    expect(socket.end).toHaveBeenCalledTimes(1);
+    expect(socket.end).not.toHaveBeenCalled();
   });
 
   test("persists and broadcasts complete large HTTP interactions", async () => {

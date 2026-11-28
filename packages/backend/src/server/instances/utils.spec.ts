@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   adjustContentLength,
+  describeResponseFraming,
   getHeaderValue,
   parseInstanceIdFromHost,
   stripInternalHeaders,
@@ -194,5 +195,51 @@ describe("adjustContentLength", () => {
   test("returns raw response unchanged if no body separator exists", () => {
     const raw = "HTTP/1.1 204 No Content\r\nContent-Length: 0";
     expect(adjustContentLength(raw)).toBe(raw);
+  });
+});
+
+describe("describeResponseFraming", () => {
+  const framing = (raw: string) =>
+    describeResponseFraming(adjustContentLength(raw));
+
+  test("reuses well framed HTTP/1.1 responses", () => {
+    expect(framing("HTTP/1.1 200 OK\r\nX-A: b\r\n\r\nhello")).toEqual({
+      reusable: true,
+      emptyBody: false,
+      canSignalClose: true,
+    });
+    expect(framing("HTTP/1.1 304 Not Modified\r\n\r\n")).toMatchObject({
+      reusable: true,
+      emptyBody: true,
+    });
+  });
+
+  test("closes after responses a client could frame differently", () => {
+    for (const raw of [
+      "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+      "HTTP/1.1 204 No Content\r\n\r\nbody",
+      "HTTP/1.1 200 OK\r\nConnection: keep-alive, close\r\n\r\nbye",
+    ]) {
+      expect(framing(raw).reusable).toBe(false);
+    }
+    expect(
+      framing("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nbye").canSignalClose,
+    ).toBe(false);
+  });
+
+  test("leaves odd responses untouched", () => {
+    for (const raw of [
+      "HTTP/1.0 200 OK\r\n\r\nold",
+      "HTTP/1.1 100 Continue\r\n\r\n",
+      "HTTP/1.1 200 OK\r\nBad Header : x\r\n\r\nbody",
+      "HTTP/1.1 200 OK\r\n folded\r\n\r\nbody",
+      "HTTP/1.1 200 OK",
+    ]) {
+      expect(framing(raw)).toEqual({
+        reusable: false,
+        emptyBody: false,
+        canSignalClose: false,
+      });
+    }
   });
 });

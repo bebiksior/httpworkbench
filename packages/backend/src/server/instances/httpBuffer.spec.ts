@@ -168,22 +168,24 @@ test("rejects conflicting duplicate content-length values", () => {
   expect(buffer.getError()).toBe("Conflicting Content-Length headers");
 });
 
-test("rejects transfer-encoded requests", () => {
-  const buffer = new HttpRequestBuffer();
-  buffer.append(
-    encode(
-      [
-        "POST / HTTP/1.1",
-        "Host: demo.instances.example.com",
-        "Transfer-Encoding: chunked",
-        "",
-        "",
-      ].join("\r\n"),
-    ),
-  );
+test("rejects transfer codings that do not end in chunked", () => {
+  for (const codings of ["gzip", "chunked, gzip", "chunked, chunked"]) {
+    const buffer = new HttpRequestBuffer();
+    buffer.append(
+      encode(
+        [
+          "POST / HTTP/1.1",
+          "Host: demo.instances.example.com",
+          `Transfer-Encoding: ${codings}`,
+          "",
+          "",
+        ].join("\r\n"),
+      ),
+    );
 
-  expect(buffer.hasError()).toBe(true);
-  expect(buffer.getError()).toBe("Transfer-Encoding is not supported");
+    expect(buffer.hasError()).toBe(true);
+    expect(buffer.getError()).toBe("Transfer-Encoding is not supported");
+  }
 });
 
 test("rejects requests with transfer-encoding and content-length", () => {
@@ -298,7 +300,144 @@ test("keeps the request prefix when the total request size exceeds the limit", (
   const buffer = new HttpRequestBuffer();
   buffer.append(rawRequest);
 
+  expect(buffer.takeRequest()?.raw).toBe(new TextDecoder().decode(prefix));
+  expect(buffer.hasError()).toBe(true);
+  expect(buffer.getError()).toBe("Request too large");
+});
+
+test("keeps the request prefix when an oversized body cannot be framed", () => {
+  const prefix = encode(
+    [
+      "POST / HTTP/1.1",
+      "Host: demo.instances.example.com",
+      "Transfer-Encoding: chunked",
+      "",
+      "2000000",
+      "",
+    ].join("\r\n"),
+  );
+
+  const buffer = new HttpRequestBuffer();
+  buffer.append(prefix);
+  buffer.append(new Uint8Array(32 * 1024 * 1024 + 8 * 1024));
+
   expect(buffer.hasError()).toBe(true);
   expect(buffer.getError()).toBe("Request too large");
   expect(buffer.getRaw()).toContain("Host: demo.instances.example.com");
+});
+
+const chunkedRequest = [
+  "POST /hook HTTP/1.1",
+  "Host: demo.instances.example.com",
+  "Transfer-Encoding: gzip, chunked",
+  "",
+  "5;name=value",
+  "hello",
+  "6",
+  " world",
+  "0",
+  "X-Trailer: yes",
+  "",
+  "",
+].join("\r\n");
+
+test("frames a chunked body with extensions and trailers byte by byte", () => {
+  const bytes = encode(`${chunkedRequest}GET /next HTTP/1.1\r\n`);
+  const buffer = new HttpRequestBuffer();
+
+  for (let offset = 0; offset < bytes.length; offset += 1) {
+    expect(buffer.isComplete()).toBe(false);
+    buffer.append(bytes.subarray(offset, offset + 1));
+    if (offset === chunkedRequest.length - 1) {
+      expect(buffer.isComplete()).toBe(true);
+      expect(buffer.takeRequest()).toEqual({
+        raw: chunkedRequest,
+        method: "POST",
+        keepAlive: true,
+      });
+    }
+  }
+
+  expect(buffer.hasError()).toBe(false);
+  expect(buffer.isComplete()).toBe(false);
+  expect(buffer.getRaw()).toBe("GET /next HTTP/1.1\r\n");
+});
+
+test("rejects malformed chunked bodies", () => {
+  const head =
+    "POST / HTTP/1.1\r\nHost: demo.instances.example.com\r\nTransfer-Encoding: chunked\r\n\r\n";
+  for (const body of [
+    "x\r\nhello\r\n0\r\n\r\n",
+    "5\r\nhelloX\r\n0\r\n\r\n",
+    "5\nhello\r\n0\r\n\r\n",
+    "-1\r\n",
+    "123456789\r\n",
+    "0\r\nX-Trailer: yes\n\r\n",
+  ]) {
+    const buffer = new HttpRequestBuffer();
+    buffer.append(encode(`${head}${body}`));
+
+    expect(buffer.hasError()).toBe(true);
+    expect(buffer.isComplete()).toBe(false);
+  }
+});
+
+test("rejects chunked bodies larger than the configured limit", () => {
+  const buffer = new HttpRequestBuffer();
+  buffer.append(
+    encode(
+      "POST / HTTP/1.1\r\nHost: demo.instances.example.com\r\nTransfer-Encoding: chunked\r\n\r\n2000001\r\n",
+    ),
+  );
+
+  expect(buffer.hasError()).toBe(true);
+  expect(buffer.getError()).toBe("Body too large");
+});
+
+test("splits pipelined requests and skips empty lines between them", () => {
+  const first = [
+    "POST /a HTTP/1.1",
+    "Host: demo.instances.example.com",
+    "Content-Length: 5",
+    "",
+    "hello",
+  ].join("\r\n");
+  const second = "GET /b HTTP/1.1\r\nHost: demo.instances.example.com\r\n\r\n";
+  const buffer = new HttpRequestBuffer();
+  buffer.append(encode(`${first}\r\n${second}${second}`));
+
+  expect(buffer.takeRequest()?.raw).toBe(first);
+  expect(buffer.takeRequest()?.raw).toBe(second);
+  expect(buffer.takeRequest()?.raw).toBe(second);
+  expect(buffer.takeRequest()).toBeUndefined();
+  expect(buffer.isEmpty()).toBe(true);
+});
+
+test("keeps only HTTP/1.1 requests that do not ask to close alive", () => {
+  const keepAlive = (requestLine: string, headers: string[] = []) => {
+    const buffer = new HttpRequestBuffer();
+    buffer.append(
+      encode(
+        [
+          requestLine,
+          "Host: demo.instances.example.com",
+          ...headers,
+          "",
+          "",
+        ].join("\r\n"),
+      ),
+    );
+    return buffer.takeRequest()?.keepAlive;
+  };
+
+  expect(keepAlive("GET / HTTP/1.1")).toBe(true);
+  expect(keepAlive("GET / HTTP/1.1", ["Connection: keep-alive"])).toBe(true);
+  expect(keepAlive("GET / HTTP/1.1", ["Connection: keep-alive, Close"])).toBe(
+    false,
+  );
+  expect(
+    keepAlive("GET / HTTP/1.1", ["Connection: x", "Connection: close"]),
+  ).toBe(false);
+  expect(keepAlive("GET / HTTP/1.0", ["Connection: keep-alive"])).toBe(false);
+  expect(keepAlive("GET /a b HTTP/1.1")).toBe(false);
 });
