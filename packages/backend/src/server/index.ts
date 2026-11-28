@@ -112,7 +112,7 @@ export const initServer = async () => {
               : hasActiveInstance(id)
                 ? "instance"
                 : undefined,
-          storeMailboxMessage: storeInboundMail,
+          storeMailboxDelivery: storeInboundMail,
           addLog: addLogWithOutcome,
           broadcastLog,
           createId: () => crypto.randomUUID(),

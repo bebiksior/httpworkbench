@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createServer } from "node:net";
 import { dotStuff, sendSmtp, SmtpConnectionError } from "./client";
 import { createSmtpServer } from "./server";
-import type { InboundMailboxMessage } from "./session";
+import type { InboundMailDelivery } from "./session";
 
 describe("dotStuff", () => {
   test("escapes leading dots and normalizes line endings", () => {
@@ -20,7 +20,7 @@ describe("dotStuff", () => {
 
 describe("sendSmtp", () => {
   test("delivers a message to the built-in SMTP server", async () => {
-    const stored: InboundMailboxMessage[] = [];
+    const stored: InboundMailDelivery[] = [];
     const server = await createSmtpServer({
       config: {
         smtpEnabled: true,
@@ -29,8 +29,8 @@ describe("sendSmtp", () => {
       },
       deps: {
         findRecipient: async (id) => (id === "mbx" ? "mailbox" : undefined),
-        storeMailboxMessage: async (message) => {
-          stored.push(message);
+        storeMailboxDelivery: async (delivery) => {
+          stored.push(delivery);
         },
         addLog: (log) => log,
         broadcastLog: () => undefined,

@@ -8,9 +8,12 @@ import {
 } from "shared";
 import {
   addMailMessage,
+  addMailMessages,
   getMailMessage,
   listMailMessages,
+  type MailMessageInsert,
 } from "../../storage";
+import type { InboundMailDelivery } from "../smtp/session";
 import { decodeLogsCursor, encodeLogsCursor } from "../utils";
 import { createKeyedWaiters } from "../waiters";
 import {
@@ -26,7 +29,7 @@ const messageWaiters = createKeyedWaiters();
 
 export const waitForMailboxMessage = messageWaiters.wait;
 
-export const storeMailMessage = async (input: {
+type MailMessageInput = {
   mailboxId: string;
   direction: MailDirection;
   raw: string;
@@ -35,45 +38,69 @@ export const storeMailMessage = async (input: {
   to?: string[];
   clientAddress?: string;
   timestamp: number;
-}): Promise<MailMessageSummary> => {
-  const summary = await parseEmail(input.raw)
-    .then(summarizeEmail)
-    .catch(() => undefined);
-  const stored = addMailMessage({
-    id: crypto.randomUUID(),
-    mailboxId: input.mailboxId,
-    direction: input.direction,
-    timestamp: input.timestamp,
-    isRead: input.direction === "outbound",
-    fromName: summary?.from?.name ?? null,
-    fromAddress:
-      summary?.from?.address ?? (input.mailFrom === "" ? null : input.mailFrom),
-    toJson: input.to ?? summary?.to ?? input.rcptTo,
-    subject: summary?.subject ?? "",
-    preview: summary?.preview ?? "",
-    attachmentCount: summary?.attachmentCount ?? 0,
-    sizeBytes: Buffer.byteLength(input.raw, "utf8"),
-    messageId: summary?.messageId ?? null,
-    mailFrom: input.mailFrom,
-    rcptToJson: input.rcptTo,
-    clientAddress: input.clientAddress ?? null,
-    raw: input.raw,
-  });
-  if (input.direction === "inbound") {
-    messageWaiters.notify(input.mailboxId);
-  }
-  return stored.summary;
 };
 
-export const storeInboundMail = async (input: {
-  mailboxId: string;
-  raw: string;
-  mailFrom: string;
-  rcptTo: string[];
-  clientAddress: string;
-  timestamp: number;
-}): Promise<void> => {
-  await storeMailMessage({ ...input, direction: "inbound" });
+const summarizeRaw = (raw: string) =>
+  parseEmail(raw)
+    .then(summarizeEmail)
+    .catch(() => undefined);
+
+const toMailMessageRow = (
+  input: MailMessageInput,
+  summary: Awaited<ReturnType<typeof summarizeRaw>>,
+): MailMessageInsert => ({
+  id: crypto.randomUUID(),
+  mailboxId: input.mailboxId,
+  direction: input.direction,
+  timestamp: input.timestamp,
+  isRead: input.direction === "outbound",
+  fromName: summary?.from?.name ?? null,
+  fromAddress:
+    summary?.from?.address ?? (input.mailFrom === "" ? null : input.mailFrom),
+  toJson: input.to ?? summary?.to ?? input.rcptTo,
+  subject: summary?.subject ?? "",
+  preview: summary?.preview ?? "",
+  attachmentCount: summary?.attachmentCount ?? 0,
+  sizeBytes: Buffer.byteLength(input.raw, "utf8"),
+  messageId: summary?.messageId ?? null,
+  mailFrom: input.mailFrom,
+  rcptToJson: input.rcptTo,
+  clientAddress: input.clientAddress ?? null,
+  raw: input.raw,
+});
+
+export const storeMailMessage = async (
+  input: MailMessageInput,
+): Promise<MailMessageSummary> => {
+  const summary = await summarizeRaw(input.raw);
+  return addMailMessage(toMailMessageRow(input, summary)).summary;
+};
+
+// One SMTP transaction lands in every recipient mailbox or in none, so a
+// sender retrying after a failure does not duplicate it where it succeeded.
+export const storeInboundMail = async (
+  delivery: InboundMailDelivery,
+): Promise<void> => {
+  const summary = await summarizeRaw(delivery.raw);
+  addMailMessages(
+    delivery.mailboxes.map(({ mailboxId, rcptTo }) =>
+      toMailMessageRow(
+        {
+          mailboxId,
+          direction: "inbound",
+          raw: delivery.raw,
+          mailFrom: delivery.mailFrom,
+          rcptTo,
+          clientAddress: delivery.clientAddress,
+          timestamp: delivery.timestamp,
+        },
+        summary,
+      ),
+    ),
+  );
+  for (const { mailboxId } of delivery.mailboxes) {
+    messageWaiters.notify(mailboxId);
+  }
 };
 
 export const listMailboxMessages = (

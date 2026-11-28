@@ -83,7 +83,7 @@ describe("MCP mailbox tools", () => {
       deps: {
         findRecipient: async (id) =>
           hasActiveMailbox(id) ? "mailbox" : undefined,
-        storeMailboxMessage: storeInboundMail,
+        storeMailboxDelivery: storeInboundMail,
         addLog: (log) => log,
         broadcastLog: () => undefined,
         createId: () => crypto.randomUUID(),

@@ -4,7 +4,7 @@ import type { Log } from "shared";
 import { createSmtpServer, maxSmtpConnectionsPerClient } from "./server";
 import {
   createSmtpSession,
-  type InboundMailboxMessage,
+  type InboundMailDelivery,
   type SmtpServerDependencies,
 } from "./session";
 import { maxSmtpDataBytes } from "./utils";
@@ -20,7 +20,7 @@ const createCapturingDeps = (
 ) => {
   const added: Log[] = [];
   const broadcasted: Log[] = [];
-  const stored: InboundMailboxMessage[] = [];
+  const stored: InboundMailDelivery[] = [];
 
   const deps: SmtpServerDependencies = {
     findRecipient: async (id) =>
@@ -29,8 +29,8 @@ const createCapturingDeps = (
         : id === knownMailboxId
           ? "mailbox"
           : undefined,
-    storeMailboxMessage: async (message) => {
-      stored.push(message);
+    storeMailboxDelivery: async (delivery) => {
+      stored.push(delivery);
     },
     addLog: async (log) => {
       added.push(log);
@@ -183,10 +183,11 @@ describe("createSmtpSession", () => {
     expect(added).toHaveLength(0);
     expect(stored).toEqual([
       {
-        mailboxId: "mbx",
+        mailboxes: [
+          { mailboxId: "mbx", rcptTo: ["signup@mbx.instances.example.com"] },
+        ],
         raw: "Subject: Hi\r\n\r\nHello\r\n",
         mailFrom: "a@b.com",
-        rcptTo: ["signup@mbx.instances.example.com"],
         clientAddress: "1.2.3.4",
         timestamp: 1000,
       },
@@ -211,8 +212,14 @@ describe("createSmtpSession", () => {
       ".",
     ]);
 
-    expect(stored.map(({ rcptTo }) => rcptTo)).toEqual([
-      ["one@mbx.instances.example.com", "two@mbx.instances.example.com"],
+    expect(stored.flatMap(({ mailboxes }) => mailboxes)).toEqual([
+      {
+        mailboxId: "mbx",
+        rcptTo: [
+          "one@mbx.instances.example.com",
+          "two@mbx.instances.example.com",
+        ],
+      },
     ]);
   });
 
@@ -277,7 +284,7 @@ describe("createSmtpSession", () => {
 
   test("defers mailbox mail that could not be stored", async () => {
     const { deps } = createCapturingDeps("abc");
-    deps.storeMailboxMessage = async () => {
+    deps.storeMailboxDelivery = async () => {
       throw new Error("disk full");
     };
     const session = createSmtpSession({

@@ -27,18 +27,17 @@ const smtpLogRateLimit = createBoundedProtocolRateLimiter({
 
 type SmtpRecipientKind = "instance" | "mailbox";
 
-export type InboundMailboxMessage = {
-  mailboxId: string;
+export type InboundMailDelivery = {
+  mailboxes: Array<{ mailboxId: string; rcptTo: string[] }>;
   raw: string;
   mailFrom: string;
-  rcptTo: string[];
   clientAddress: string;
   timestamp: number;
 };
 
 export type SmtpServerDependencies = {
   findRecipient: (id: string) => Promise<SmtpRecipientKind | undefined>;
-  storeMailboxMessage: (message: InboundMailboxMessage) => Promise<void>;
+  storeMailboxDelivery: (delivery: InboundMailDelivery) => Promise<void>;
   createId: () => string;
   now: () => number;
 } & LogRecorder;
@@ -107,26 +106,30 @@ export const createSmtpSession = ({
     const timestamp = deps.now();
     const message = dataChunks.join("");
 
+    const mailboxes = recipients
+      .filter((recipient) => recipient.kind === "mailbox")
+      .map((recipient) => ({
+        mailboxId: recipient.targetId,
+        rcptTo: recipient.addresses,
+      }));
     let mailboxDeferred = false;
+    if (!dataTruncated && mailboxes.length > 0) {
+      try {
+        await deps.storeMailboxDelivery({
+          mailboxes,
+          raw: message,
+          mailFrom: mailFrom ?? "",
+          clientAddress,
+          timestamp,
+        });
+      } catch (error) {
+        console.error("Failed to store mailbox message", error);
+        mailboxDeferred = true;
+      }
+    }
 
     for (const recipient of recipients) {
       if (recipient.kind === "mailbox") {
-        if (dataTruncated) {
-          continue;
-        }
-        try {
-          await deps.storeMailboxMessage({
-            mailboxId: recipient.targetId,
-            raw: message,
-            mailFrom: mailFrom ?? "",
-            rcptTo: recipient.addresses,
-            clientAddress,
-            timestamp,
-          });
-        } catch (error) {
-          console.error("Failed to store mailbox message", error);
-          mailboxDeferred = true;
-        }
         continue;
       }
 

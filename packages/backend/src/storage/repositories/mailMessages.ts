@@ -63,36 +63,52 @@ export type StoredMailMessage = {
   raw: string;
 };
 
+type MailTransaction = Parameters<
+  Parameters<ReturnType<typeof getDb>["transaction"]>[0]
+>[0];
+
+const insertMailMessage = (tx: MailTransaction, message: MailMessageInsert) => {
+  const inserted = tx
+    .insert(mailMessages)
+    .values(message)
+    .returning(summaryColumns)
+    .get();
+  const overflow = tx
+    .select({ seq: mailMessages.seq })
+    .from(mailMessages)
+    .where(eq(mailMessages.mailboxId, message.mailboxId))
+    .orderBy(desc(mailMessages.seq))
+    .limit(1)
+    .offset(MAX_MESSAGES_PER_MAILBOX)
+    .get();
+  if (overflow !== undefined) {
+    tx.delete(mailMessages)
+      .where(
+        and(
+          eq(mailMessages.mailboxId, message.mailboxId),
+          lte(mailMessages.seq, overflow.seq),
+        ),
+      )
+      .run();
+  }
+  return { seq: inserted.seq, summary: toMessageSummary(inserted) };
+};
+
 export function addMailMessage(message: MailMessageInsert): {
   seq: number;
   summary: MailMessageSummary;
 } {
-  return getDb().transaction(
+  return getDb().transaction((tx) => insertMailMessage(tx, message), {
+    behavior: "immediate",
+  });
+}
+
+export function addMailMessages(messages: MailMessageInsert[]): void {
+  getDb().transaction(
     (tx) => {
-      const inserted = tx
-        .insert(mailMessages)
-        .values(message)
-        .returning(summaryColumns)
-        .get();
-      const overflow = tx
-        .select({ seq: mailMessages.seq })
-        .from(mailMessages)
-        .where(eq(mailMessages.mailboxId, message.mailboxId))
-        .orderBy(desc(mailMessages.seq))
-        .limit(1)
-        .offset(MAX_MESSAGES_PER_MAILBOX)
-        .get();
-      if (overflow !== undefined) {
-        tx.delete(mailMessages)
-          .where(
-            and(
-              eq(mailMessages.mailboxId, message.mailboxId),
-              lte(mailMessages.seq, overflow.seq),
-            ),
-          )
-          .run();
+      for (const message of messages) {
+        insertMailMessage(tx, message);
       }
-      return { seq: inserted.seq, summary: toMessageSummary(inserted) };
     },
     { behavior: "immediate" },
   );
