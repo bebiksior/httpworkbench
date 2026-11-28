@@ -194,9 +194,12 @@ export const useMarkMessageRead = (id: MaybeRefOrGetter<string>) => {
   return useMutation({
     mutationFn: (messageId: string) =>
       mailboxesApi.setRead(toValue(id), messageId, true),
-    onMutate: (messageId) => {
+    onMutate: async (messageId) => {
+      const inboxKey = queryKeys.mailboxes.messages(toValue(id), "inbox");
+      // An in-flight poll would otherwise overwrite the optimistic read flag.
+      await queryClient.cancelQueries({ queryKey: inboxKey });
       queryClient.setQueryData<InfiniteData<MailMessagesPage>>(
-        queryKeys.mailboxes.messages(toValue(id), "inbox"),
+        inboxKey,
         (data) =>
           data === undefined
             ? data

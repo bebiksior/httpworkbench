@@ -50,11 +50,20 @@ export const useMailboxPage = (mailboxId: Ref<string>) => {
 
   const setFolder = (next: MailFolder) => navigate({ folder: next });
 
+  const markedRead = new Set<string>();
   watch(
     () => messages.value.find((message) => message.id === selectedId.value),
     (message) => {
-      if (message !== undefined && !message.read && isOwner.value) {
-        markRead.mutate(message.id);
+      if (
+        message !== undefined &&
+        !message.read &&
+        isOwner.value &&
+        !markedRead.has(message.id)
+      ) {
+        markedRead.add(message.id);
+        markRead.mutate(message.id, {
+          onError: () => markedRead.delete(message.id),
+        });
       }
     },
     { immediate: true },
