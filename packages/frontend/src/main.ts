@@ -75,6 +75,11 @@ app.use(PrimeVue, {
   },
 });
 app.use(ConfirmationService);
+// Every confirmation guards something destructive, so Enter must not accept it.
+const confirmation = app.config.globalProperties.$confirm;
+const requireConfirmation = confirmation.require;
+confirmation.require = (options) =>
+  requireConfirmation({ defaultFocus: "reject", ...options });
 app.use(ToastService);
 app.directive("tooltip", Tooltip);
 app.mount("#app");

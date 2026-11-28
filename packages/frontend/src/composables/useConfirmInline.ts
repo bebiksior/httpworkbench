@@ -15,7 +15,6 @@ export const useConfirmInline = () => {
     const target = event.currentTarget;
     confirm.require({
       group: CONFIRM_INLINE_GROUP,
-      defaultFocus: "reject",
       target: target instanceof HTMLElement ? target : undefined,
       message: options.message,
       acceptProps: {
