@@ -8,6 +8,7 @@ import {
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
 import type {
   ExtendMailboxInput,
+  Mailbox,
   MailFolder,
   MailMessagesPage,
   SendMailInput,
@@ -18,6 +19,8 @@ import { NotFoundError } from "@/api/errors";
 import { queryKeys } from "../keys";
 
 const MESSAGES_REFETCH_INTERVAL_MS = 4_000;
+// Every loaded page is refetched on each poll, so back off once older pages are open.
+const PAGED_MESSAGES_REFETCH_INTERVAL_MS = 20_000;
 const MAILBOXES_REFETCH_INTERVAL_MS = 10_000;
 
 const retryUnlessMissing = (failureCount: number, error: Error) =>
@@ -50,7 +53,10 @@ export const useMailMessages = (
       mailboxesApi.getMessages(toValue(id), toValue(folder), pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextCursor,
-    refetchInterval: MESSAGES_REFETCH_INTERVAL_MS,
+    refetchInterval: (query) =>
+      (query.state.data?.pages.length ?? 0) > 1
+        ? PAGED_MESSAGES_REFETCH_INTERVAL_MS
+        : MESSAGES_REFETCH_INTERVAL_MS,
   });
 
 export const useMailMessage = (
@@ -97,80 +103,94 @@ export const useMessageSource = (
     retry: retryUnlessMissing,
   });
 
-const useInvalidateMailboxes = () => {
+const useMailboxCache = () => {
   const queryClient = useQueryClient();
-  return () =>
-    queryClient.invalidateQueries({ queryKey: queryKeys.mailboxes.all });
+  const refreshList = () =>
+    queryClient.invalidateQueries({
+      queryKey: queryKeys.mailboxes.all,
+      exact: true,
+    });
+  return {
+    queryClient,
+    refreshList,
+    storeMailbox: (mailbox: Mailbox) => {
+      queryClient.setQueryData(queryKeys.mailboxes.detail(mailbox.id), mailbox);
+      return refreshList();
+    },
+  };
 };
 
 export const useCreateMailbox = () => {
-  const invalidate = useInvalidateMailboxes();
+  const { storeMailbox } = useMailboxCache();
   return useMutation({
     mutationFn: () => mailboxesApi.create(),
-    onSuccess: invalidate,
+    onSuccess: storeMailbox,
   });
 };
 
 export const useUpdateMailbox = () => {
-  const invalidate = useInvalidateMailboxes();
+  const { storeMailbox } = useMailboxCache();
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: UpdateMailboxInput }) =>
       mailboxesApi.update(id, input),
-    onSuccess: invalidate,
+    onSuccess: storeMailbox,
   });
 };
 
 export const useExtendMailbox = () => {
-  const invalidate = useInvalidateMailboxes();
+  const { storeMailbox } = useMailboxCache();
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input?: ExtendMailboxInput }) =>
       mailboxesApi.extend(id, input),
-    onSuccess: invalidate,
+    onSuccess: storeMailbox,
   });
 };
 
 export const useSetMailboxLocked = () => {
-  const invalidate = useInvalidateMailboxes();
+  const { storeMailbox } = useMailboxCache();
   return useMutation({
     mutationFn: ({ id, locked }: { id: string; locked: boolean }) =>
       mailboxesApi.setLocked(id, locked),
-    onSuccess: invalidate,
+    onSuccess: storeMailbox,
   });
 };
 
 export const useSetMailboxPublic = () => {
-  const invalidate = useInvalidateMailboxes();
+  const { storeMailbox } = useMailboxCache();
   return useMutation({
     mutationFn: ({ id, isPublic }: { id: string; isPublic: boolean }) =>
       mailboxesApi.setPublic(id, isPublic),
-    onSuccess: invalidate,
+    onSuccess: storeMailbox,
   });
 };
 
 export const useDeleteMailbox = () => {
-  const queryClient = useQueryClient();
+  const { queryClient, refreshList } = useMailboxCache();
   return useMutation({
     mutationFn: (id: string) => mailboxesApi.delete(id),
     onSuccess: (_data, id) => {
       queryClient.removeQueries({ queryKey: queryKeys.mailboxes.detail(id) });
-      return queryClient.invalidateQueries({
-        queryKey: queryKeys.mailboxes.all,
-        exact: true,
-      });
+      return refreshList();
     },
   });
 };
 
 export const useSendMail = (id: MaybeRefOrGetter<string>) => {
-  const invalidate = useInvalidateMailboxes();
+  const { queryClient, refreshList } = useMailboxCache();
   return useMutation({
     mutationFn: (input: SendMailInput) => mailboxesApi.send(toValue(id), input),
-    onSuccess: invalidate,
+    onSuccess: () =>
+      Promise.all([
+        refreshList(),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.mailboxes.messages(toValue(id), "sent"),
+        }),
+      ]),
   });
 };
 
 export const useMarkMessageRead = (id: MaybeRefOrGetter<string>) => {
-  const queryClient = useQueryClient();
+  const { queryClient, refreshList } = useMailboxCache();
   return useMutation({
     mutationFn: (messageId: string) =>
       mailboxesApi.setRead(toValue(id), messageId, true),
@@ -193,16 +213,12 @@ export const useMarkMessageRead = (id: MaybeRefOrGetter<string>) => {
               },
       );
     },
-    onSettled: () =>
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.mailboxes.all,
-        exact: true,
-      }),
+    onSettled: refreshList,
   });
 };
 
 export const useDeleteMessage = (id: MaybeRefOrGetter<string>) => {
-  const queryClient = useQueryClient();
+  const { queryClient, refreshList } = useMailboxCache();
   return useMutation({
     mutationFn: (messageId: string) =>
       mailboxesApi.deleteMessage(toValue(id), messageId),
@@ -210,21 +226,27 @@ export const useDeleteMessage = (id: MaybeRefOrGetter<string>) => {
       queryClient.removeQueries({
         queryKey: queryKeys.mailboxes.message(toValue(id), messageId),
       });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.mailboxes.all });
+      void refreshList();
+      void queryClient.invalidateQueries({
+        queryKey: [...queryKeys.mailboxes.detail(toValue(id)), "messages"],
+      });
     },
   });
 };
 
 export const useClearMessages = (id: MaybeRefOrGetter<string>) => {
-  const queryClient = useQueryClient();
+  const { queryClient, refreshList } = useMailboxCache();
   return useMutation({
     mutationFn: (folder: MailFolder) =>
       mailboxesApi.clearMessages(toValue(id), folder),
-    onSuccess: () => {
+    onSuccess: (_data, folder) => {
       queryClient.removeQueries({
         queryKey: [...queryKeys.mailboxes.detail(toValue(id)), "message"],
       });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.mailboxes.all });
+      void refreshList();
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.mailboxes.messages(toValue(id), folder),
+      });
     },
   });
 };
