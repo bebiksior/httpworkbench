@@ -32,4 +32,11 @@ CREATE TABLE `mailboxes` (
 );
 --> statement-breakpoint
 CREATE INDEX `mailboxes_by_owner` ON `mailboxes` (`ownerId`);--> statement-breakpoint
-CREATE INDEX `mailboxes_by_expiration` ON `mailboxes` (`expiresAt`);
+CREATE INDEX `mailboxes_by_expiration` ON `mailboxes` (`expiresAt`);--> statement-breakpoint
+-- Keys that held every scope keep full access, which dashboard sign-in requires.
+UPDATE `apiKeys`
+SET `scopesJson` = json_insert(`scopesJson`, '$[#]', 'mailboxes:read', '$[#]', 'mailboxes:write', '$[#]', 'mailboxes:send')
+WHERE json_valid(`scopesJson`) AND (
+	SELECT count(DISTINCT `value`) FROM json_each(`apiKeys`.`scopesJson`)
+	WHERE `value` IN ('instances:read', 'instances:write', 'instances:delete', 'logs:read', 'logs:stream')
+) = 5;
