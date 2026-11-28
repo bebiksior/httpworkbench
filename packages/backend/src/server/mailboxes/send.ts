@@ -5,6 +5,7 @@ import {
   type SendMailInput,
   type SendRawMailInput,
 } from "shared";
+import { addressParser, type Email } from "postal-mime";
 import { mailSendingConfig, smtpConfig } from "../../config";
 import { addMailMessage, getMailMessage } from "../../storage";
 import { createFixedWindowRateLimiter } from "../rateLimit";
@@ -151,22 +152,44 @@ export const sendMailFromMailbox = async (
   return deliverFromMailbox(mailbox, to, raw);
 };
 
+const originatorHeaders = new Set([
+  "from",
+  "sender",
+  "resent-from",
+  "resent-sender",
+]);
+
+// Recipients' mail clients may show any From, Sender or Resent-* address, and
+// parsers disagree on which of several From headers wins, so every one is checked.
+const sendsOnlyFrom = (email: Email, host: string) => {
+  const originators = email.headers.filter(({ key }) =>
+    originatorHeaders.has(key.trim()),
+  );
+  const addresses = originators.flatMap(({ value }) =>
+    flattenAddresses(addressParser(value)),
+  );
+  return (
+    originators.filter(({ key }) => key.trim() === "from").length === 1 &&
+    addresses.length > 0 &&
+    addresses.every(
+      ({ address }) =>
+        address.slice(address.lastIndexOf("@") + 1).toLowerCase() === host,
+    )
+  );
+};
+
 export const sendRawMailFromMailbox = async (
   mailbox: Mailbox,
   input: SendRawMailInput,
 ): Promise<SendResult> => {
-  const raw = input.raw.replace(/\r?\n/g, "\r\n");
+  const raw = input.raw.replace(/\r\n|\r|\n/g, "\r\n");
   const email = await parseEmail(raw).catch(() => undefined);
-  const senders = flattenAddresses(email?.from);
-  const host = mailboxHost(mailbox);
-  if (
-    senders.length === 0 ||
-    !senders.every(
-      ({ address }) =>
-        address.slice(address.lastIndexOf("@") + 1).toLowerCase() === host,
-    )
-  ) {
-    return fail(`The From header must be an address at ${host}`, 400);
+  const host = mailboxHost(mailbox).toLowerCase();
+  if (email === undefined || !sendsOnlyFrom(email, host)) {
+    return fail(
+      `Use one From header, and only addresses at ${host} in From and Sender`,
+      400,
+    );
   }
   return deliverFromMailbox(mailbox, [...new Set(input.to)], raw);
 };

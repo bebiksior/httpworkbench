@@ -405,12 +405,22 @@ describe("MCP mailbox tools", () => {
       });
       expect(raw.isError).not.toBe(true);
 
-      const spoofed = await call("send_raw_email", {
-        mailboxId: id,
-        to: [`b@${host}`],
-        raw: "From: ceo@example.org\nSubject: x\n\nx",
-      });
-      expect(spoofed.isError).toBe(true);
+      for (const headers of [
+        "From: ceo@example.org",
+        `From: me@${host}, ceo@example.org`,
+        `From: me@${host}\nFrom: ceo@example.org`,
+        `From : ceo@example.org\nFrom: me@${host}`,
+        `From: me@${host}\nSender: ceo@example.org`,
+        `From: me@${host}\nResent-From: ceo@example.org`,
+        `Sender: me@${host}`,
+      ]) {
+        const spoofed = await call("send_raw_email", {
+          mailboxId: id,
+          to: [`b@${host}`],
+          raw: `${headers}\nSubject: x\n\nx`,
+        });
+        expect(spoofed.isError).toBe(true);
+      }
 
       const inbox = await call("list_messages", { mailboxId: id });
       const messages = inbox.structuredContent?.messages as {
