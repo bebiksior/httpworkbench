@@ -18,6 +18,7 @@ import {
   max,
   or,
   sql,
+  type SQL,
 } from "drizzle-orm";
 import { getDb } from "../db";
 import { mailboxes, mailMessages } from "../schema";
@@ -248,16 +249,42 @@ export function addMailMessage(message: MailMessageInsert): number {
   );
 }
 
-export function listMailMessages(input: {
+const messageQueryCondition = (query: string) =>
+  or(
+    ...[
+      mailMessages.fromName,
+      mailMessages.fromAddress,
+      mailMessages.toJson,
+      mailMessages.rcptToJson,
+      mailMessages.subject,
+    ].map((column) => sql`instr(lower(${column}), lower(${query})) > 0`),
+  );
+
+const messageFilters = (input: {
   mailboxId: string;
   direction?: MailDirection;
-  limit: number;
-  beforeSeq?: number;
-}): { messages: MailMessageSummary[]; nextSeq?: number } {
-  const filters = [eq(mailMessages.mailboxId, input.mailboxId)];
+  query?: string;
+}) => {
+  const filters: (SQL | undefined)[] = [
+    eq(mailMessages.mailboxId, input.mailboxId),
+  ];
   if (input.direction !== undefined) {
     filters.push(eq(mailMessages.direction, input.direction));
   }
+  if (input.query !== undefined && input.query !== "") {
+    filters.push(messageQueryCondition(input.query));
+  }
+  return filters;
+};
+
+export function listMailMessages(input: {
+  mailboxId: string;
+  direction?: MailDirection;
+  query?: string;
+  limit: number;
+  beforeSeq?: number;
+}): { messages: MailMessageSummary[]; nextSeq?: number } {
+  const filters = messageFilters(input);
   if (input.beforeSeq !== undefined) {
     filters.push(lt(mailMessages.seq, input.beforeSeq));
   }
@@ -278,16 +305,14 @@ export function listMailMessages(input: {
 export function listMailMessagesAfter(input: {
   mailboxId: string;
   direction?: MailDirection;
+  query?: string;
   afterSeq: number;
   limit: number;
 }): { messages: MailMessageSummary[]; lastSeq: number } {
   const filters = [
-    eq(mailMessages.mailboxId, input.mailboxId),
+    ...messageFilters(input),
     gt(mailMessages.seq, input.afterSeq),
   ];
-  if (input.direction !== undefined) {
-    filters.push(eq(mailMessages.direction, input.direction));
-  }
   const rows = getDb()
     .select(summaryColumns)
     .from(mailMessages)

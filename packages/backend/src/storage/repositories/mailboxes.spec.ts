@@ -98,6 +98,55 @@ describe("mailbox repository", () => {
     expect(second.nextSeq).toBeUndefined();
   });
 
+  test("filters by sender, recipient or subject before paging", () => {
+    const add = (overrides: Partial<MailMessageInsert>) => {
+      const entry = message(overrides);
+      addMailMessage(entry);
+      return entry.id;
+    };
+    const bySubject = add({ subject: "Your ACME code" });
+    add({});
+    const bySender = add({ fromAddress: "no-reply@acme.example" });
+    add({ fromName: null, fromAddress: null });
+    const byRecipient = add({ rcptToJson: ["Acme+1@mbx00001.localhost"] });
+    const byHeader = add({ toJson: ["acme+2@mbx00001.localhost"] });
+
+    const first = listMailMessages({
+      mailboxId: "mbx00001",
+      query: "acme",
+      limit: 3,
+    });
+    expect(first.messages.map(({ id }) => id)).toEqual([
+      byHeader,
+      byRecipient,
+      bySender,
+    ]);
+    const second = listMailMessages({
+      mailboxId: "mbx00001",
+      query: "acme",
+      limit: 3,
+      beforeSeq: first.nextSeq,
+    });
+    expect(second.messages.map(({ id }) => id)).toEqual([bySubject]);
+    expect(second.nextSeq).toBeUndefined();
+
+    const after = listMailMessagesAfter({
+      mailboxId: "mbx00001",
+      query: "ACME+",
+      afterSeq: 0,
+      limit: 1,
+    });
+    expect(after.messages.map(({ id }) => id)).toEqual([byRecipient]);
+    expect(
+      listMailMessagesAfter({
+        mailboxId: "mbx00001",
+        query: "ACME+",
+        afterSeq: after.lastSeq,
+        limit: 1,
+      }).messages.map(({ id }) => id),
+    ).toEqual([byHeader]);
+  });
+
   test("returns only messages after a cursor", () => {
     const seq = addMailMessage(message());
     const later = message();
