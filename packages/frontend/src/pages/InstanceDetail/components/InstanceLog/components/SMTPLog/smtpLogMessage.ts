@@ -1,5 +1,3 @@
-import PostalMime from "postal-mime";
-
 export type SmtpLogParts = { envelope: string; message: string };
 
 export type SmtpLogPreview = { html?: string; text?: string };
@@ -25,6 +23,7 @@ export const splitSmtpLog = (raw: string): SmtpLogParts => {
 export const parseSmtpLogPreview = async (
   raw: string,
 ): Promise<SmtpLogPreview> => {
+  const { default: PostalMime } = await import("postal-mime");
   const email = await PostalMime.parse(splitSmtpLog(raw).message, {
     attachmentEncoding: "arraybuffer",
   });

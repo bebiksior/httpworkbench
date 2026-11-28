@@ -1,12 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import {
-  EmailFrame,
-  hasRemoteContent,
-  sanitizeEmailHtml,
-} from "@/components/EmailFrame";
+import { ref, shallowRef, toRefs, watch } from "vue";
+import { EmailFrame } from "@/components/EmailFrame";
 import { HttpEditor } from "@/components/HttpEditor";
-import { parseSmtpLogPreview, type SmtpLogPreview } from "./smtpLogMessage";
+import { loadSmtpLogRender, type SmtpLogRender } from "./smtpLogRender";
 import type { SmtpLogDisplayMode } from "./useSmtpLogDisplay";
 
 const props = defineProps<{
@@ -14,15 +10,16 @@ const props = defineProps<{
   displayedRaw: string;
   mode: SmtpLogDisplayMode;
 }>();
+const { raw, mode } = toRefs(props);
 
-const preview = ref<SmtpLogPreview>();
-const previewFailed = ref(false);
+const render = shallowRef<SmtpLogRender>();
+const renderFailed = ref(false);
 const allowRemote = ref(false);
 
 watch(
-  () => (props.mode === "html" ? props.raw : undefined),
-  async (raw, _, onCleanup) => {
-    if (raw === undefined) {
+  () => (mode.value === "html" ? raw.value : undefined),
+  async (value, _, onCleanup) => {
+    if (value === undefined) {
       return;
     }
     let cancelled = false;
@@ -30,38 +27,25 @@ watch(
       cancelled = true;
     });
     try {
-      const parsed = await parseSmtpLogPreview(raw);
+      const result = await loadSmtpLogRender(value);
       if (!cancelled) {
-        preview.value = parsed;
-        previewFailed.value = false;
+        render.value = result;
+        renderFailed.value = false;
       }
     } catch {
       if (!cancelled) {
-        previewFailed.value = true;
+        renderFailed.value = true;
       }
     }
   },
   { immediate: true },
-);
-
-const sanitizedHtml = computed(() =>
-  preview.value?.html === undefined
-    ? undefined
-    : sanitizeEmailHtml(preview.value.html),
-);
-
-const showRemoteNotice = computed(
-  () =>
-    !allowRemote.value &&
-    sanitizedHtml.value !== undefined &&
-    hasRemoteContent(`${sanitizedHtml.value.head}${sanitizedHtml.value.body}`),
 );
 </script>
 
 <template>
   <template v-if="mode === 'html'">
     <div
-      v-if="showRemoteNotice"
+      v-if="render?.email?.hasRemoteContent && !allowRemote"
       class="flex items-center justify-between gap-3 border-b border-surface-200 bg-surface-50 px-4 py-1.5 text-xs text-surface-600 dark:border-surface-700 dark:bg-surface-900/40 dark:text-surface-300"
     >
       Remote images are blocked
@@ -74,21 +58,21 @@ const showRemoteNotice = computed(
       </button>
     </div>
     <EmailFrame
-      v-if="sanitizedHtml"
-      :email="sanitizedHtml"
+      v-if="render?.email"
+      :email="render.email"
       :allow-remote="allowRemote"
       fit-content
     />
     <pre
-      v-else-if="preview?.text"
+      v-else-if="render?.text"
       class="max-h-[600px] overflow-auto px-4 py-3 font-sans text-sm leading-relaxed break-words whitespace-pre-wrap text-surface-800 dark:text-surface-100"
-      >{{ preview.text }}</pre>
+      >{{ render.text }}</pre>
     <p
-      v-else-if="preview || previewFailed"
+      v-else-if="render || renderFailed"
       class="px-4 py-3 text-sm text-surface-500 dark:text-surface-400"
     >
       {{
-        previewFailed
+        renderFailed
           ? "Could not parse this message"
           : "This message has no body to render"
       }}

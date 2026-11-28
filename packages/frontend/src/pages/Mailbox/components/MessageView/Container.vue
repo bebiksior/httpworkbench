@@ -12,11 +12,7 @@ import {
   useMailMessage,
   useMessageSource,
 } from "@/queries/domains/useMailboxes";
-import {
-  EmailFrame,
-  hasRemoteContent,
-  sanitizeEmailHtml,
-} from "@/components/EmailFrame";
+import { EmailFrame, useSanitizedEmail } from "@/components/EmailFrame";
 import {
   addressLabel,
   formatSize,
@@ -80,18 +76,13 @@ const { data: source, isLoading: isLoadingSource } = useMessageSource(
   () => mode.value === "source" && message.value?.id === props.messageId,
 );
 
-const sanitizedHtml = computed(() =>
-  message.value?.html === undefined
-    ? undefined
-    : sanitizeEmailHtml(message.value.html),
-);
+const sanitizedHtml = useSanitizedEmail(() => message.value?.html);
 
 const showRemoteNotice = computed(
   () =>
     mode.value === "html" &&
     !allowRemote.value &&
-    sanitizedHtml.value !== undefined &&
-    hasRemoteContent(`${sanitizedHtml.value.head}${sanitizedHtml.value.body}`),
+    sanitizedHtml.value?.hasRemoteContent === true,
 );
 
 const textSegments = computed(() => linkifyText(message.value?.text ?? ""));
@@ -248,7 +239,10 @@ const remove = () => {
       </div>
 
       <div class="relative min-h-0 flex-1 overflow-auto">
-        <div v-if="isLoading" class="space-y-2 px-6 py-5">
+        <div
+          v-if="isLoading || (mode === 'html' && !sanitizedHtml)"
+          class="space-y-2 px-6 py-5"
+        >
           <Skeleton width="90%" height="0.8rem" />
           <Skeleton width="75%" height="0.8rem" />
           <Skeleton width="82%" height="0.8rem" />

@@ -1,30 +1,32 @@
 <script lang="ts">
+import type { SanitizedEmail } from "./sanitizeEmail";
+
 const FIT_MAX_HEIGHT_PX = 600;
-const measuredHeights = new Map<string, number>();
+const measuredHeights = new WeakMap<SanitizedEmail, number>();
 </script>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from "vue";
+import { computed, onBeforeUnmount, ref, toRefs } from "vue";
 import { emailDocument } from "./emailDocument";
-import type { SanitizedEmail } from "./sanitizeEmail";
 
 const props = defineProps<{
   email: SanitizedEmail;
   allowRemote: boolean;
   fitContent?: boolean;
 }>();
+const { email, allowRemote, fitContent } = toRefs(props);
 
-const srcdoc = computed(() => emailDocument(props.email, props.allowRemote));
+const srcdoc = computed(() => emailDocument(email.value, allowRemote.value));
 
 // Measuring needs same-origin access; scripts stay blocked by the sandbox and CSP.
 const sandbox = computed(() =>
-  props.fitContent === true
+  fitContent.value === true
     ? "allow-popups allow-popups-to-escape-sandbox allow-same-origin"
     : "allow-popups allow-popups-to-escape-sandbox",
 );
 
 // Virtualized rows remount often; reuse the last measured height to avoid a jump.
-const height = ref<number | undefined>(measuredHeights.get(srcdoc.value));
+const height = ref<number | undefined>(measuredHeights.get(email.value));
 let observer: ResizeObserver | undefined;
 
 const measure = (frame: HTMLIFrameElement) => {
@@ -33,15 +35,11 @@ const measure = (frame: HTMLIFrameElement) => {
     return;
   }
   height.value = Math.min(root.scrollHeight, FIT_MAX_HEIGHT_PX);
-  measuredHeights.set(srcdoc.value, height.value);
-  const oldest = measuredHeights.keys().next().value;
-  if (measuredHeights.size > 200 && oldest !== undefined) {
-    measuredHeights.delete(oldest);
-  }
+  measuredHeights.set(email.value, height.value);
 };
 
 const onLoad = (event: Event) => {
-  if (props.fitContent !== true) {
+  if (fitContent.value !== true) {
     return;
   }
   const frame = event.target as HTMLIFrameElement;
