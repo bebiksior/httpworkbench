@@ -7,6 +7,7 @@ import Message from "primevue/message";
 import { computed, ref, watch } from "vue";
 import type { ApiKeyScope, CreatedApiKey } from "shared";
 import { useCreateApiKey } from "@/queries/domains/useApiKeys";
+import { getErrorMessage } from "@/utils/error";
 import { scopeOptions } from "../../scopes";
 
 const visible = defineModel<boolean>("visible", { required: true });
@@ -109,8 +110,9 @@ const copyCreatedKey = async () => {
           @close="createApiKeyMutation.reset()"
         >
           {{
-            createApiKeyMutation.error.value?.message ??
-            "Failed to create API key"
+            createApiKeyMutation.error.value === null
+              ? "Failed to create API key"
+              : getErrorMessage(createApiKeyMutation.error.value)
           }}
         </Message>
 

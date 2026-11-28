@@ -10,6 +10,7 @@ import {
   useTestWebhook,
   useUpdateWebhook,
 } from "@/queries/domains/useWebhooks";
+import { getErrorMessage } from "@/utils/error";
 
 const props = defineProps<{
   webhook?: Webhook;
@@ -73,6 +74,15 @@ const placeholders = [
     description: "Inserts the log timestamp in ISO format.",
   },
 ] as const;
+
+const saveErrorMessage = computed(() => {
+  const error = isEditing.value
+    ? updateWebhookMutation.error.value
+    : createWebhookMutation.error.value;
+  return error === null
+    ? `Failed to ${isEditing.value ? "update" : "create"} webhook`
+    : getErrorMessage(error);
+});
 
 const handleSubmit = async () => {
   if (name.value.trim() === "" || url.value.trim() === "") {
@@ -144,8 +154,9 @@ const handleTest = async () => {
       @close="testWebhookMutation.reset()"
     >
       {{
-        testWebhookMutation.error.value?.message ??
-        "Failed to send test notification"
+        testWebhookMutation.error.value === null
+          ? "Failed to send test notification"
+          : getErrorMessage(testWebhookMutation.error.value)
       }}
     </Message>
 
@@ -163,12 +174,7 @@ const handleTest = async () => {
           : createWebhookMutation.reset()
       "
     >
-      {{
-        (isEditing
-          ? updateWebhookMutation.error.value
-          : createWebhookMutation.error.value
-        )?.message ?? `Failed to ${isEditing ? "update" : "create"} webhook`
-      }}
+      {{ saveErrorMessage }}
     </Message>
 
     <div class="flex flex-col gap-2">
