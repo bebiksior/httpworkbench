@@ -34,7 +34,7 @@ type InstanceLogStreamOptions = {
 export const useInstanceLogStream = (
   instanceId: MaybeRefOrGetter<string>,
   detail: MaybeRefOrGetter<InstanceDetailResponse | undefined>,
-  refetch: () => unknown,
+  refetch: () => Promise<{ isSuccess: boolean }>,
   options: InstanceLogStreamOptions = {},
 ) => {
   const resolvedInstanceId = computed(() => toValue(instanceId));
@@ -237,12 +237,15 @@ export const useInstanceLogStream = (
     resyncState = state;
     state.promise = (async () => {
       try {
-        await refetch();
+        const result = await refetch();
         await nextTick();
         const snapshot = toValue(detail);
+        // An unchanged response keeps the same data object, yet it still
+        // replaces logs that no longer reach older pages.
         if (
           generation === state.generation &&
-          snapshot !== previousDetail &&
+          (snapshot !== previousDetail ||
+            (state.replaceSnapshot && result.isSuccess)) &&
           snapshot?.instance.id === resolvedInstanceId.value
         ) {
           state.refreshed = true;

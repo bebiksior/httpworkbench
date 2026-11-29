@@ -83,7 +83,7 @@ const renderer = createRenderer<Record<string, never>, Record<string, never>>({
 let visibilityChangeListener: EventListener | undefined;
 
 const mountStream = (
-  refetch = vi.fn(),
+  refetch = vi.fn(async () => ({ isSuccess: true })),
   options: Parameters<typeof useInstanceLogStream>[3] = {},
 ) => {
   const id = ref("instance-1");
@@ -265,8 +265,8 @@ describe("instance log stream lifecycle", () => {
     let finishCompaction: (() => void) | undefined;
     refetch.mockImplementationOnce(
       () =>
-        new Promise<void>((resolve) => {
-          finishCompaction = resolve;
+        new Promise<{ isSuccess: boolean }>((resolve) => {
+          finishCompaction = () => resolve({ isSuccess: true });
         }),
     );
 
@@ -328,8 +328,8 @@ describe("instance log stream lifecycle", () => {
     let finishRefetch: (() => void) | undefined;
     const refetch = vi.fn(
       () =>
-        new Promise<void>((resolve) => {
-          finishRefetch = resolve;
+        new Promise<{ isSuccess: boolean }>((resolve) => {
+          finishRefetch = () => resolve({ isSuccess: true });
         }),
     );
     const { app, detail, logs } = mountStream(refetch);
@@ -583,6 +583,8 @@ describe("instance log stream lifecycle", () => {
   test.each([
     { arrivesDuringRefetch: false, reading: false },
     { arrivesDuringRefetch: true, reading: false },
+    { arrivesDuringRefetch: false, reading: true },
+    { arrivesDuringRefetch: true, reading: true },
   ])(
     "keeps every log reachable after a reconnect gap (live arrival: $arrivesDuringRefetch, reading: $reading)",
     async ({ arrivesDuringRefetch, reading }) => {
