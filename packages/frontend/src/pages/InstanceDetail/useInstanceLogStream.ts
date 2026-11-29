@@ -57,7 +57,7 @@ export const useInstanceLogStream = (
   let generation = 0;
   let paginationGeneration = 0;
   let hasLoadedOlderPages = false;
-  let heldLogsOverflowed = false;
+  let heldLogsLeaveGap = false;
   // Where older pages start: the end of the recent logs, whatever type they load.
   let baseCursor: string | undefined;
   let resyncState:
@@ -91,7 +91,7 @@ export const useInstanceLogStream = (
     recentLogs.value = next;
     explicitlyLoadedOlderLogs.value = [];
     heldLogs.value = [];
-    heldLogsOverflowed = false;
+    heldLogsLeaveGap = false;
   };
 
   const prependLogs = (logs: readonly Log[], requestCompaction = true) => {
@@ -111,7 +111,7 @@ export const useInstanceLogStream = (
       const held = [...added, ...heldLogs.value];
       for (const log of held.splice(MAX_RETAINED_RECENT_LOGS)) {
         logIds.delete(log.id);
-        heldLogsOverflowed = true;
+        heldLogsLeaveGap = true;
       }
       heldLogs.value = held;
       return;
@@ -140,9 +140,9 @@ export const useInstanceLogStream = (
     }
     heldLogs.value = [];
     commitRecentLogs([...held, ...recentLogs.value], true);
-    if (heldLogsOverflowed) {
-      // The oldest held logs were dropped, leaving a gap below the newest ones.
-      heldLogsOverflowed = false;
+    if (heldLogsLeaveGap) {
+      // Some logs between the held and the recent ones are missing.
+      heldLogsLeaveGap = false;
       needsRetentionSnapshot.value = true;
       void resyncLogs({ replaceSnapshot: true });
     }
@@ -361,6 +361,12 @@ export const useInstanceLogStream = (
     { immediate: true },
   );
 
+  // More logs arrived while disconnected than one snapshot holds, so the
+  // snapshot does not reach down to the logs already shown.
+  const leavesGap = (snapshot: InstanceDetailResponse) =>
+    snapshot.olderLogsCursor !== undefined &&
+    !snapshot.logs.some((log) => logIds.has(log.id));
+
   watch(
     () => toValue(detail),
     (value) => {
@@ -371,6 +377,13 @@ export const useInstanceLogStream = (
         ) {
           replaceLogs(value.logs);
         } else if (streamLogs.value.length === 0) {
+          replaceLogs(value.logs);
+        } else if (leavesGap(value)) {
+          if (options.holdNewLogs?.() === true) {
+            prependLogs(value.logs);
+            heldLogsLeaveGap = true;
+            return;
+          }
           replaceLogs(value.logs);
         } else {
           prependLogs(value.logs);

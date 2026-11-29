@@ -435,6 +435,122 @@ describe("instance log stream lifecycle", () => {
     app.unmount();
   });
 
+  const logRange = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, index) => ({
+      ...log,
+      id: `log-${from + index}`,
+    }));
+  const newestFirstIds = (from: number, to: number) =>
+    logRange(from, to)
+      .map(({ id }) => id)
+      .reverse();
+  const instance: InstanceDetailResponse["instance"] = {
+    id: "instance-1",
+    ownerId: "owner",
+    createdAt: 1,
+    webhookIds: [],
+    public: false,
+    locked: false,
+    routes: [],
+    raw: "HTTP/1.1 200 OK\r\n\r\nok",
+  };
+  const reconnect = async () => {
+    FakeWebSocket.instances.at(-1)?.close();
+    vi.advanceTimersByTime(250);
+    await FakeWebSocket.instances.at(-1)?.open();
+    await nextTick();
+  };
+
+  test("replaces loaded history when a reconnect snapshot no longer reaches it", async () => {
+    const loadOlderPage = vi.fn(async (cursor: string) =>
+      cursor === "before-101"
+        ? { logs: logRange(1, 100) }
+        : { logs: logRange(201, 300), olderLogsCursor: "before-201" },
+    );
+    const refetch = vi.fn();
+    const { app, detail, logs, stream } = mountStream(refetch, {
+      loadOlderPage,
+    });
+    detail.value = {
+      instance,
+      logs: logRange(101, 200),
+      olderLogsCursor: "before-101",
+    };
+    await nextTick();
+    await FakeWebSocket.instances[0]?.open();
+    await stream()?.loadOlder();
+    expect(logs()?.value.map(({ id }) => id)).toEqual(newestFirstIds(1, 200));
+    expect(stream()?.hasOlderLogs.value).toBe(false);
+
+    refetch.mockImplementation(() => {
+      detail.value = {
+        instance,
+        logs: logRange(301, 400),
+        olderLogsCursor: "before-301",
+      };
+    });
+    await reconnect();
+
+    expect(logs()?.value.map(({ id }) => id)).toEqual(newestFirstIds(301, 400));
+    expect(stream()?.hasOlderLogs.value).toBe(true);
+    await stream()?.loadOlder();
+    expect(loadOlderPage).toHaveBeenLastCalledWith("before-301", undefined);
+    expect(logs()?.value.map(({ id }) => id)).toEqual(newestFirstIds(201, 400));
+    app.unmount();
+  });
+
+  test("holds a reconnect snapshot that no longer reaches the logs being read", async () => {
+    const reading = ref(false);
+    const loadOlderPage = vi.fn(async () => ({ logs: logRange(1, 100) }));
+    const refetch = vi.fn();
+    const { app, detail, logs, stream } = mountStream(refetch, {
+      loadOlderPage,
+      holdNewLogs: () => reading.value,
+    });
+    detail.value = {
+      instance,
+      logs: logRange(101, 200),
+      olderLogsCursor: "before-101",
+    };
+    await nextTick();
+    await FakeWebSocket.instances[0]?.open();
+    reading.value = true;
+    await nextTick();
+
+    refetch.mockImplementation(() => {
+      detail.value = {
+        instance,
+        logs: logRange(301, 400),
+        olderLogsCursor: "before-301",
+      };
+    });
+    await reconnect();
+
+    expect(logs()?.value.map(({ id }) => id)).toEqual(newestFirstIds(101, 200));
+    expect(stream()?.heldLogs.value.map(({ id }) => id)).toEqual(
+      newestFirstIds(301, 400),
+    );
+    await stream()?.loadOlder();
+    expect(loadOlderPage).toHaveBeenCalledWith("before-101", undefined);
+
+    refetch.mockImplementation(() => {
+      detail.value = {
+        instance,
+        logs: logRange(311, 410),
+        olderLogsCursor: "before-311",
+      };
+    });
+    reading.value = false;
+    await nextTick();
+    await nextTick();
+    await nextTick();
+
+    expect(logs()?.value.map(({ id }) => id)).toEqual(newestFirstIds(311, 410));
+    expect(stream()?.heldLogs.value).toEqual([]);
+    expect(stream()?.hasOlderLogs.value).toBe(true);
+    app.unmount();
+  });
+
   test("clears loaded history when an empty detail snapshot arrives", async () => {
     const { app, detail, logs } = mountStream();
     detail.value = {
