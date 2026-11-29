@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from "vue-router";
 import { config } from "@/config";
 import { loadInstanceDetailPage } from "@/pages/InstanceDetail/load";
 import { useAuthStore } from "@/stores/auth";
+import { createListQueryMemory } from "@/utils/listQueryMemory";
 
 const AuthenticatedLayout = () =>
   import("@/layouts/AuthenticatedLayout").then(
@@ -43,7 +44,7 @@ const router = createRouter({
           path: "",
           name: "home",
           component: Home,
-          meta: { requiresSession: true },
+          meta: { requiresSession: true, remembersQuery: true },
         },
         {
           path: "settings",
@@ -66,7 +67,11 @@ const router = createRouter({
           path: "mail",
           name: "mailboxes",
           component: Mailboxes,
-          meta: { requiresUser: true, requiresMail: true },
+          meta: {
+            requiresUser: true,
+            requiresMail: true,
+            remembersQuery: true,
+          },
         },
         {
           path: "mail/:id",
@@ -96,7 +101,9 @@ const router = createRouter({
   ],
 });
 
-router.beforeEach(async (to) => {
+const listQueryMemory = createListQueryMemory();
+
+router.beforeEach(async (to, from) => {
   const authStore = useAuthStore();
 
   if (!authStore.isInitialized) {
@@ -131,6 +138,12 @@ router.beforeEach(async (to) => {
   if (requiresGuest && authStore.hasSession) {
     return { name: "home" };
   }
+
+  return listQueryMemory.restore(to, from);
+});
+
+router.afterEach((to, _from, failure) => {
+  if (failure === undefined) listQueryMemory.remember(to);
 });
 
 export default router;
