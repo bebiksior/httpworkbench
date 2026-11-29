@@ -75,9 +75,9 @@ const handleMouseLeave = (event: MouseEvent) => {
     @mouseleave="handleMouseLeave"
   >
     <div
-      class="flex items-center justify-between gap-2 border-b border-surface-200 bg-surface-50 px-3 py-2 text-xs text-surface-700 dark:border-surface-700 dark:bg-surface-900/50 dark:text-surface-400 sm:px-4 sm:py-3"
+      class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b border-surface-200 bg-surface-50 px-3 py-2 text-xs text-surface-700 dark:border-surface-700 dark:bg-surface-900/50 dark:text-surface-400 sm:px-4 sm:py-3"
     >
-      <div class="flex min-w-0 flex-1 items-center gap-2">
+      <div class="flex min-w-24 flex-1 items-center gap-2">
         <span
           class="shrink-0 rounded border px-1.5 py-0.5 font-semibold leading-none"
           :class="badgeClass"
@@ -107,41 +107,42 @@ const handleMouseLeave = (event: MouseEvent) => {
         </span>
       </div>
       <div
-        class="flex min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap text-right"
+        class="ml-auto flex min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap text-right"
       >
         <span>{{ formattedTimestamp }}</span>
-        <span class="text-surface-500 dark:text-surface-500">•</span>
+        <span
+          class="hidden text-surface-500 dark:text-surface-500 min-[420px]:inline"
+          >•</span
+        >
         <span
           class="hidden text-surface-600 dark:text-surface-500 min-[420px]:inline"
           :title="absoluteTimestamp"
           >{{ absoluteTimestamp }}</span
         >
-        <template v-if="log.type === 'smtp'">
-          <span class="text-surface-500 dark:text-surface-500">•</span>
-          <div
-            class="flex rounded-md bg-surface-200/70 p-0.5 dark:bg-surface-900/60"
-            role="tablist"
-            aria-label="SMTP view"
-          >
-            <button
-              v-for="entry in smtpLogDisplayModes"
-              :key="entry.id"
-              type="button"
-              role="tab"
-              :aria-selected="smtpDisplayMode === entry.id"
-              :title="entry.title"
-              class="h-5 cursor-pointer rounded px-2 text-[11px] font-medium leading-none transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-primary"
-              :class="
-                smtpDisplayMode === entry.id
-                  ? 'bg-white text-surface-900 shadow-sm dark:bg-surface-700 dark:text-surface-0'
-                  : 'text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-0'
-              "
-              @click.stop="setSmtpDisplayMode(entry.id)"
-            >
-              {{ entry.label }}
-            </button>
-          </div>
-        </template>
+      </div>
+      <div
+        v-if="log.type === 'smtp'"
+        class="ml-auto flex rounded-md bg-surface-200/70 p-0.5 dark:bg-surface-900/60"
+        role="tablist"
+        aria-label="SMTP view"
+      >
+        <button
+          v-for="entry in smtpLogDisplayModes"
+          :key="entry.id"
+          type="button"
+          role="tab"
+          :aria-selected="smtpDisplayMode === entry.id"
+          :title="entry.title"
+          class="h-8 cursor-pointer rounded px-2 text-[11px] sm:h-5 font-medium leading-none transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-primary"
+          :class="
+            smtpDisplayMode === entry.id
+              ? 'bg-white text-surface-900 shadow-sm dark:bg-surface-700 dark:text-surface-0'
+              : 'text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-0'
+          "
+          @click.stop="setSmtpDisplayMode(entry.id)"
+        >
+          {{ entry.label }}
+        </button>
       </div>
     </div>
     <div class="p-0">
