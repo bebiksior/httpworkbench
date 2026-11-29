@@ -32,7 +32,20 @@ export class SmtpConnectionError extends Error {}
 
 // Once the end of data is sent the server may already have queued the
 // message, so losing its reply must not lead to sending the message again.
-export class SmtpUnknownOutcomeError extends Error {}
+export class SmtpUnknownOutcomeError extends Error {
+  readonly rejected: SmtpDeliveryResult["rejected"];
+  readonly unconfirmed: string[];
+
+  constructor(
+    message: string,
+    rejected: SmtpDeliveryResult["rejected"],
+    unconfirmed: string[],
+  ) {
+    super(message);
+    this.rejected = rejected;
+    this.unconfirmed = unconfirmed;
+  }
+}
 
 const maxReplyBufferBytes = 64 * 1024;
 
@@ -336,6 +349,8 @@ export const sendSmtp = async (
       const reason = error instanceof Error ? error.message : "No reply";
       throw new SmtpUnknownOutcomeError(
         `${reason} after the message was sent; it may still be delivered`,
+        rejected,
+        accepted,
       );
     });
     if (dataReply.code !== 250) {

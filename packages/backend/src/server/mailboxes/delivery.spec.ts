@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { createServer } from "node:net";
 import {
+  sendSmtp,
   SmtpConnectionError,
   SmtpUnknownOutcomeError,
   type SmtpClientOptions,
@@ -113,28 +115,101 @@ describe("deliverMail", () => {
   });
 
   test("does not try the next MX host once the message may have been queued", async () => {
+    const server = createServer((socket) => {
+      let inData = false;
+      socket.write("220 drop.test\r\n");
+      socket.on("data", (chunk) => {
+        const text = chunk.toString();
+        if (inData) {
+          if (text.endsWith("\r\n.\r\n")) {
+            socket.destroy();
+          }
+        } else if (text.startsWith("RCPT TO:<gone@target.com>")) {
+          socket.write("550 5.1.1 No such user\r\n");
+        } else if (text.startsWith("DATA")) {
+          inData = true;
+          socket.write("354 Go ahead\r\n");
+        } else {
+          socket.write("250 OK\r\n");
+        }
+      });
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    const address = server.address();
+    const port =
+      typeof address === "object" && address !== null ? address.port : 0;
     const { attempts, deps } = createDeps();
-    deps.send = async (options) => {
+    const errors: unknown[] = [];
+    deps.send = async (options, mail) => {
       attempts.push(options);
+      return sendSmtp({ ...options, address: "127.0.0.1", port }, mail).catch(
+        (error: unknown) => {
+          errors.push(error);
+          throw error;
+        },
+      );
+    };
+
+    try {
+      const result = await deliverMail(
+        config,
+        envelope(["victim@target.com", "gone@target.com"]),
+        deps,
+      );
+
+      expect(attempts.map(({ host }) => host)).toEqual(["mx1.target.com"]);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toBeInstanceOf(SmtpUnknownOutcomeError);
+      expect(result).toEqual({
+        accepted: [],
+        rejected: [
+          { address: "gone@target.com", error: "550 5.1.1 No such user" },
+          {
+            address: "victim@target.com",
+            error:
+              "mx1.target.com: Connection closed after the message was sent; it may still be delivered",
+          },
+        ],
+      });
+    } finally {
+      server.close();
+    }
+  });
+
+  test("keeps relay rejections from before the data when the outcome is unknown", async () => {
+    const { deps } = createDeps();
+    deps.send = async () => {
       throw new SmtpUnknownOutcomeError(
-        "Connection lost after the message was sent; it may still be delivered",
+        "Connection closed after the message was sent; it may still be delivered",
+        [{ address: "gone@target.com", error: "550 No such user" }],
+        ["victim@target.com"],
       );
     };
 
     const result = await deliverMail(
-      config,
-      envelope(["victim@target.com"]),
+      {
+        ...config,
+        relay: {
+          name: "Relay",
+          host: "relay.example.com",
+          port: 587,
+          secure: false,
+        },
+      },
+      envelope(["victim@target.com", "gone@target.com"]),
       deps,
     );
 
-    expect(attempts.map(({ host }) => host)).toEqual(["mx1.target.com"]);
     expect(result).toEqual({
       accepted: [],
       rejected: [
+        { address: "gone@target.com", error: "Relay: 550 No such user" },
         {
           address: "victim@target.com",
           error:
-            "mx1.target.com: Connection lost after the message was sent; it may still be delivered",
+            "Relay: Connection closed after the message was sent; it may still be delivered",
         },
       ],
     });

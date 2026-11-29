@@ -223,7 +223,7 @@ describe("sendSmtp", () => {
     }
   });
 
-  test("reports an unknown outcome when the connection drops after the data", async () => {
+  test("reports an unknown outcome only for recipients accepted before the connection drops after the data", async () => {
     let receivedData = "";
     const server = createServer((socket) => {
       let inData = false;
@@ -239,6 +239,8 @@ describe("sendSmtp", () => {
         }
         if (text.startsWith("EHLO")) {
           socket.write("250 drop.test\r\n");
+        } else if (text.startsWith("RCPT TO:<gone@y.z>")) {
+          socket.write("550 5.1.1 No such user\r\n");
         } else if (text.startsWith("DATA")) {
           inData = true;
           socket.write("354 Go ahead\r\n");
@@ -265,12 +267,18 @@ describe("sendSmtp", () => {
           timeoutMs: 2000,
           deadlineMs: 5000,
         },
-        { from: "a@b.c", to: ["x@y.z"], data: "hello" },
+        { from: "a@b.c", to: ["x@y.z", "gone@y.z"], data: "hello" },
       ).catch((caught: unknown) => caught);
 
       expect(receivedData).toBe("hello\r\n.\r\n");
       expect(error).toBeInstanceOf(SmtpUnknownOutcomeError);
       expect(error).not.toBeInstanceOf(SmtpConnectionError);
+      expect(error).toMatchObject({
+        message:
+          "Connection closed after the message was sent; it may still be delivered",
+        rejected: [{ address: "gone@y.z", error: "550 5.1.1 No such user" }],
+        unconfirmed: ["x@y.z"],
+      });
     } finally {
       server.close();
     }

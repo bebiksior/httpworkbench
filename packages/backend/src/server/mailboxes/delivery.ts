@@ -94,6 +94,17 @@ const rejectAll = (
   rejected: recipients.map((address) => ({ address, error })),
 });
 
+const unknownOutcome = (
+  error: SmtpUnknownOutcomeError,
+  message: string,
+): SmtpDeliveryResult => ({
+  accepted: [],
+  rejected: [
+    ...error.rejected,
+    ...error.unconfirmed.map((address) => ({ address, error: message })),
+  ],
+});
+
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Delivery failed";
 
@@ -113,7 +124,9 @@ const attempt = async (
   try {
     return await deps.send(options, envelope);
   } catch (error) {
-    return rejectAll(envelope.to, errorMessage(error));
+    return error instanceof SmtpUnknownOutcomeError
+      ? unknownOutcome(error, error.message)
+      : rejectAll(envelope.to, errorMessage(error));
   }
 };
 
@@ -182,7 +195,7 @@ const deliverToDomain = async (
       );
     } catch (error) {
       if (error instanceof SmtpUnknownOutcomeError) {
-        return rejectAll(envelope.to, `${host}: ${error.message}`);
+        return unknownOutcome(error, `${host}: ${error.message}`);
       }
       if (!(error instanceof SmtpConnectionError)) {
         return rejectAll(envelope.to, errorMessage(error));
