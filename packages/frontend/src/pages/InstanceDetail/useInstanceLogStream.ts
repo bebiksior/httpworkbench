@@ -362,10 +362,21 @@ export const useInstanceLogStream = (
   );
 
   // More logs arrived while disconnected than one snapshot holds, so the
-  // snapshot does not reach down to the logs already shown.
-  const leavesGap = (snapshot: InstanceDetailResponse) =>
-    snapshot.olderLogsCursor !== undefined &&
-    !snapshot.logs.some((log) => logIds.has(log.id));
+  // snapshot does not reach down to the logs already shown. Logs streamed
+  // since the resync began are newer than the gap and do not bridge it.
+  const leavesGap = (snapshot: InstanceDetailResponse) => {
+    if (snapshot.olderLogsCursor === undefined) {
+      return false;
+    }
+    const streamedDuringResync = new Set(
+      resyncState?.generation === generation
+        ? resyncState.logs.map((log) => log.id)
+        : [],
+    );
+    return !snapshot.logs.some(
+      (log) => logIds.has(log.id) && !streamedDuringResync.has(log.id),
+    );
+  };
 
   watch(
     () => toValue(detail),

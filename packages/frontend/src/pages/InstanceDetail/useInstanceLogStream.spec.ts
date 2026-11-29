@@ -551,6 +551,90 @@ describe("instance log stream lifecycle", () => {
     app.unmount();
   });
 
+  const SNAPSHOT_SIZE = 100;
+  // Answers like the API, and like TanStack Query keeps the same data object
+  // when a refetch returns what it already had.
+  const createLogServer = (newest: number) => {
+    const server = { newest };
+    const snapshot = (): InstanceDetailResponse => {
+      const from = Math.max(1, server.newest - SNAPSHOT_SIZE + 1);
+      return {
+        instance,
+        logs: logRange(from, server.newest),
+        olderLogsCursor: from > 1 ? `before-${from}` : undefined,
+      };
+    };
+    const loadOlderPage = vi.fn(async (cursor: string) => {
+      const before = Number(cursor.slice("before-".length));
+      const from = Math.max(1, before - SNAPSHOT_SIZE);
+      return {
+        logs: logRange(from, before - 1),
+        olderLogsCursor: from > 1 ? `before-${from}` : undefined,
+      };
+    });
+    return { server, snapshot, loadOlderPage };
+  };
+  const settle = async () => {
+    for (let index = 0; index < 10; index += 1) {
+      await nextTick();
+    }
+  };
+
+  test.each([
+    { arrivesDuringRefetch: false, reading: false },
+    { arrivesDuringRefetch: true, reading: false },
+  ])(
+    "keeps every log reachable after a reconnect gap (live arrival: $arrivesDuringRefetch, reading: $reading)",
+    async ({ arrivesDuringRefetch, reading }) => {
+      const { server, snapshot, loadOlderPage } = createLogServer(200);
+      const isReading = ref(false);
+      let lastNewest = 0;
+      const refetch = vi.fn(async () => {
+        if (arrivesDuringRefetch && server.newest > lastNewest) {
+          FakeWebSocket.instances
+            .at(-1)
+            ?.message(
+              JSON.stringify(logRange(server.newest, server.newest)[0]),
+            );
+        }
+        if (server.newest !== lastNewest) {
+          lastNewest = server.newest;
+          detail.value = snapshot();
+        }
+        return { isSuccess: true };
+      });
+      const { app, detail, logs, stream } = mountStream(refetch, {
+        loadOlderPage,
+        holdNewLogs: () => isReading.value,
+      });
+      await nextTick();
+      await FakeWebSocket.instances[0]?.open();
+      await settle();
+      await stream()?.loadOlder();
+      expect(logs()?.value.map(({ id }) => id)).toEqual(newestFirstIds(1, 200));
+      expect(stream()?.hasOlderLogs.value).toBe(false);
+
+      isReading.value = reading;
+      await nextTick();
+      server.newest = 400;
+      await reconnect();
+      await settle();
+      isReading.value = false;
+      await settle();
+
+      for (
+        let page = 0;
+        page < 10 && stream()?.hasOlderLogs.value === true;
+        page += 1
+      ) {
+        await stream()?.loadOlder();
+      }
+      expect(stream()?.heldLogs.value).toEqual([]);
+      expect(logs()?.value.map(({ id }) => id)).toEqual(newestFirstIds(1, 400));
+      app.unmount();
+    },
+  );
+
   test("clears loaded history when an empty detail snapshot arrives", async () => {
     const { app, detail, logs } = mountStream();
     detail.value = {
