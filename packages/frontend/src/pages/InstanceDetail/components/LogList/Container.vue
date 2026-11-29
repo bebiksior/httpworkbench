@@ -146,7 +146,7 @@ const measureRow = (el: unknown) => {
 
 const redirectWheelToList = (event: WheelEvent) => {
   const target = event.target as HTMLElement | null;
-  const editor = target?.closest(".cm-editor");
+  const editor = target?.closest(".cm-editor, .http-editor-preview");
   if (editor === null || editor === undefined) {
     return;
   }

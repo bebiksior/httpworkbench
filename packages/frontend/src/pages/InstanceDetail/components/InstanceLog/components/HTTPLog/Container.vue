@@ -12,6 +12,7 @@ defineProps<{
     :model-value="log.raw"
     syntax="request"
     readonly
+    deferred
     auto-height
     max-height="600px"
   />

@@ -1,13 +1,16 @@
 <script setup lang="ts">
+import { indentWithTab } from "@codemirror/commands";
+import { indentUnit } from "@codemirror/language";
 import {
+  Compartment,
   EditorSelection,
-  Transaction,
-  type EditorState,
+  EditorState,
+  type Extension,
 } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
-import { EditorView, type ViewUpdate } from "@codemirror/view";
-import { computed, nextTick, ref, toRefs, watch } from "vue";
-import { Codemirror } from "vue-codemirror";
+import { EditorView, keymap } from "@codemirror/view";
+import { basicSetup } from "codemirror";
+import { computed, onBeforeUnmount, onMounted, ref, toRefs, watch } from "vue";
 import { useThemeStore } from "@/stores/theme";
 import { getEditorLanguageExtension, type EditorSyntax } from "./language";
 import { httpEditorExtensions } from "./extensions";
@@ -15,6 +18,8 @@ import { disableGrammarlyExtension } from "./extensions/disableGrammarly";
 import { readonlyEditorExtensions } from "./extensions/readonly";
 import { createSaveKeymap } from "./extensions/saveKeymap";
 import { oneLight } from "./extensions/lightTheme";
+import { sizingTheme } from "./sizingTheme";
+import TextPreview from "./TextPreview.vue";
 
 const themeStore = useThemeStore();
 
@@ -28,6 +33,9 @@ const props = defineProps<{
   syntax?: EditorSyntax;
   ariaLabel?: string;
   flush?: boolean;
+  // Shows plain text until the editor is hovered, focused or settles in view,
+  // so long lists of read-only editors scroll without mounting each one.
+  deferred?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -44,131 +52,120 @@ const {
   isDirty,
   syntax,
   ariaLabel,
+  deferred,
 } = toRefs(props);
-const editorView = ref<EditorView>();
-const preservedSelection = ref<EditorSelection>();
 
-const handleSave = () => {
-  emit("save");
-};
+const saveKeymap = createSaveKeymap({
+  onSave: () => emit("save"),
+  canSave: () => isDirty.value ?? true,
+});
 
 const extensions = computed(() => {
-  const editorTheme = themeStore.mode === "dark" ? oneDark : oneLight;
-  const exts = [
+  const exts: Extension[] = [
     getEditorLanguageExtension(syntax.value),
-    editorTheme,
-    EditorView.lineWrapping,
-    disableGrammarlyExtension,
+    themeStore.mode === "dark" ? oneDark : oneLight,
+    sizingTheme({
+      autoHeight: autoHeight.value ?? false,
+      maxHeight: maxHeight.value,
+      height: height.value,
+    }),
   ];
   if (ariaLabel.value !== undefined) {
     exts.push(
       EditorView.contentAttributes.of({ "aria-label": ariaLabel.value }),
     );
   }
-  if (!readonly.value) {
-    exts.push(...httpEditorExtensions);
-    exts.push(
-      createSaveKeymap({
-        onSave: handleSave,
-        canSave: () => isDirty.value ?? true,
-      }),
-    );
-  }
   if (readonly.value) {
     exts.push(...readonlyEditorExtensions);
-  }
-  if (height.value !== undefined) {
-    exts.push(
-      EditorView.theme({
-        "&": { height: height.value },
-        ".cm-scroller": { overflow: "auto" },
-      }),
-    );
-  } else if (maxHeight.value !== undefined) {
-    exts.push(
-      EditorView.theme({
-        "&": { maxHeight: maxHeight.value },
-        ".cm-scroller": { overflow: "auto" },
-      }),
-    );
+  } else {
+    exts.push(...httpEditorExtensions, saveKeymap);
   }
   return exts;
 });
 
-const handleChange = (value: string) => {
-  emit("update:modelValue", value);
-};
+const container = ref<HTMLElement>();
+const configuration = new Compartment();
+let view: EditorView | undefined;
+const isEditorMounted = ref(false);
 
-const handleReady = ({ view }: { view: EditorView; state: EditorState }) => {
-  editorView.value = view;
-  preservedSelection.value = view.state.selection;
-};
-
-const isExternalDocumentSync = (update: ViewUpdate) => {
-  return (
-    update.docChanged &&
-    update.transactions.every(
-      (transaction) =>
-        transaction.annotation(Transaction.userEvent) === undefined,
-    )
-  );
-};
-
-const handleUpdate = (update: ViewUpdate) => {
-  if (isExternalDocumentSync(update)) {
+const mountEditor = (focus = false) => {
+  if (view !== undefined) {
     return;
   }
-
-  preservedSelection.value = update.state.selection;
-};
-
-const restoreSelection = (view: EditorView, selection: EditorSelection) => {
-  const docLength = view.state.doc.length;
-  const clipPosition = (position: number) => Math.min(position, docLength);
-  const ranges = selection.ranges.map((range) =>
-    EditorSelection.range(clipPosition(range.anchor), clipPosition(range.head)),
-  );
-
-  view.dispatch({
-    selection: EditorSelection.create(ranges, selection.mainIndex),
+  view = new EditorView({
+    state: EditorState.create({
+      doc: modelValue.value,
+      extensions: [
+        basicSetup,
+        EditorView.lineWrapping,
+        disableGrammarlyExtension,
+        configuration.of(extensions.value),
+        keymap.of([indentWithTab]),
+        EditorState.tabSize.of(2),
+        indentUnit.of("  "),
+        EditorView.updateListener.of((update) => {
+          if (!update.docChanged) {
+            return;
+          }
+          const value = update.state.doc.toString();
+          if (value !== modelValue.value) {
+            emit("update:modelValue", value);
+          }
+        }),
+      ],
+    }),
   });
+  // Attached only after construction: setting contenteditable on a connected
+  // element makes Chrome restyle it synchronously.
+  container.value?.append(view.dom);
+  isEditorMounted.value = true;
+  if (focus) {
+    view.contentDOM.focus();
+  }
 };
 
-watch(modelValue, async () => {
-  const view = editorView.value;
-  const selection = preservedSelection.value;
-  if (view === undefined || selection === undefined || !view.hasFocus) {
-    return;
+onMounted(() => {
+  if (!deferred.value) {
+    mountEditor();
   }
-
-  await nextTick();
-  if (view.state.doc.toString() !== modelValue.value) {
-    return;
-  }
-
-  restoreSelection(view, selection);
 });
 
-const editorStyle = computed(() => {
-  if (height.value !== undefined) {
-    return {};
+onBeforeUnmount(() => {
+  view?.destroy();
+  view = undefined;
+});
+
+watch(extensions, (value) => {
+  view?.dispatch({ effects: configuration.reconfigure(value) });
+});
+
+const clipSelection = (selection: EditorSelection, length: number) =>
+  EditorSelection.create(
+    selection.ranges.map((range) =>
+      EditorSelection.range(
+        Math.min(range.anchor, length),
+        Math.min(range.head, length),
+      ),
+    ),
+    selection.mainIndex,
+  );
+
+watch(modelValue, (value) => {
+  if (view === undefined || value === view.state.doc.toString()) {
+    return;
   }
-
-  const style: Record<string, string> = {
-    height: autoHeight.value ? "auto" : "100%",
-    minHeight: autoHeight.value ? "50px" : "200px",
-  };
-
-  if (maxHeight.value !== undefined) {
-    style.maxHeight = maxHeight.value;
-  }
-
-  return style;
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: value },
+    selection: view.hasFocus
+      ? clipSelection(view.state.selection, value.length)
+      : undefined,
+  });
 });
 </script>
 
 <template>
   <div
+    ref="container"
     class="http-editor overflow-hidden"
     :class="[
       { 'h-full': !autoHeight && height === undefined },
@@ -177,15 +174,11 @@ const editorStyle = computed(() => {
         : 'rounded-md border border-surface-200 transition-colors focus-within:border-surface-400 dark:border-surface-700 dark:focus-within:border-surface-500',
     ]"
   >
-    <Codemirror
-      :model-value="modelValue"
-      :extensions="extensions"
-      :style="editorStyle"
-      :indent-with-tab="true"
-      :tab-size="2"
-      @ready="handleReady"
-      @update="handleUpdate"
-      @update:modelValue="handleChange"
+    <TextPreview
+      v-if="deferred && !isEditorMounted"
+      :text="modelValue"
+      :max-height="maxHeight"
+      @upgrade="mountEditor"
     />
   </div>
 </template>
@@ -197,20 +190,24 @@ const editorStyle = computed(() => {
 .http-editor .cm-scroller {
   font-family: "Menlo", "Monaco", "Courier New", monospace;
 }
-.http-editor .cm-scroller::-webkit-scrollbar {
+.http-editor .cm-scroller::-webkit-scrollbar,
+.http-editor-preview::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
-.http-editor .cm-scroller::-webkit-scrollbar-thumb {
+.http-editor .cm-scroller::-webkit-scrollbar-thumb,
+.http-editor-preview::-webkit-scrollbar-thumb {
   background-color: rgba(120, 120, 135, 0.45);
   border-radius: 9999px;
   border: 2px solid transparent;
   background-clip: padding-box;
 }
-.http-editor .cm-scroller::-webkit-scrollbar-thumb:hover {
+.http-editor .cm-scroller::-webkit-scrollbar-thumb:hover,
+.http-editor-preview::-webkit-scrollbar-thumb:hover {
   background-color: rgba(120, 120, 135, 0.7);
 }
-.http-editor .cm-scroller::-webkit-scrollbar-track {
+.http-editor .cm-scroller::-webkit-scrollbar-track,
+.http-editor-preview::-webkit-scrollbar-track {
   background: transparent;
 }
 .cm-inline-hint {

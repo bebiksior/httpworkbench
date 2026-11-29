@@ -60,6 +60,7 @@
         "@ai-sdk/vue": "^4.0.66",
         "@ai-sdk/xai": "^4.0.39",
         "@codemirror/autocomplete": "^6.20.1",
+        "@codemirror/commands": "^6.10.3",
         "@codemirror/lang-html": "^6.4.11",
         "@codemirror/lang-javascript": "^6.2.4",
         "@codemirror/lang-json": "^6.0.2",
