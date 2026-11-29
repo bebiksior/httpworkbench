@@ -1,12 +1,7 @@
 <script setup lang="ts">
 import { indentWithTab } from "@codemirror/commands";
 import { indentUnit } from "@codemirror/language";
-import {
-  Compartment,
-  EditorSelection,
-  EditorState,
-  type Extension,
-} from "@codemirror/state";
+import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
@@ -18,6 +13,7 @@ import { disableGrammarlyExtension } from "./extensions/disableGrammarly";
 import { readonlyEditorExtensions } from "./extensions/readonly";
 import { createSaveKeymap } from "./extensions/saveKeymap";
 import { oneLight } from "./extensions/lightTheme";
+import { replaceDocument } from "./replaceDocument";
 import { sizingTheme } from "./sizingTheme";
 import TextPreview from "./TextPreview.vue";
 
@@ -139,27 +135,14 @@ watch(extensions, (value) => {
   view?.dispatch({ effects: configuration.reconfigure(value) });
 });
 
-const clipSelection = (selection: EditorSelection, length: number) =>
-  EditorSelection.create(
-    selection.ranges.map((range) =>
-      EditorSelection.range(
-        Math.min(range.anchor, length),
-        Math.min(range.head, length),
-      ),
-    ),
-    selection.mainIndex,
-  );
-
 watch(modelValue, (value) => {
-  if (view === undefined || value === view.state.doc.toString()) {
+  if (view === undefined) {
     return;
   }
-  view.dispatch({
-    changes: { from: 0, to: view.state.doc.length, insert: value },
-    selection: view.hasFocus
-      ? clipSelection(view.state.selection, value.length)
-      : undefined,
-  });
+  const replacement = replaceDocument(view.state, value, view.hasFocus);
+  if (replacement !== undefined) {
+    view.dispatch(replacement);
+  }
 });
 </script>
 
