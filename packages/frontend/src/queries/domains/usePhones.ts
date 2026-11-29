@@ -26,21 +26,26 @@ export const usePhones = (enabled: MaybeRefOrGetter<boolean>) =>
     enabled: computed(() => toValue(enabled)),
   });
 
+// Each fetch is a live provider call, so a prefetched list counts as fresh
+// until the next poll would have fetched it.
+const phoneSmsQuery = (id: string) => ({
+  queryKey: queryKeys.phones.sms(id),
+  queryFn: () => phonesApi.getSms(id),
+  staleTime: SMS_REFETCH_INTERVAL_MS,
+});
+
 export const usePhoneSms = (id: MaybeRefOrGetter<string | undefined>) =>
-  useQuery({
-    queryKey: computed(() => queryKeys.phones.sms(toValue(id) ?? "")),
-    queryFn: () => phonesApi.getSms(toValue(id) ?? ""),
-    enabled: computed(() => toValue(id) !== undefined),
-    refetchInterval: SMS_REFETCH_INTERVAL_MS,
-  });
+  useQuery(
+    computed(() => ({
+      ...phoneSmsQuery(toValue(id) ?? ""),
+      enabled: toValue(id) !== undefined,
+      refetchInterval: SMS_REFETCH_INTERVAL_MS,
+    })),
+  );
 
 export const usePrefetchPhoneSms = () => {
   const queryClient = useQueryClient();
-  return (id: string) =>
-    queryClient.prefetchQuery({
-      queryKey: queryKeys.phones.sms(id),
-      queryFn: () => phonesApi.getSms(id),
-    });
+  return (id: string) => queryClient.prefetchQuery(phoneSmsQuery(id));
 };
 
 export const useUpdatePhoneNotes = () => {

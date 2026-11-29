@@ -4,6 +4,8 @@ import { createApp, effectScope } from "vue";
 import { afterEach, expect, test, vi } from "vitest";
 import { phonesApi } from "@/api/domains/phones";
 import { ApiError } from "@/api/errors";
+import { usePhoneSms } from "@/queries/domains/usePhones";
+import { queryKeys } from "@/queries/keys";
 
 const route = vi.hoisted(() => ({ query: {} as Record<string, string> }));
 
@@ -65,6 +67,27 @@ test("providers, numbers and a linked number's SMS are requested at once and the
   expect(getSms).toHaveBeenCalledWith("p1");
   expect(page.selected.value).toEqual(phone);
   providers.resolve([]);
+});
+
+test("a linked number's SMS fetched before the numbers load is not fetched again when its list mounts", async () => {
+  route.query = { phone: "p1" };
+  vi.spyOn(phonesApi, "getProviders").mockResolvedValue([]);
+  const numbers = pending<Phone[]>();
+  vi.spyOn(phonesApi, "getAll").mockReturnValue(numbers.promise);
+  const getSms = vi
+    .spyOn(phonesApi, "getSms")
+    .mockResolvedValue({ messages: [] });
+
+  run(() => usePhonesPage());
+  await vi.waitFor(() =>
+    expect(queryClient.getQueryData(queryKeys.phones.sms("p1"))).toBeDefined(),
+  );
+  numbers.resolve([phone]);
+
+  const sms = run(() => usePhoneSms("p1"));
+  await vi.waitFor(() => expect(sms.isSuccess.value).toBe(true));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(getSms).toHaveBeenCalledTimes(1);
 });
 
 test("without a provider the failed numbers request is not retried or shown", async () => {
