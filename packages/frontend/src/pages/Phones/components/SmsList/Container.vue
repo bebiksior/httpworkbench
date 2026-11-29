@@ -8,15 +8,12 @@ import { computed, ref } from "vue";
 import { TextShimmer } from "@/components/TextShimmer";
 import { usePhoneSms } from "@/queries/domains/usePhones";
 import { formatMailTime } from "../../../Mailbox/mail";
-import { formatPhoneNumber, smsCode } from "../../phone";
+import { formatPhoneNumber } from "../../phone";
 
 const props = defineProps<{ phone: Phone }>();
 
 const { data, isLoading, error, refetch } = usePhoneSms(() => props.phone.id);
-const messages = computed(
-  () =>
-    data.value?.messages.map((sms) => ({ ...sms, code: smsCode(sms) })) ?? [],
-);
+const messages = computed(() => data.value?.messages ?? []);
 
 const { copy, copied } = useClipboard({ copiedDuring: 1200, legacy: true });
 const copiedId = ref<string>();
@@ -107,14 +104,14 @@ const isCopied = (id: string) => copied.value && copiedId.value === id;
               {{ sms.text || "(empty)" }}
             </p>
             <button
-              v-if="sms.code"
+              v-if="sms.parsedCode !== undefined"
               type="button"
               class="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-surface-200 px-2 py-1.5 font-mono text-sm font-semibold text-surface-900 transition-colors duration-150 hover:border-surface-400 hover:bg-surface-50 focus-visible:outline-2 focus-visible:outline-primary dark:border-surface-700 dark:text-surface-0 dark:hover:border-surface-500 dark:hover:bg-surface-700/40"
               :aria-label="isCopied(sms.id) ? 'Copied' : 'Copy code'"
               v-tooltip.left="'Copy code'"
-              @click="copyValue(sms.id, sms.code)"
+              @click="copyValue(sms.id, sms.parsedCode)"
             >
-              {{ sms.code }}
+              {{ sms.parsedCode }}
               <i
                 class="pi text-[11px] text-surface-400"
                 :class="isCopied(sms.id) ? 'pi-check' : 'pi-copy'"
