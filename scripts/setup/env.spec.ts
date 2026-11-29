@@ -8,6 +8,7 @@ import {
   hasEnvFile,
   loadExistingConfig,
   readEnvFile,
+  readEnvFileContent,
 } from "./env";
 import type { SetupConfig } from "./types";
 
@@ -194,7 +195,7 @@ describe("setup env helpers", () => {
       };
       writeFileSync(
         getEnvFilePath(tempDir),
-        buildEnvFileContent(config, readEnvFile(tempDir)),
+        buildEnvFileContent(config, readEnvFileContent(tempDir)),
       );
 
       const rewritten = readEnvFile(tempDir);
@@ -203,6 +204,79 @@ describe("setup env helpers", () => {
         CREDENTIALS_ENCRYPTION_KEY: "new-key",
       });
       expect(rewritten.GOOGLE_CLIENT_ID).toBeUndefined();
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  test("rewrites only its own keys and keeps other assignments as written", () => {
+    const tempDir = mkdtempSync(path.join(os.tmpdir(), "httpworkbench-setup-"));
+    const untouched = [
+      'SMTP_RELAY_CA="-----BEGIN CERTIFICATE-----\nMIIB=abc#def\n-----END CERTIFICATE-----"',
+      "export SMTP2GO_PASSWORD='pa=ss #word'",
+      "SMTP_RELAY_URL=smtp://user:p=ss@relay.example.com:587/#x # relay",
+      'CREDENTIALS_ENCRYPTION_PREVIOUS_KEYS="old \\"quoted\\" key"',
+      "export API_PORT=9000",
+    ];
+
+    try {
+      writeFileSync(
+        getEnvFilePath(tempDir),
+        [
+          "# deployment settings",
+          'DOMAIN="old.example.com"',
+          ...untouched,
+          "JWT_SECRET='jwt secret'",
+          "",
+        ].join("\n"),
+      );
+      expect(readEnvFile(tempDir)).toMatchObject({
+        DOMAIN: "old.example.com",
+        SMTP_RELAY_CA:
+          "-----BEGIN CERTIFICATE-----\nMIIB=abc#def\n-----END CERTIFICATE-----",
+        SMTP2GO_PASSWORD: "pa=ss #word",
+        SMTP_RELAY_URL: "smtp://user:p=ss@relay.example.com:587/#x",
+        CREDENTIALS_ENCRYPTION_PREVIOUS_KEYS: 'old "quoted" key',
+        API_PORT: "9000",
+        JWT_SECRET: "jwt secret",
+      });
+
+      const loaded = loadExistingConfig(tempDir);
+      const config: SetupConfig = {
+        domain: "example.com",
+        frontendUrl: "https://example.com",
+        serverIp: "203.0.113.10",
+        instancesDomain: "instances.example.com",
+        instancesAcmeChallengeDomain:
+          "_acme-challenge.instances-wildcard.example.com",
+        jwtSecret: loaded.jwtSecret ?? "",
+        credentialsEncryptionKey: "key",
+        authMode: "password",
+        googleClientId: "",
+        googleClientSecret: "",
+        cloudflareApiToken: "token",
+        dnsEnabled: false,
+        dnsPort: 53,
+        dnsNameservers: ["ns1.example.com", "ns2.example.com"],
+      };
+      const content = buildEnvFileContent(config, readEnvFileContent(tempDir));
+      writeFileSync(getEnvFilePath(tempDir), content);
+
+      for (const assignment of untouched) {
+        expect(content).toContain(assignment);
+      }
+      expect(content).not.toContain("old.example.com");
+      expect(readEnvFile(tempDir)).toMatchObject({
+        DOMAIN: "example.com",
+        JWT_SECRET: "jwt secret",
+        SMTP_RELAY_CA:
+          "-----BEGIN CERTIFICATE-----\nMIIB=abc#def\n-----END CERTIFICATE-----",
+        SMTP2GO_PASSWORD: "pa=ss #word",
+        API_PORT: "9000",
+      });
+      expect(buildEnvFileContent(config, readEnvFileContent(tempDir))).toBe(
+        content,
+      );
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }

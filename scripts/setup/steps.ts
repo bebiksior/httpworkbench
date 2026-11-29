@@ -14,7 +14,7 @@ import {
   runInteractiveCommand,
   tailLines,
 } from "./commands";
-import { buildEnvFileContent, readEnvFile } from "./env";
+import { buildEnvFileContent, readEnvFileContent } from "./env";
 import { getAdminAccountCommand, getComposeCommand, rootDir } from "./flow";
 import {
   detectPublicServerIp,
@@ -590,9 +590,11 @@ export const collectConfig = async (
     cancelled("Setup paused before writing .env.");
   }
 
-  writeFileSync(envPath, buildEnvFileContent(config, readEnvFile(rootDir)), {
-    mode: 0o600,
-  });
+  writeFileSync(
+    envPath,
+    buildEnvFileContent(config, readEnvFileContent(rootDir)),
+    { mode: 0o600 },
+  );
   log.success(`Saved configuration to ${envPath}`);
 
   return config;
