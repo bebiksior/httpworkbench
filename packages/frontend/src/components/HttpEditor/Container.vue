@@ -181,7 +181,6 @@ const editorStyle = computed(() => {
       :model-value="modelValue"
       :extensions="extensions"
       :style="editorStyle"
-      :autofocus="!readonly"
       :indent-with-tab="true"
       :tab-size="2"
       @ready="handleReady"
