@@ -6,6 +6,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#18181b" />
     <title>httpworkbench</title>
+    <!-- PrimeVue looks up this variable in unlayered stylesheets only to space popups from their anchor. -->
+    <style>
+      :root {
+        --p-anchor-gutter: 2px;
+      }
+    </style>
     <script>
       (function () {
         const stored = localStorage.getItem("httpworkbench-theme");

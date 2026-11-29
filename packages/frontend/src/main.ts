@@ -71,6 +71,9 @@ app.use(PrimeVue, {
     preset: Noir,
     options: {
       darkModeSelector: ".darkmode",
+      // PrimeVue declares this order before Tailwind's stylesheet loads, so
+      // Tailwind's components and utilities layers come after it and win.
+      cssLayer: { name: "primevue", order: "theme, base, primevue" },
     },
   },
 });
