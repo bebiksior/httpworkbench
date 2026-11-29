@@ -54,6 +54,16 @@ describe("smsCode", () => {
       "7781",
     );
     expect(smsCode(sms("Foo: 902114", "902114"))).toBe("902114");
+    expect(smsCode(sms("482913", "482913"))).toBe("482913");
+    expect(smsCode(sms("[Acme] 482913", "482913"))).toBe("482913");
+    expect(smsCode(sms("Acme Bank: 4821.", "4821"))).toBe("4821");
+    expect(smsCode(sms("G-551203", "551203"))).toBe("551203");
+    expect(
+      smsCode(sms("<#> Your WhatsApp code: 123-456 Don't share it", "123456")),
+    ).toBe("123456");
+    expect(
+      smsCode(sms("Telegram code: 51234. Do not give this code", "51234")),
+    ).toBe("51234");
   });
 
   it("drops numbers picked out of other texts", () => {
@@ -65,6 +75,13 @@ describe("smsCode", () => {
         ),
       ),
     ).toBeUndefined();
+    expect(
+      smsCode(sms("Your booking for 2026 is confirmed.", "2026")),
+    ).toBeUndefined();
+    expect(
+      smsCode(sms("Your order 4821 has shipped and arrives Monday", "4821")),
+    ).toBeUndefined();
+    expect(smsCode(sms("Meet me at gate 12 at noon", "12"))).toBeUndefined();
     expect(smsCode(sms("Hi", undefined))).toBeUndefined();
   });
 });
