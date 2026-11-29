@@ -545,18 +545,40 @@ describe("phones", () => {
 
   test("checks the browser origin before mutating a phone provider", async () => {
     const cookie = `auth_token=${await issueAuthToken("alice")}`;
-    const testProvider = (origin: string) =>
+    const testProvider = (origin: string, authorization?: string) =>
       app.handle(
         new Request(
           "https://workbench.example/api/phone-providers/textverified/test",
-          { method: "POST", headers: { cookie, origin } },
+          {
+            method: "POST",
+            headers: {
+              cookie,
+              origin,
+              ...(authorization === undefined ? {} : { authorization }),
+            },
+          },
         ),
       );
 
-    expect(
-      (await testProvider("https://instance.workbench.example")).status,
-    ).toBe(403);
-    expect((await testProvider("https://workbench.example")).status).toBe(404);
+    for (const authorization of [
+      undefined,
+      "Basic x",
+      "",
+      "Bearer ",
+      "Bearer a b",
+    ]) {
+      expect(
+        (
+          await testProvider(
+            "https://instance.workbench.example",
+            authorization,
+          )
+        ).status,
+      ).toBe(403);
+      expect(
+        (await testProvider("https://workbench.example", authorization)).status,
+      ).toBe(404);
+    }
   });
 
   test("trims phone notes before applying the length limit in MCP", async () => {

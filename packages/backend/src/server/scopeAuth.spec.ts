@@ -239,6 +239,43 @@ describe("auth macro enforcement (e2e)", () => {
     ).toBe(200);
   });
 
+  test("checks the origin of cookie writes that carry an unusable Authorization header", async () => {
+    const { auth } = await loadModules();
+    const app = new Elysia()
+      .use(auth.authPlugin)
+      .post("/write", ({ user }) => ({ id: user.id }), {
+        scope: "instances:write",
+      })
+      .post("/session-write", ({ user }) => ({ id: user.id }), {
+        session: true,
+      });
+    const cookie = `auth_token=${await auth.issueAuthToken("user-1")}`;
+    const request = (pathname: string, origin: string, authorization: string) =>
+      app.handle(
+        new Request(`http://localhost${pathname}`, {
+          method: "POST",
+          headers: { cookie, origin, authorization },
+        }),
+      );
+
+    for (const pathname of ["/write", "/session-write"]) {
+      for (const authorization of ["Basic x", "", "Bearer ", "Bearer a b"]) {
+        expect(
+          (
+            await request(
+              pathname,
+              "http://evil.instances.localhost.example",
+              authorization,
+            )
+          ).status,
+        ).toBe(403);
+        expect(
+          (await request(pathname, "http://localhost", authorization)).status,
+        ).toBe(200);
+      }
+    }
+  });
+
   test("session route accepts a JWT but rejects API keys", async () => {
     const { auth, apiKeyAuth } = await loadModules();
     const app = new Elysia()

@@ -43,9 +43,11 @@ export const issueAuthToken = async (
     .sign(jwtSecret);
 };
 
-const extractBearer = (header: string) => {
-  const parts = header.split(" ");
-  if (parts.length !== 2 || parts[0] !== "Bearer") {
+// The session cookie authenticates exactly the requests this returns
+// undefined for, so the cookie origin check must use it too.
+const readBearer = (req: Request): string | undefined => {
+  const parts = req.headers.get("authorization")?.split(" ");
+  if (parts?.length !== 2 || parts[0] !== "Bearer") {
     return undefined;
   }
   return parts[1];
@@ -55,9 +57,7 @@ const authenticateSession = async (
   req: Request,
   sessionCookie?: string,
 ): Promise<{ user: User; apiKey?: ApiKey } | undefined> => {
-  const authHeader = req.headers.get("authorization");
-  const bearer = authHeader !== null ? extractBearer(authHeader) : undefined;
-  const token = bearer ?? sessionCookie;
+  const token = readBearer(req) ?? sessionCookie;
 
   if (token === undefined) {
     return undefined;
@@ -127,8 +127,7 @@ const readApiKeyBearer = (
 ):
   | { present: false }
   | { present: true; auth: ApiKeyAuthContext | undefined } => {
-  const authHeader = req.headers.get("authorization");
-  const bearer = authHeader !== null ? extractBearer(authHeader) : undefined;
+  const bearer = readBearer(req);
   if (bearer === undefined) {
     return { present: false };
   }
@@ -239,7 +238,7 @@ const safeMethods = new Set(["GET", "HEAD", "OPTIONS"]);
 // site, where SameSite=lax still attaches the session cookie to their POSTs.
 const isCrossOriginCookieWrite = (request: Request) =>
   !safeMethods.has(request.method) &&
-  request.headers.get("authorization") === null &&
+  readBearer(request) === undefined &&
   !isAllowedBrowserOrigin(request);
 
 const invalidOriginResponse = () => status(403, { error: "Invalid origin" });
