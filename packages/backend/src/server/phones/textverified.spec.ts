@@ -68,7 +68,7 @@ const route =
   };
 
 describe("Textverified provider", () => {
-  test("lists active rentals across pages with notes, as E.164", async () => {
+  test("lists active rentals across pages as E.164 without a request per rental", async () => {
     const { fetchStub, requests } = stubFetch(
       route("GET", "/api/pub/v2/reservations/rental/renewable", () =>
         json(
@@ -89,12 +89,6 @@ describe("Textverified provider", () => {
       route("GET", "/api/pub/v2/reservations/rental/nonrenewable", () =>
         json(page([])),
       ),
-      route("GET", "/api/pub/v2/reservations/rental/lr_one/user-notes", () =>
-        json({ reservationId: "lr_one", userNotes: "example.com admin" }),
-      ),
-      route("GET", "/api/pub/v2/reservations/rental/lr_sleepy/user-notes", () =>
-        json({ reservationId: "lr_sleepy", userNotes: "" }),
-      ),
     );
 
     const phones = await provider(fetchStub).listPhones();
@@ -103,17 +97,23 @@ describe("Textverified provider", () => {
       {
         id: "lr_one",
         number: "+13305550100",
-        notes: "example.com admin",
         state: "renewableActive",
         alwaysOn: true,
       },
       {
         id: "lr_sleepy",
         number: "+13155550100",
-        notes: undefined,
         state: "renewableActive",
         alwaysOn: false,
       },
+    ]);
+    expect(
+      requests.map((request) => new URL(request.url).pathname).toSorted(),
+    ).toEqual([
+      "/api/pub/v2/auth",
+      "/api/pub/v2/reservations/rental/nonrenewable",
+      "/api/pub/v2/reservations/rental/renewable",
+      "/api/pub/v2/reservations/rental/renewable",
     ]);
     const auths = requests.filter((request) =>
       request.url.endsWith("/api/pub/v2/auth"),
@@ -364,7 +364,6 @@ describe("Textverified provider", () => {
             )
           : json(page([rental("active", "3305550100")]));
       }
-      if (url.pathname.endsWith("/user-notes")) return json({ userNotes: "" });
       if (url.pathname.endsWith("/nonrenewable")) return json(page([]));
     });
     const phones = await provider(fetchStub).listPhones();
@@ -432,20 +431,6 @@ describe("Textverified provider", () => {
     expect(
       requests.filter((request) => request.url.endsWith("page=2")),
     ).toHaveLength(1);
-  });
-
-  test("updates nonrenewable notes on a fresh client using the listed phone", async () => {
-    const { fetchStub } = stubFetch(
-      route(
-        "POST",
-        "/api/pub/v2/reservations/rental/nonrenewable/lr_one",
-        () => new Response(null, { status: 204 }),
-      ),
-    );
-    await provider(fetchStub).setNotes(
-      rental("lr_one", "3305550100", "nonrenewableActive"),
-      "note",
-    );
   });
 
   test("keeps malformed sign-in response content out of provider errors", async () => {

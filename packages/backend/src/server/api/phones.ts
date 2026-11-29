@@ -1,10 +1,6 @@
 import { Elysia, status } from "elysia";
 import { z } from "zod";
-import {
-  PhoneProviderIdSchema,
-  SavePhoneProviderSchema,
-  UpdatePhoneSchema,
-} from "shared";
+import { PhoneProviderIdSchema, SavePhoneProviderSchema } from "shared";
 import { authPlugin } from "../auth";
 import { createFixedWindowRateLimiter } from "../rateLimit";
 import { credentialsKeyEnv } from "../secretBox";
@@ -17,7 +13,6 @@ import {
   resealPhoneProviderCredentials,
   savePhoneProvider,
   testPhoneProvider,
-  updatePhoneNotes,
   wakeUserPhone,
 } from "../phones";
 import { respond } from "./serviceResponse";
@@ -109,21 +104,6 @@ export const phonesRoutes = new Elysia({ name: "routes/phones" })
     {
       scope: "phones:read",
       detail: { tags: ["Phones"], summary: "Get a phone" },
-    },
-  )
-  .patch(
-    "/api/phones/:id",
-    async ({ params, body, user }) =>
-      respond(await updatePhoneNotes(user.id, params.id, body.notes)),
-    {
-      scope: "phones:write",
-      body: UpdatePhoneSchema,
-      detail: {
-        tags: ["Phones"],
-        summary: "Update phone notes",
-        description:
-          "Notes are stored with the provider. An empty string clears them.",
-      },
     },
   )
   .get(

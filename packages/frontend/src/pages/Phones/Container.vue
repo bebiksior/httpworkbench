@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import Button from "primevue/button";
 import Message from "primevue/message";
-import type { Phone, PhoneWake } from "shared";
+import type { PhoneWake } from "shared";
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { useNotify } from "@/composables";
 import { useWakePhone } from "@/queries/domains/usePhones";
-import { NotesDialog } from "./components/NotesDialog";
 import { PhoneList } from "./components/PhoneList";
 import { SmsList } from "./components/SmsList";
 import { Toolbar } from "./components/Toolbar";
@@ -45,8 +44,6 @@ const wake = () => {
     onError: (err) => notify.error("Failed to wake line", err),
   });
 };
-
-const editingPhone = ref<Phone>();
 </script>
 
 <template>
@@ -84,7 +81,6 @@ const editingPhone = ref<Phone>();
       "
       @back="selectPhone(undefined)"
       @wake="wake"
-      @edit-notes="editingPhone = selected"
     />
     <Message
       v-if="error"
@@ -126,12 +122,5 @@ const editingPhone = ref<Phone>();
         </div>
       </section>
     </div>
-
-    <NotesDialog
-      v-if="editingPhone"
-      :visible="true"
-      :phone="editingPhone"
-      @update:visible="editingPhone = undefined"
-    />
   </div>
 </template>

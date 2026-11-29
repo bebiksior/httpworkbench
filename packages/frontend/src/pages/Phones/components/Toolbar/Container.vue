@@ -15,7 +15,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   back: [];
   wake: [];
-  editNotes: [];
 }>();
 
 const { copy, copied } = useClipboard({ copiedDuring: 1200, legacy: true });
@@ -61,11 +60,11 @@ const copyNumber = () => {
           aria-hidden="true"
         />
       </button>
-      <p class="truncate text-xs text-surface-500 dark:text-surface-400">
-        <span v-if="wakeWindow" class="tabular-nums md:hidden"
-          >{{ wakeWindow }} ·
-        </span>
-        {{ phone.notes ?? "No notes" }}
+      <p
+        v-if="wakeWindow"
+        class="truncate text-xs text-surface-500 tabular-nums md:hidden dark:text-surface-400"
+      >
+        {{ wakeWindow }}
       </p>
     </div>
     <div v-else class="min-w-0 flex-1 pl-2">
@@ -95,16 +94,6 @@ const copyNumber = () => {
       aria-label="Wake line"
       v-tooltip.bottom="'Bring the line online to receive SMS'"
       @click="emit('wake')"
-    />
-    <Button
-      v-if="phone"
-      icon="pi pi-pencil"
-      severity="secondary"
-      text
-      rounded
-      aria-label="Edit notes"
-      v-tooltip.bottom="'Edit notes'"
-      @click="emit('editNotes')"
     />
   </header>
 </template>

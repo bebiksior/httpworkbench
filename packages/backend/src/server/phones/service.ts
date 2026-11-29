@@ -66,24 +66,6 @@ export const listPhoneSms = (
 ): Promise<ServiceResult<Sms[]>> =>
   attempt(() => readSms(userId, phoneId, limit));
 
-export const updatePhoneNotes = (
-  userId: string,
-  phoneId: string,
-  notes: string,
-): Promise<ServiceResult<Phone>> =>
-  attempt(async () => {
-    const { phone, instance } = await resolvePhone(userId, phoneId);
-    if (!instance.provider.capabilities.notes) {
-      throw new PhoneProviderError(
-        `${phoneProviders[phone.provider].name} does not support notes`,
-        400,
-      );
-    }
-    await instance.provider.setNotes(phone, notes);
-    instance.phones = undefined;
-    return { ...phone, notes: notes === "" ? undefined : notes };
-  });
-
 export const wakeUserPhone = (
   userId: string,
   phoneId: string,

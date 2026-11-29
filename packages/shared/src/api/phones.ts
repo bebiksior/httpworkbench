@@ -65,7 +65,6 @@ export const PhoneSchema = z.object({
   id: z.string(),
   provider: PhoneProviderIdSchema,
   number: z.string().describe("E.164, e.g. +13305550100"),
-  notes: z.string().optional(),
   state: z.string(),
   alwaysOn: z
     .boolean()
@@ -92,14 +91,6 @@ export const SmsListResponseSchema = z.object({
 });
 
 export type SmsListResponse = z.infer<typeof SmsListResponseSchema>;
-
-export const PHONE_NOTES_MAX_LENGTH = 200;
-
-export const UpdatePhoneSchema = z
-  .object({ notes: z.string().trim().max(PHONE_NOTES_MAX_LENGTH) })
-  .strict();
-
-export type UpdatePhoneInput = z.infer<typeof UpdatePhoneSchema>;
 
 export const PhoneWakeSchema = z.object({
   scheduled: z.boolean(),

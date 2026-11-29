@@ -1,10 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/server";
-import { UpdatePhoneSchema } from "shared";
 import * as z from "zod/v4";
 import {
   listPhoneSms,
   listUserPhones,
-  updatePhoneNotes,
   wakeUserPhone,
   watchPhoneSms,
   type SmsCursor,
@@ -52,7 +50,7 @@ export const registerPhoneTools = (server: McpServer) => {
     {
       title: "List Phones",
       description:
-        "List phone numbers from the user's SMS provider, with notes recording which site or account uses each one. Lines with alwaysOn false receive SMS only after wake_phone.",
+        "List phone numbers from the user's SMS provider. Lines with alwaysOn false receive SMS only after wake_phone.",
       inputSchema: z.object({}),
       annotations: {
         readOnlyHint: true,
@@ -159,32 +157,6 @@ export const registerPhoneTools = (server: McpServer) => {
       return toolResult(await wakeUserPhone(auth.user.id, phoneId), (wake) => ({
         wake,
       }));
-    },
-  );
-
-  server.registerTool(
-    "update_phone",
-    {
-      title: "Update Phone",
-      description:
-        "Set a phone's notes, e.g. the site and account that use the number. An empty string clears them.",
-      inputSchema: UpdatePhoneSchema.extend({
-        phoneId: phoneIdInput,
-      }),
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: true,
-      },
-    },
-    async ({ phoneId, notes }, extra) => {
-      const auth = getAuthContext(extra);
-      requireScope(auth, "phones:write");
-      return toolResult(
-        await updatePhoneNotes(auth.user.id, phoneId, notes),
-        (phone) => ({ phone }),
-      );
     },
   );
 };

@@ -29,7 +29,7 @@ export const attempt = async <T>(
 };
 
 export type PhoneProvider = {
-  capabilities: { wake: boolean; notes: boolean };
+  capabilities: { wake: boolean };
   listPhones: (signal?: AbortSignal) => Promise<ProviderPhone[]>;
   // Newest first. With a cursor, return the first batch after it.
   listSms: (
@@ -38,6 +38,5 @@ export type PhoneProvider = {
     after?: SmsCursor,
     signal?: AbortSignal,
   ) => Promise<Sms[]>;
-  setNotes: (phone: ProviderPhone, notes: string) => Promise<void>;
   wake: (phone: ProviderPhone) => Promise<PhoneWake>;
 };

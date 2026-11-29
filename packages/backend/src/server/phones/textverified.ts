@@ -34,7 +34,6 @@ const tokenSchema = z.object({
   expiresAt: z.string().nullish(),
   expiresIn: z.number().nullish(),
 });
-const notesSchema = z.object({ userNotes: z.string().nullish() });
 const wakeSchema = z.object({
   isScheduled: z.boolean(),
   usageWindowStart: z.string().nullish(),
@@ -285,36 +284,22 @@ export const createTextverifiedProvider = (
       rentalSchema,
       signal,
     )) {
-      const active = rentals.filter((rental) => usableStates.has(rental.state));
       phones.push(
-        ...(await Promise.all(
-          active.map(async (rental) => ({
+        ...rentals
+          .filter((rental) => usableStates.has(rental.state))
+          .map((rental) => ({
             id: rental.id,
             number: toE164(rental.number),
-            notes: await readNotes(rental.id, signal),
             state: rental.state,
             alwaysOn: rental.alwaysOn,
           })),
-        )),
       );
     }
     return phones;
   };
 
-  const readNotes = async (id: string, signal?: AbortSignal) => {
-    const response = await call(
-      "GET",
-      `/api/pub/v2/reservations/rental/${encodeURIComponent(id)}/user-notes`,
-      undefined,
-      signal,
-    );
-    const body = await readJson(response, notesSchema, signal);
-    const notes = body.userNotes?.trim();
-    return notes === undefined || notes === "" ? undefined : notes;
-  };
-
   return {
-    capabilities: { wake: true, notes: true },
+    capabilities: { wake: true },
 
     listPhones: async (signal) =>
       (
@@ -359,17 +344,6 @@ export const createTextverifiedProvider = (
           messages.splice(0, messages.length - limit);
       }
       return messages.slice(-limit);
-    },
-
-    setNotes: async (phone, notes) => {
-      const kind =
-        phone.state === "nonrenewableActive" ? "nonrenewable" : "renewable";
-      const response = await call(
-        "POST",
-        `/api/pub/v2/reservations/rental/${kind}/${encodeURIComponent(phone.id)}`,
-        { userNotes: notes },
-      );
-      await response.body?.cancel();
     },
 
     wake: async (phone): Promise<PhoneWake> => {

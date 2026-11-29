@@ -16,8 +16,7 @@ const emit = defineEmits<{ select: [id: string] }>();
   <div class="flex h-full min-h-0 flex-col">
     <div v-if="isLoading" class="space-y-px" aria-busy="true">
       <div v-for="index in 2" :key="index" class="px-4 py-3.5">
-        <Skeleton width="55%" height="0.8rem" class="mb-2" />
-        <Skeleton width="70%" height="0.7rem" />
+        <Skeleton width="55%" height="0.8rem" />
       </div>
     </div>
 
@@ -59,16 +58,6 @@ const emit = defineEmits<{ select: [id: string] }>();
                 aria-label="Needs a wake before it receives SMS"
                 v-tooltip.left="'Needs a wake before it receives SMS'"
               />
-            </span>
-            <span
-              class="mt-0.5 block truncate text-xs"
-              :class="
-                phone.notes
-                  ? 'text-surface-600 dark:text-surface-300'
-                  : 'text-surface-400'
-              "
-            >
-              {{ phone.notes ?? "No notes" }}
             </span>
           </button>
         </li>

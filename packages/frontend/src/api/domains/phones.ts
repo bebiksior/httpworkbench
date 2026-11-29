@@ -11,7 +11,6 @@ import {
   PhoneProviderConfigSchema,
   PhoneProviderConfigsResponseSchema,
   PhoneProviderTestResultSchema,
-  PhoneSchema,
   PhonesResponseSchema,
   PhoneWakeSchema,
   SmsListResponseSchema,
@@ -33,13 +32,6 @@ export const phonesApi = {
       SmsListResponseSchema,
       await apiClient.get<unknown>(apiPaths.phoneSms(id)),
       "SMS",
-    ),
-
-  updateNotes: async (id: string, notes: string): Promise<Phone> =>
-    parseResponse(
-      PhoneSchema,
-      await apiClient.patch<unknown>(apiPaths.phone(id), { notes }),
-      "update phone",
     ),
 
   wake: async (id: string): Promise<PhoneWake> =>

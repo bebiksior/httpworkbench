@@ -12,7 +12,7 @@ const scopeLabels: Record<ApiKeyScope, string> = {
   "mailboxes:write": "Manage mailboxes",
   "mailboxes:send": "Send mail",
   "phones:read": "Read phones and SMS",
-  "phones:write": "Manage phones",
+  "phones:write": "Wake phone lines",
 };
 
 export const scopeOptions = availableApiKeyScopes(config).map((scope) => ({

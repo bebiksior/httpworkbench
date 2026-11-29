@@ -71,7 +71,7 @@ curl https://httpworkbench.com/api/instances \
 | `mailboxes:write`  | Create, update, lock, extend and delete mailboxes and messages |
 | `mailboxes:send`   | Send email from a mailbox                                      |
 | `phones:read`      | List phone numbers and read their SMS                          |
-| `phones:write`     | Update phone notes and wake lines                              |
+| `phones:write`     | Wake lines                                                     |
 
 ### Reference
 
@@ -250,7 +250,7 @@ Mail to other mailboxes and instances on the same server is delivered locally. E
 
 ### Phones
 
-The **Phones** view shows the numbers rented in your own SMS provider account and the SMS they receive, with the verification code parsed out. Connect an account under **Settings → Phones**; [Textverified](https://www.textverified.com) is supported. Each user connects their own account, and its numbers and SMS are only visible to that user. Phones are also available over the API and MCP (`list_phones`, `list_sms`, `watch_phone`, `wake_phone`, `update_phone`). HTTP Workbench never rents, renews or cancels numbers.
+The **Phones** view shows the numbers rented in your own SMS provider account and the SMS they receive, with the verification code parsed out. Connect an account under **Settings → Phones**; [Textverified](https://www.textverified.com) is supported. Each user connects their own account, and its numbers and SMS are only visible to that user. Phones are also available over the API and MCP (`list_phones`, `list_sms`, `watch_phone`, `wake_phone`). HTTP Workbench never rents, renews or cancels numbers.
 
 A Textverified API key can spend the account's balance, and Textverified has no read-only or scoped keys, so the server has to keep the key to sign in when an agent calls it. Keys are stored encrypted with AES-256-GCM under `CREDENTIALS_ENCRYPTION_KEY`, bound to the user they belong to, and the API only ever returns their last four characters. The setup wizard generates the key; otherwise create one with `openssl rand -base64 32`. Without it the server refuses to store provider credentials. Keep it out of database backups: the database alone cannot decrypt anything.
 

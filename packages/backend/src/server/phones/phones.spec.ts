@@ -37,9 +37,9 @@ type FakeSms = {
 
 type FakeAccount = {
   username: string;
-  rentals: { id: string; number: string; alwaysOn: boolean; notes: string }[];
+  rentals: { id: string; number: string; alwaysOn: boolean }[];
   sms: Record<string, FakeSms[]>;
-  beforeReadNotes?: (signal: AbortSignal) => Promise<void>;
+  beforeListRentals?: (signal: AbortSignal) => Promise<void>;
 };
 
 const accounts = new Map<string, FakeAccount>();
@@ -73,10 +73,8 @@ const fakeTextverified = async (request: Request): Promise<Response> => {
   if (account === undefined) {
     return new Response("", { status: 401 });
   }
-  const rentalPath = url.pathname.match(
-    /^\/api\/pub\/v2\/reservations\/rental\/(?:renewable\/)?([^/]+)(\/user-notes)?$/,
-  );
   if (url.pathname === "/api/pub/v2/reservations/rental/renewable") {
+    await account.beforeListRentals?.(request.signal);
     return Response.json(
       page(
         account.rentals.map((rental) => ({
@@ -92,20 +90,6 @@ const fakeTextverified = async (request: Request): Promise<Response> => {
   if (url.pathname === "/api/pub/v2/sms") {
     const id = url.searchParams.get("reservationId") ?? "";
     return Response.json(page([...(account.sms[id] ?? [])].reverse()));
-  }
-  if (rentalPath !== null) {
-    const rental = account.rentals.find((entry) => entry.id === rentalPath[1]);
-    if (rental === undefined) {
-      return new Response("", { status: 404 });
-    }
-    if (request.method === "POST") {
-      rental.notes = (
-        (await request.json()) as { userNotes: string }
-      ).userNotes;
-      return new Response("");
-    }
-    await account.beforeReadNotes?.(request.signal);
-    return Response.json({ reservationId: rental.id, userNotes: rental.notes });
   }
   return new Response("", { status: 404 });
 };
@@ -232,16 +216,12 @@ describe("phones", () => {
     accounts.clear();
     alice = {
       username: "alice@example.com",
-      rentals: [
-        { id: "lr_alice", number: "3305550100", alwaysOn: true, notes: "" },
-      ],
+      rentals: [{ id: "lr_alice", number: "3305550100", alwaysOn: true }],
       sms: {},
     };
     bob = {
       username: "bob@example.com",
-      rentals: [
-        { id: "lr_bob", number: "3155550100", alwaysOn: false, notes: "" },
-      ],
+      rentals: [{ id: "lr_bob", number: "3155550100", alwaysOn: false }],
       sms: {},
     };
     accounts.set("alice-key-0001", alice);
@@ -380,8 +360,7 @@ describe("phones", () => {
 
     expect((await call("bob", "/api/phones/lr_alice/sms")).status).toBe(404);
     expect(
-      (await call("bob", "/api/phones/lr_alice", "PATCH", { notes: "x" }))
-        .status,
+      (await call("bob", "/api/phones/lr_alice/wake", "POST")).status,
     ).toBe(404);
     const aliceSms = (await (
       await call("alice", "/api/phones/lr_alice/sms")
@@ -449,20 +428,6 @@ describe("phones", () => {
     }
   });
 
-  test("updates notes with the provider", async () => {
-    await saveTextverified("alice", "alice@example.com", "alice-key-0001");
-
-    const updated = await call("alice", "/api/phones/lr_alice", "PATCH", {
-      notes: "example.com admin",
-    });
-
-    expect(await updated.json()).toMatchObject({ notes: "example.com admin" });
-    expect(alice.rentals[0]?.notes).toBe("example.com admin");
-    expect(await (await call("alice", "/api/phones")).json()).toMatchObject([
-      { notes: "example.com admin" },
-    ]);
-  });
-
   test("forgets numbers when the provider is removed", async () => {
     await saveTextverified("alice", "alice@example.com", "alice-key-0001");
     expect(
@@ -477,7 +442,7 @@ describe("phones", () => {
     await saveTextverified("bob", bob.username, "bob-key-0002");
     const started = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
-    bob.beforeReadNotes = () => {
+    bob.beforeListRentals = () => {
       started.resolve();
       return release.promise;
     };
@@ -500,7 +465,7 @@ describe("phones", () => {
     await saveTextverified("bob", bob.username, "bob-key-0002");
     const started = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
-    alice.beforeReadNotes = () => {
+    alice.beforeListRentals = () => {
       started.resolve();
       return release.promise;
     };
@@ -522,7 +487,7 @@ describe("phones", () => {
 
   test("bounds a cold watch while the provider is fetching the phone inventory", async () => {
     await saveTextverified("bob", bob.username, "bob-key-0002");
-    bob.beforeReadNotes = (signal) => delay(500, undefined, { signal });
+    bob.beforeListRentals = (signal) => delay(500, undefined, { signal });
     const watch = await watchPhoneSms("bob", "lr_bob", {
       timeoutMs: 30,
       signal: new AbortController().signal,
@@ -581,21 +546,6 @@ describe("phones", () => {
     }
   });
 
-  test("trims phone notes before applying the length limit in MCP", async () => {
-    await saveTextverified("alice", alice.username, "alice-key-0001");
-    const mcp = await connectMcp("alice");
-    try {
-      const notes = "x".repeat(200);
-      const updated = await mcp.call("update_phone", {
-        phoneId: "lr_alice",
-        notes: ` ${notes} `,
-      });
-      expect(updated.structuredContent?.phone).toMatchObject({ notes });
-    } finally {
-      await mcp.client.close();
-    }
-  });
-
   test("requires phone scopes", async () => {
     await saveTextverified("alice", "alice@example.com", "alice-key-0001");
     const mcp = await connectMcp("alice", ["mailboxes:read"]);
@@ -607,7 +557,7 @@ describe("phones", () => {
     }
   });
 
-  test("a phone read key can list SMS but cannot wake, edit or configure a phone", async () => {
+  test("a phone read key can list SMS but cannot wake or configure a phone", async () => {
     await saveTextverified("bob", bob.username, "bob-key-0002");
     const mcp = await connectMcp("bob", ["phones:read"]);
     try {
@@ -621,12 +571,9 @@ describe("phones", () => {
       expect(
         (await request("phone-providers/textverified", "DELETE")).status,
       ).toBe(401);
-      const result = await mcp.call("update_phone", {
-        phoneId: "lr_bob",
-        notes: "changed",
-      });
+      const result = await mcp.call("wake_phone", { phoneId: "lr_bob" });
+      expect(result.isError).toBe(true);
       expect(result.content?.[0]?.text).toContain("phones:write");
-      expect(bob.rentals[0]?.notes).toBe("");
     } finally {
       await mcp.client.close();
     }

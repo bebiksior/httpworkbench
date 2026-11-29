@@ -52,7 +52,7 @@ Raw responses need a status line, headers, a blank line and a body. Line endings
 When the user is waiting for interactions, call watch_instance_logs again with resumeCursor after pollAfterMs.
 ${mailboxInstructions}
 
-Phones are real numbers from the user's SMS provider, configured in Settings, for SMS verification. Give each account on the same site a different number, record the site and account in its notes with update_phone, and reuse that number for later logins. Wait for codes with watch_phone; list_sms shows the parsedCode of each message. Lines with alwaysOn false receive SMS only inside the usage window that wake_phone returns.`.trim();
+Phones are real numbers from the user's SMS provider, configured in Settings, for SMS verification. List them with list_phones, give each account on the same site a different number, and reuse the number an account was registered with for its later logins. Wait for codes with watch_phone; list_sms shows the parsedCode of each message. Lines with alwaysOn false receive SMS only inside the usage window that wake_phone returns.`.trim();
 
 const frontendUrl = Bun.env.FRONTEND_URL;
 const configuredDomain = Bun.env.DOMAIN;

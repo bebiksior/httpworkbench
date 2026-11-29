@@ -36,7 +36,7 @@ const description = [
   "| `mailboxes:write` | Create, update, extend and delete mailboxes and messages |",
   "| `mailboxes:send` | Send email from a mailbox |",
   "| `phones:read` | List phone numbers and read their SMS |",
-  "| `phones:write` | Update phone notes and wake lines |",
+  "| `phones:write` | Wake lines |",
   "",
   "A key created without a scope list gets every scope this server offers. Signing in to the dashboard with a key requires all of them, so a key made before mail sending was turned on needs to be recreated for that.",
   "",

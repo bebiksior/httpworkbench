@@ -48,19 +48,6 @@ export const usePrefetchPhoneSms = () => {
   return (id: string) => queryClient.prefetchQuery(phoneSmsQuery(id));
 };
 
-export const useUpdatePhoneNotes = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, notes }: { id: string; notes: string }) =>
-      phonesApi.updateNotes(id, notes),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.phones.all,
-        exact: true,
-      }),
-  });
-};
-
 export const useWakePhone = () =>
   useMutation({ mutationFn: (id: string) => phonesApi.wake(id) });
 
