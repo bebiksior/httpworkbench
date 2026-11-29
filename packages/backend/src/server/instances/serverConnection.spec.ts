@@ -243,6 +243,52 @@ describe("instance server connections", () => {
     connection.socket.end();
   });
 
+  test("answers pipelined requests that together exceed one request's limit while a response drains", async () => {
+    const largeBody = "x".repeat(8 * 1024 * 1024);
+    instances.set("large", `HTTP/1.1 200 OK\r\n\r\n${largeBody}`);
+    const largeResponse = `HTTP/1.1 200 OK\r\nContent-Length: ${largeBody.length}\r\n\r\n${largeBody}`;
+    const body = "b".repeat(12 * 1024 * 1024);
+    const post = `POST / HTTP/1.1\r\nHost: demo.instances.example.com\r\nContent-Length: ${body.length}\r\n\r\n${body}`;
+    const connection = await open();
+
+    connection.socket.pause();
+    connection.socket.write(
+      `${get("/", "large")}${post}${post}${post}${get("/last")}`,
+    );
+    await Bun.sleep(200);
+    connection.socket.resume();
+    const expectedLength = largeResponse.length + okResponse.length * 4;
+    await connection.waitFor((received) => received.length >= expectedLength);
+
+    expect(connection.received()).toBe(
+      `${largeResponse}${okResponse.repeat(4)}`,
+    );
+    expect(loggedRequests).toEqual([
+      get("/", "large"),
+      post,
+      post,
+      post,
+      get("/last"),
+    ]);
+    connection.socket.end();
+  });
+
+  test("answers a long pipeline of small requests in order", async () => {
+    const requests = Array.from({ length: 1000 }, (_, index) =>
+      get(`/${index}`),
+    );
+    const connection = await open();
+
+    connection.socket.write(requests.join(""));
+    await connection.waitFor(
+      (received) => received.length >= okResponse.length * requests.length,
+    );
+
+    expect(connection.received()).toBe(okResponse.repeat(requests.length));
+    expect(loggedRequests).toEqual(requests);
+    connection.socket.end();
+  });
+
   test("rejects a request it cannot frame and closes", async () => {
     const request =
       "POST / HTTP/1.1\r\nHost: demo.instances.example.com\r\nTransfer-Encoding: gzip\r\n\r\n";

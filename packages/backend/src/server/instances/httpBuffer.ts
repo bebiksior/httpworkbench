@@ -8,6 +8,7 @@ const MAX_BODY_SIZE = 32 * 1024 * 1024;
 const MAX_REQUEST_SIZE = MAX_HEADER_SIZE + MAX_BODY_SIZE;
 const MAX_CHUNK_LINE_SIZE = 1024;
 const MAX_RETAINED_CAPACITY = 64 * 1024;
+const BACKLOG_LIMIT = 64 * 1024;
 const chunkSizeLinePattern = /^([0-9a-fA-F]{1,8})[ \t]*(;.*)?$/;
 const decoder = new TextDecoder();
 
@@ -41,32 +42,43 @@ export type BufferedRequest = {
 };
 
 // Buffers the bytes of one connection and cuts them into requests, so a
-// connection can carry several requests, including pipelined ones.
+// connection can carry several requests, including pipelined ones. Positions
+// in the parsed head are relative to the start of the first pending request.
 export class HttpRequestBuffer {
   private buffer: Uint8Array = new Uint8Array(0);
+  private start = 0;
   private length = 0;
   private headerScanIndex = 0;
   private head: RequestHead | undefined;
   private error: string | undefined;
 
+  // Only the first pending request counts towards the size limit; bytes after
+  // it belong to pipelined requests, which the caller holds back with
+  // hasBacklog().
   append(data: Uint8Array): void {
     if (this.error !== undefined) return;
 
-    const newLength = this.length + data.length;
-    const nextLength = Math.min(newLength, MAX_REQUEST_SIZE);
-    const appendedLength = Math.max(0, nextLength - this.length);
-    this.ensureCapacity(nextLength);
-    this.buffer.set(data.subarray(0, appendedLength), this.length);
-    this.length = nextLength;
+    if (this.isComplete()) {
+      this.write(data);
+      return;
+    }
 
+    const room = MAX_REQUEST_SIZE - this.length;
+    this.write(data.subarray(0, room));
     this.parse();
-    if (newLength > MAX_REQUEST_SIZE) {
+    if (this.isComplete()) {
+      this.write(data.subarray(room));
+    } else if (data.length > room) {
       this.error = "Request too large";
     }
   }
 
   isEmpty(): boolean {
     return this.length === 0;
+  }
+
+  hasBacklog(): boolean {
+    return this.isComplete() && this.length >= BACKLOG_LIMIT;
   }
 
   isComplete(): boolean {
@@ -83,7 +95,10 @@ export class HttpRequestBuffer {
 
   getRaw(): string {
     return decoder.decode(
-      this.buffer.subarray(0, this.completeLength() ?? this.length),
+      this.pending().subarray(
+        0,
+        this.completeLength() ?? Math.min(this.length, MAX_REQUEST_SIZE),
+      ),
     );
   }
 
@@ -94,7 +109,7 @@ export class HttpRequestBuffer {
       return undefined;
     }
     const request = {
-      raw: decoder.decode(this.buffer.subarray(0, end)),
+      raw: decoder.decode(this.pending().subarray(0, end)),
       method: head.method,
       keepAlive: head.keepAlive,
     };
@@ -109,8 +124,18 @@ export class HttpRequestBuffer {
     return request;
   }
 
+  private pending(): Uint8Array {
+    return this.buffer.subarray(this.start, this.start + this.length);
+  }
+
+  private write(data: Uint8Array): void {
+    this.ensureCapacity(data.length);
+    this.buffer.set(data, this.start + this.length);
+    this.length += data.length;
+  }
+
   private discard(count: number): void {
-    this.buffer.copyWithin(0, count, this.length);
+    this.start = count === this.length ? 0 : this.start + count;
     this.length -= count;
     this.headerScanIndex = 0;
   }
@@ -125,12 +150,12 @@ export class HttpRequestBuffer {
 
   private parse(): void {
     if (this.head === undefined) {
+      const pending = this.pending();
       // RFC 9112 lets a server skip empty lines a client sends after a body.
       let leadingLineBreaks = 0;
       while (
-        this.buffer[leadingLineBreaks] === CR &&
-        this.buffer[leadingLineBreaks + 1] === LF &&
-        leadingLineBreaks + 2 <= this.length
+        pending[leadingLineBreaks] === CR &&
+        pending[leadingLineBreaks + 1] === LF
       ) {
         leadingLineBreaks += 2;
       }
@@ -161,10 +186,17 @@ export class HttpRequestBuffer {
     if (this.head.framing.kind === "chunked") {
       this.error = this.advanceChunks(this.head.framing);
     }
+    if (
+      this.error === undefined &&
+      !this.isComplete() &&
+      this.length > MAX_REQUEST_SIZE
+    ) {
+      this.error = "Request too large";
+    }
   }
 
   private parseHead(headersEnd: number): RequestHead | undefined {
-    const headerString = decoder.decode(this.buffer.subarray(0, headersEnd));
+    const headerString = decoder.decode(this.pending().subarray(0, headersEnd));
     const framing = this.parseFraming(headerString);
     if (!framing.ok) {
       this.error = framing.error;
@@ -208,31 +240,36 @@ export class HttpRequestBuffer {
   }
 
   private readLine(
+    pending: Uint8Array,
     from: number,
     maxLength: number,
   ): Line | "invalid" | undefined {
-    const index = this.buffer.subarray(from, this.length).indexOf(LF);
+    const index = pending.subarray(from).indexOf(LF);
     if (index === -1) {
-      return this.length - from > maxLength ? "invalid" : undefined;
+      return pending.length - from > maxLength ? "invalid" : undefined;
     }
     const lineFeed = from + index;
-    if (index === 0 || index > maxLength || this.buffer[lineFeed - 1] !== CR) {
+    if (index === 0 || index > maxLength || pending[lineFeed - 1] !== CR) {
       return "invalid";
     }
-    const text = decoder.decode(this.buffer.subarray(from, lineFeed - 1));
+    const text = decoder.decode(pending.subarray(from, lineFeed - 1));
     return text.includes("\r") ? "invalid" : { text, next: lineFeed + 1 };
   }
 
   // Returns an error message, or undefined while the body is valid so far.
   private advanceChunks(framing: ChunkedFraming): string | undefined {
+    const pending = this.pending();
     while (framing.phase !== "done") {
+      if (framing.position > MAX_REQUEST_SIZE) {
+        return "Request too large";
+      }
       if (framing.phase === "data") {
-        if (this.length < framing.dataEnd + 2) {
+        if (pending.length < framing.dataEnd + 2) {
           return undefined;
         }
         if (
-          this.buffer[framing.dataEnd] !== CR ||
-          this.buffer[framing.dataEnd + 1] !== LF
+          pending[framing.dataEnd] !== CR ||
+          pending[framing.dataEnd + 1] !== LF
         ) {
           return "Invalid chunked body";
         }
@@ -245,7 +282,7 @@ export class HttpRequestBuffer {
         framing.phase === "trailer"
           ? MAX_HEADER_SIZE - framing.trailerSize
           : MAX_CHUNK_LINE_SIZE;
-      const line = this.readLine(framing.position, maxLength);
+      const line = this.readLine(pending, framing.position, maxLength);
       if (line === undefined) {
         return undefined;
       }
@@ -281,11 +318,12 @@ export class HttpRequestBuffer {
   }
 
   private findHeadersEnd(): number {
+    const pending = this.pending();
     const lastStart = this.length - HEADERS_SEPARATOR.length;
     for (let i = this.headerScanIndex; i <= lastStart; i++) {
       let found = true;
       for (let j = 0; j < HEADERS_SEPARATOR.length; j++) {
-        if (this.buffer[i + j] !== HEADERS_SEPARATOR[j]) {
+        if (pending[i + j] !== HEADERS_SEPARATOR[j]) {
           found = false;
           break;
         }
@@ -301,19 +339,32 @@ export class HttpRequestBuffer {
     return -1;
   }
 
-  private ensureCapacity(requiredLength: number): void {
-    if (requiredLength <= this.buffer.length) {
+  // Compacting only into a buffer that stays at most half full keeps the bytes
+  // moved per byte received constant, however many requests are pipelined.
+  private ensureCapacity(appendLength: number): void {
+    const requiredLength = this.length + appendLength;
+    if (this.start + requiredLength <= this.buffer.length) {
+      return;
+    }
+
+    if (requiredLength * 2 <= this.buffer.length) {
+      this.buffer.copyWithin(0, this.start, this.start + this.length);
+      this.start = 0;
       return;
     }
 
     let capacity = Math.max(this.buffer.length, 1024);
     while (capacity < requiredLength) {
-      capacity = Math.min(capacity * 2, MAX_REQUEST_SIZE);
+      capacity *= 2;
+    }
+    if (requiredLength <= MAX_REQUEST_SIZE) {
+      capacity = Math.min(capacity, MAX_REQUEST_SIZE);
     }
 
     const next = new Uint8Array(capacity);
-    next.set(this.buffer.subarray(0, this.length));
+    next.set(this.pending());
     this.buffer = next;
+    this.start = 0;
   }
 
   private parseFraming(headerString: string): FramingResult {

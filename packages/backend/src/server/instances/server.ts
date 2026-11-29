@@ -26,6 +26,7 @@ import {
 
 type SocketData = {
   buffer: HttpRequestBuffer;
+  reading: boolean;
   serving: boolean;
   closed: boolean;
   output: Uint8Array[];
@@ -296,6 +297,22 @@ const send = (
   });
 };
 
+// Pipelined requests wait in the buffer while an earlier response drains, so
+// reading stops once enough is queued instead of buffering without bound.
+const updateReading = (socket: InstanceSocket): void => {
+  const state = socket.data;
+  const reading = !state.buffer.hasBacklog();
+  if (reading === state.reading) {
+    return;
+  }
+  state.reading = reading;
+  if (reading) {
+    socket.resume();
+  } else {
+    socket.pause();
+  }
+};
+
 const serve = async (
   socket: InstanceSocket,
   connectionTimeoutSeconds: number,
@@ -305,6 +322,7 @@ const serve = async (
   try {
     while (!state.closed && !state.endAfterFlush) {
       const request = state.buffer.takeRequest();
+      updateReading(socket);
       if (request === undefined) {
         if (state.buffer.hasError()) {
           tryLogInteraction(socket, state.buffer.getRaw());
@@ -347,6 +365,7 @@ export const createInstancesServer = (
       open(socket) {
         socket.data = {
           buffer: new HttpRequestBuffer(),
+          reading: true,
           serving: false,
           closed: false,
           output: [],
@@ -366,9 +385,11 @@ export const createInstancesServer = (
           socket.timeout(connectionTimeoutSeconds);
         }
         state.buffer.append(new Uint8Array(data));
-        return state.serving
-          ? undefined
-          : serve(socket, connectionTimeoutSeconds);
+        if (state.serving) {
+          updateReading(socket);
+          return undefined;
+        }
+        return serve(socket, connectionTimeoutSeconds);
       },
       // Bun only calls this; without it a timed-out socket stays open.
       timeout(socket) {

@@ -288,7 +288,7 @@ test("rejects requests larger than headers and body limits combined", () => {
   expect(buffer.getError()).toBe("Request too large");
 });
 
-test("keeps the request prefix when the total request size exceeds the limit", () => {
+test("answers a complete request before rejecting the unframed bytes after it", () => {
   const prefix = encode(
     ["POST / HTTP/1.1", "Host: demo.instances.example.com", "", ""].join(
       "\r\n",
@@ -302,7 +302,7 @@ test("keeps the request prefix when the total request size exceeds the limit", (
 
   expect(buffer.takeRequest()?.raw).toBe(new TextDecoder().decode(prefix));
   expect(buffer.hasError()).toBe(true);
-  expect(buffer.getError()).toBe("Request too large");
+  expect(buffer.getError()).toBe("Headers too large");
 });
 
 test("keeps the request prefix when an oversized body cannot be framed", () => {
@@ -440,4 +440,88 @@ test("keeps only HTTP/1.1 requests that do not ask to close alive", () => {
   ).toBe(false);
   expect(keepAlive("GET / HTTP/1.0", ["Connection: keep-alive"])).toBe(false);
   expect(keepAlive("GET /a b HTTP/1.1")).toBe(false);
+});
+
+const pipelinedGet = (index: number) =>
+  `GET /${index} HTTP/1.1\r\nHost: demo.instances.example.com\r\n\r\n`;
+
+test("splits a long pipeline of small requests in order", () => {
+  const count = 10_000;
+  const bytes = encode(
+    Array.from({ length: count }, (_, index) => pipelinedGet(index)).join(""),
+  );
+  const buffer = new HttpRequestBuffer();
+  for (let offset = 0; offset < bytes.length; offset += 1500) {
+    buffer.append(bytes.subarray(offset, offset + 1500));
+  }
+
+  for (let index = 0; index < count; index++) {
+    expect(buffer.takeRequest()?.raw).toBe(pipelinedGet(index));
+  }
+  expect(buffer.takeRequest()).toBeUndefined();
+  expect(buffer.isEmpty()).toBe(true);
+});
+
+test("accepts pipelined requests that together exceed one request's limit", () => {
+  const body = "b".repeat(12 * 1024 * 1024);
+  const post = (index: number) =>
+    `POST /${index} HTTP/1.1\r\nHost: demo.instances.example.com\r\nContent-Length: ${body.length}\r\n\r\n${body}`;
+  const buffer = new HttpRequestBuffer();
+  buffer.append(encode(`${post(0)}${post(1)}${post(2)}${pipelinedGet(3)}`));
+
+  expect(buffer.hasError()).toBe(false);
+  for (let index = 0; index < 3; index++) {
+    expect(buffer.takeRequest()?.raw).toBe(post(index));
+  }
+  expect(buffer.takeRequest()?.raw).toBe(pipelinedGet(3));
+  expect(buffer.hasError()).toBe(false);
+});
+
+test("still limits the size of a request that follows earlier ones", () => {
+  const buffer = new HttpRequestBuffer();
+  buffer.append(
+    encode(
+      `${pipelinedGet(0)}POST / HTTP/1.1\r\nHost: demo.instances.example.com\r\nTransfer-Encoding: chunked\r\n\r\n`,
+    ),
+  );
+  const chunk = encode(`1;${"x".repeat(1000)}\r\na\r\n`);
+  const chunks = new Uint8Array(chunk.length * 1024);
+  for (let offset = 0; offset < chunks.length; offset += chunk.length) {
+    chunks.set(chunk, offset);
+  }
+
+  expect(buffer.takeRequest()?.raw).toBe(pipelinedGet(0));
+  for (let sent = 0; sent <= 8 * 1024 * 1024 + 32 * 1024 * 1024;) {
+    buffer.append(chunks);
+    sent += chunks.length;
+  }
+
+  expect(buffer.hasError()).toBe(true);
+  expect(buffer.getError()).toBe("Request too large");
+});
+
+test("reports a backlog once a complete request has enough bytes queued behind it", () => {
+  const buffer = new HttpRequestBuffer();
+  buffer.append(encode(pipelinedGet(0)));
+  expect(buffer.hasBacklog()).toBe(false);
+
+  buffer.append(encode(pipelinedGet(1).repeat(2048)));
+  expect(buffer.hasBacklog()).toBe(true);
+
+  while (buffer.hasBacklog()) {
+    buffer.takeRequest();
+  }
+  expect(buffer.isComplete()).toBe(true);
+});
+
+test("does not report a backlog while the first request is still arriving", () => {
+  const buffer = new HttpRequestBuffer();
+  buffer.append(
+    encode(
+      `POST / HTTP/1.1\r\nHost: demo.instances.example.com\r\nContent-Length: 1048576\r\n\r\n${"a".repeat(512 * 1024)}`,
+    ),
+  );
+
+  expect(buffer.isComplete()).toBe(false);
+  expect(buffer.hasBacklog()).toBe(false);
 });

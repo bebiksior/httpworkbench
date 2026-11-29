@@ -64,7 +64,9 @@ const createStaticInstance = (
 const createSocket = () => ({
   data: undefined as { buffer: unknown } | undefined,
   end: mock(),
+  pause: mock(),
   remoteAddress: "198.51.100.10",
+  resume: mock(),
   timeout: mock(),
   write: mock(),
 });
