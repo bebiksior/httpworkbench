@@ -9,7 +9,7 @@ const items = computed(() => pageItems(props.page, props.pageCount));
 
 const idleClass =
   "text-surface-500 hover:bg-surface-100 hover:text-surface-900 dark:text-surface-400 dark:hover:bg-surface-800 dark:hover:text-surface-0";
-const stepClass = `flex size-11 cursor-pointer sm:size-7 items-center justify-center rounded-md transition-colors disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent ${idleClass}`;
+const stepClass = `flex size-11 cursor-pointer sm:pointer-fine:size-7 items-center justify-center rounded-md transition-colors disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent ${idleClass}`;
 </script>
 
 <template>
@@ -37,7 +37,7 @@ const stepClass = `flex size-11 cursor-pointer sm:size-7 items-center justify-ce
       <button
         v-else
         type="button"
-        class="h-7 min-w-7 cursor-pointer rounded-md px-1.5 transition-colors max-sm:hidden"
+        class="h-7 min-w-7 cursor-pointer rounded-md px-1.5 transition-colors max-sm:hidden pointer-coarse:h-11 pointer-coarse:min-w-11"
         :class="
           item === page
             ? 'bg-surface-200 font-medium text-surface-950 dark:bg-surface-700 dark:text-surface-0'
