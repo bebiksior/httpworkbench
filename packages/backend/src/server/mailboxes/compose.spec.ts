@@ -225,6 +225,16 @@ describe("extractCode", () => {
     ["Verify", "Use 123456 or 654321"],
     ["Welcome to Acme", "Invoice total 123456"],
     ["Security code", "abc123456, v1234 or 12345678901"],
+    [
+      "Your reservation is confirmed",
+      "Confirmation number: 83920471. Check-in Dec 12.",
+    ],
+    ["Booking confirmed", "Hotel Lux, 2 nights. Confirmation #: 83920471"],
+    [
+      "Please confirm your email",
+      "Click the link below. Acme Inc, 1600 Amphitheatre Parkway",
+    ],
+    ["Security alert", "A new sign-in on Windows from 94103 San Francisco"],
   ])("finds no code in %j / %j", (subject, preview) => {
     expect(extractCode(subject, preview)).toBeUndefined();
   });
