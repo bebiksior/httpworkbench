@@ -72,7 +72,7 @@ export const registerPhoneTools = (server: McpServer) => {
     {
       title: "List SMS",
       description:
-        "List SMS received by a phone, newest first, with the sender, time and the verification code the provider parsed from it.",
+        "List SMS received by a phone, newest first, with the sender, time and parsedCode, the verification code found in the text. parsedCode is absent when the message holds no clear code.",
       inputSchema: z.object({
         phoneId: phoneIdInput,
         limit: z.number().int().min(1).max(100).default(20),
@@ -98,7 +98,7 @@ export const registerPhoneTools = (server: McpServer) => {
     {
       title: "Watch Phone",
       description:
-        "Wait for new SMS to a phone. Without cursor, waits for SMS arriving after the call. Pass the returned resumeCursor as cursor on the next call.",
+        "Wait for new SMS to a phone, each with parsedCode like list_sms. Without cursor, waits for SMS arriving after the call. Pass the returned resumeCursor as cursor on the next call.",
       inputSchema: z.object({
         phoneId: phoneIdInput,
         cursor: z.string().max(512).optional(),

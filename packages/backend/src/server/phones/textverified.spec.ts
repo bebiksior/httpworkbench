@@ -137,7 +137,7 @@ describe("Textverified provider", () => {
     ).toBe(true);
   });
 
-  test("maps SMS and retries throttled requests", async () => {
+  test("maps SMS with the code found in their text and retries throttled requests", async () => {
     let throttled = 0;
     const { fetchStub } = stubFetch((request) => {
       if (!request.url.includes("/api/pub/v2/sms?reservationId=lr_one")) {
@@ -154,8 +154,9 @@ describe("Textverified provider", () => {
             from: "12345",
             to: "3305550100",
             createdAt: "2026-11-27T10:00:00Z",
-            smsContent: "Your code is 123456",
-            parsedCode: "123456",
+            smsContent:
+              "USAA Account Info: USAA verify code: 012130. We will NOT call you for this code. If you did not request this code, contact USAA.",
+            parsedCode: "ontact",
             encrypted: false,
           },
           {
@@ -183,8 +184,8 @@ describe("Textverified provider", () => {
         from: "12345",
         to: "+13305550100",
         timestamp: Date.parse("2026-11-27T10:00:00Z"),
-        text: "Your code is 123456",
-        parsedCode: "123456",
+        text: "USAA Account Info: USAA verify code: 012130. We will NOT call you for this code. If you did not request this code, contact USAA.",
+        parsedCode: "012130",
       },
     ]);
   });

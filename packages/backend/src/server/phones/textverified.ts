@@ -2,6 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { PhoneWake, Sms } from "shared";
 import { z } from "zod";
 import { version } from "../../version";
+import { extractVerificationCode } from "../verificationCode";
 import {
   PhoneProviderError,
   type PhoneProvider,
@@ -330,13 +331,17 @@ export const createTextverifiedProvider = (
           ) {
             return messages.slice(-limit);
           }
+          const text = sms.smsContent ?? "";
           messages.push({
             id: sms.id,
             from: sms.from ?? undefined,
             to: toE164(sms.to),
             timestamp,
-            text: sms.smsContent ?? "",
-            parsedCode: sms.parsedCode ?? undefined,
+            text,
+            parsedCode: extractVerificationCode(
+              text,
+              sms.parsedCode ?? undefined,
+            ),
           });
           if (after === undefined && messages.length === limit) return messages;
         }
