@@ -6,6 +6,7 @@ import { NotFoundError } from "@/api/errors";
 import {
   useMailbox,
   useMailboxes,
+  useMailMessage,
   useMailMessages,
   useMarkMessageRead,
 } from "@/queries/domains/useMailboxes";
@@ -108,15 +109,15 @@ export const useMailboxPage = (mailboxId: Ref<string>) => {
   const setFolder = (next: MailFolder) =>
     router.replace({ query: routeQuery({ folder: next }) });
 
+  // A linked message may be older than the loaded list pages.
+  const selectedMessage = useMailMessage(mailboxId, selectedId);
   const markedRead = new Set<string>();
   watch(
-    [
-      () => messages.value.find((message) => message.id === selectedId.value),
-      isOwner,
-    ],
+    [() => selectedMessage.data.value, isOwner],
     ([message, owner]) => {
       if (
         message !== undefined &&
+        message.id === selectedId.value &&
         !message.read &&
         owner &&
         !markedRead.has(message.id)
