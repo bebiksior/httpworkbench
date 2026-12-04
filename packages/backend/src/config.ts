@@ -74,14 +74,21 @@ const parseNameservers = (
   return names;
 };
 
-// Every name under the instances domain is served as an instance, so the app and
-// the nameservers that answer for that zone have to live outside it.
+// Every name under the instances domain is served as an instance, so the app,
+// the nameservers and the ACME alias target have to live outside it.
 export const assertInstancesDomainLayout = (params: {
   domain: string | undefined;
   instancesDomain: string;
+  instancesAcmeChallengeDomain: string;
   nameservers: string[] | undefined;
 }) => {
-  const { domain, instancesDomain, nameservers } = params;
+  const { domain, instancesDomain, instancesAcmeChallengeDomain, nameservers } =
+    params;
+  if (isSameOrSubdomain(instancesAcmeChallengeDomain, instancesDomain)) {
+    throw new Error(
+      `INSTANCES_ACME_CHALLENGE_DOMAIN (${instancesAcmeChallengeDomain}) must not be inside INSTANCES_DOMAIN (${instancesDomain})`,
+    );
+  }
   if (domain !== undefined && isSameOrSubdomain(domain, instancesDomain)) {
     throw new Error(
       `DOMAIN (${domain}) must not be inside INSTANCES_DOMAIN (${instancesDomain})`,
@@ -144,6 +151,7 @@ const buildDnsConfig = (
     assertInstancesDomainLayout({
       domain: normalizedDomain,
       instancesDomain,
+      instancesAcmeChallengeDomain,
       nameservers: undefined,
     });
     return {
@@ -160,6 +168,7 @@ const buildDnsConfig = (
   assertInstancesDomainLayout({
     domain: normalizedDomain,
     instancesDomain,
+    instancesAcmeChallengeDomain,
     nameservers: dnsNameservers,
   });
 

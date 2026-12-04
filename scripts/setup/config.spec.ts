@@ -72,6 +72,9 @@ describe("validateSeparateInstancesDomain", () => {
         "app.example.co.uk",
       ),
     ).toBeDefined();
+    expect(
+      validateSeparateInstancesDomain("i.hwbin.com", "httpworkbench.com"),
+    ).toBe("Enter the registered domain itself (hwbin.com), not a subdomain.");
     expect(validateSeparateInstancesDomain("co.uk", "example.com")).toBe(
       "Enter a domain you registered, not a public suffix.",
     );

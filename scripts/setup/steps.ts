@@ -4,6 +4,7 @@ import {
   buildDefaultInstancesAcmeChallengeDomain,
   buildDefaultInstancesDomain,
   buildDefaultNameservers,
+  isRegisteredDomain,
   isSameOrSubdomain,
   isValidDomain,
   isValidIpv4,
@@ -48,10 +49,7 @@ import type {
 export const buildDnsRecordsInstructions = (config: SetupConfig): string => {
   const ns1 = config.dnsNameservers[0] ?? "ns1";
   const ns2 = config.dnsNameservers[1] ?? "ns2";
-  const isSeparateDomain = !isSameOrSubdomain(
-    config.instancesDomain,
-    config.domain,
-  );
+  const isSeparateDomain = isRegisteredDomain(config.instancesDomain);
 
   return [
     "Create these records in Cloudflare:",
@@ -392,9 +390,10 @@ const promptInstancesDomain = async (
 ): Promise<string> => {
   const savedIsSeparate =
     savedInstancesDomain !== "" &&
-    !isSameOrSubdomain(savedInstancesDomain, domain);
+    validateSeparateInstancesDomain(savedInstancesDomain, domain) === undefined;
   const subdomain =
-    savedInstancesDomain !== "" && !savedIsSeparate
+    savedInstancesDomain !== domain &&
+    isSameOrSubdomain(savedInstancesDomain, domain)
       ? savedInstancesDomain
       : buildDefaultInstancesDomain(domain);
 

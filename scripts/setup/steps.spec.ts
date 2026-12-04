@@ -77,6 +77,15 @@ describe("setup step helpers", () => {
     );
   });
 
+  test("delegates a sibling subdomain from Cloudflare when the app is on a subdomain", () => {
+    const instructions = buildDnsRecordsInstructions({
+      ...config,
+      domain: "app.example.com",
+    });
+    expect(instructions).toContain("NS   instances.example.com");
+    expect(instructions).not.toContain("At the registrar of");
+  });
+
   test("builds service startup and onboarding instructions", () => {
     expect(buildStartServicesNote()).toContain("docker-compose.dns.yml");
     expect(buildStartServicesNote()).toContain("53/tcp and 53/udp");

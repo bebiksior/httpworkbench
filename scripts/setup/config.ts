@@ -37,6 +37,11 @@ export const isSameOrSubdomain = (name: string, parent: string): boolean => {
   );
 };
 
+export const isRegisteredDomain = (value: string): boolean => {
+  const normalized = normalizeDomain(value);
+  return getRegistrableDomain(normalized) === normalized;
+};
+
 export const validateSeparateInstancesDomain = (
   value: string,
   domain: string,
@@ -50,6 +55,9 @@ export const validateSeparateInstancesDomain = (
   }
   if (registrable === getRegistrableDomain(normalizeDomain(domain))) {
     return `Pick a domain outside ${registrable}; subdomains of it are still the same site as the app.`;
+  }
+  if (registrable !== normalizeDomain(value)) {
+    return `Enter the registered domain itself (${registrable}), not a subdomain.`;
   }
   return undefined;
 };

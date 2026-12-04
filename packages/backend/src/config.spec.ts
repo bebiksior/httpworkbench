@@ -70,6 +70,8 @@ describe("assertInstancesDomainLayout", () => {
       assertInstancesDomainLayout({
         domain: "httpworkbench.com",
         instancesDomain: "hwbin.com",
+        instancesAcmeChallengeDomain:
+          "_acme-challenge.instances-wildcard.httpworkbench.com",
         nameservers: ["ns1.httpworkbench.com", "ns2.httpworkbench.com"],
       }),
     ).not.toThrow();
@@ -80,6 +82,8 @@ describe("assertInstancesDomainLayout", () => {
       assertInstancesDomainLayout({
         domain: "app.hwbin.com",
         instancesDomain: "hwbin.com",
+        instancesAcmeChallengeDomain:
+          "_acme-challenge.instances-wildcard.httpworkbench.com",
         nameservers: undefined,
       }),
     ).toThrow("DOMAIN");
@@ -87,9 +91,20 @@ describe("assertInstancesDomainLayout", () => {
       assertInstancesDomainLayout({
         domain: "httpworkbench.com",
         instancesDomain: "hwbin.com",
+        instancesAcmeChallengeDomain:
+          "_acme-challenge.instances-wildcard.httpworkbench.com",
         nameservers: ["ns1.hwbin.com", "ns2.hwbin.com"],
       }),
     ).toThrow("ns1.hwbin.com");
+    expect(() =>
+      assertInstancesDomainLayout({
+        domain: "httpworkbench.com",
+        instancesDomain: "hwbin.com",
+        instancesAcmeChallengeDomain:
+          "_acme-challenge.instances-wildcard.hwbin.com",
+        nameservers: undefined,
+      }),
+    ).toThrow("INSTANCES_ACME_CHALLENGE_DOMAIN");
   });
 });
 
