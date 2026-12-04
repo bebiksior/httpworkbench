@@ -22,6 +22,7 @@ const defaultDnsMinimumSeconds = 60;
 
 export type DnsRuntimeConfig = {
   instancesDomain: string;
+  instancesDomainAliases?: readonly string[];
   instancesAcmeChallengeDomain: string;
   cnames?: ReadonlyMap<string, string>;
   dnsPort: number;

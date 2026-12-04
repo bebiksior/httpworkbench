@@ -9,9 +9,11 @@ import {
   type SmtpDeliveryResult,
   type SmtpEnvelope,
 } from "../smtp/client";
+import { matchInstanceZone } from "../nameResolution";
 
 export type DeliveryConfig = {
   instancesDomain: string;
+  instancesDomainAliases?: readonly string[];
   localSmtpPort: number;
   heloName: string;
   relay?: SmtpRelay;
@@ -111,10 +113,8 @@ const errorMessage = (error: unknown) =>
 const domainOf = (address: string) =>
   address.slice(address.lastIndexOf("@") + 1).toLowerCase();
 
-const isLocalRecipient = (address: string, instancesDomain: string) => {
-  const domain = domainOf(address);
-  return domain === instancesDomain || domain.endsWith(`.${instancesDomain}`);
-};
+const isLocalRecipient = (address: string, zones: readonly string[]) =>
+  matchInstanceZone(domainOf(address), zones) !== undefined;
 
 const attempt = async (
   deps: DeliveryDeps,
@@ -222,7 +222,10 @@ export const deliverMail = async (
 ): Promise<SmtpDeliveryResult> => {
   const deadlineAt = Date.now() + deliveryDeadlineMs;
   const local = envelope.to.filter((address) =>
-    isLocalRecipient(address, config.instancesDomain),
+    isLocalRecipient(address, [
+      config.instancesDomain,
+      ...(config.instancesDomainAliases ?? []),
+    ]),
   );
   const external = envelope.to.filter((address) => !local.includes(address));
   const tasks: Promise<SmtpDeliveryResult>[] = [];

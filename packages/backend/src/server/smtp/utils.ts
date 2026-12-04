@@ -1,7 +1,7 @@
 import { MAIL_SIZE_LIMIT_BYTES } from "shared";
 import {
   normalizeHostname,
-  resolveInstanceName,
+  resolveInstanceNameInZones,
   type InstanceNameResolution,
 } from "../nameResolution";
 
@@ -9,6 +9,7 @@ export const maxSmtpDataBytes = MAIL_SIZE_LIMIT_BYTES;
 
 export type SmtpRuntimeConfig = {
   instancesDomain: string;
+  instancesDomainAliases?: readonly string[];
   smtpPort: number;
 };
 
@@ -62,6 +63,7 @@ export const parseSizeParam = (rest: string): number | undefined => {
 export const resolveRcptInstance = (
   address: string,
   instancesDomain: string,
+  aliases: readonly string[] = [],
 ): InstanceNameResolution => {
   const at = address.lastIndexOf("@");
   if (at === -1) {
@@ -73,7 +75,7 @@ export const resolveRcptInstance = (
     return { kind: "out_of_zone" };
   }
 
-  return resolveInstanceName(host, instancesDomain);
+  return resolveInstanceNameInZones(host, instancesDomain, aliases);
 };
 
 export const formatSmtpLogRaw = (params: {

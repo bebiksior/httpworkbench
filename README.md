@@ -212,7 +212,18 @@ The setup wizard offers this choice. The DNS setup changes as follows:
 
 The nameservers and `DOMAIN` must stay outside `INSTANCES_DOMAIN`, because every name in that zone is served as an instance; the backend refuses to start otherwise.
 
-Changing `INSTANCES_DOMAIN` on a running server moves every instance and mailbox to the new domain at once: the server stops answering for the old domain, so hostnames already handed out under it stop logging.
+#### Moving instances to a new domain
+
+Changing `INSTANCES_DOMAIN` moves every instance and mailbox to the new domain. To keep hosts already handed out under the old domain working, list it in `INSTANCES_DOMAIN_ALIASES`:
+
+```bash
+INSTANCES_DOMAIN=yourdomain-interact.com
+INSTANCES_DOMAIN_ALIASES=instances.yourdomain.com
+```
+
+Hosts under an alias keep resolving and logging HTTP, HTTPS, DNS and SMTP interactions, and mail to them still reaches mailboxes. The app shows and hands out only `INSTANCES_DOMAIN`. Keep the old delegation in place (the `NS instances.yourdomain.com` records in Cloudflare): the app's DNS server answers `_acme-challenge` for every alias, so each alias gets its own wildcard certificate the same way. Several aliases are separated by commas.
+
+The frontend image's entrypoint turns `INSTANCES_DOMAIN_ALIASES` into Caddy site addresses. A deployment that builds its own Caddy image has to run `packages/frontend/caddy-entrypoint.sh` too, or aliases only work over DNS and SMTP.
 
 Because the delegated interaction zone is `DNS only`, HTTP interactions reach
 Caddy directly and are logged and rate-limited by the connection's source

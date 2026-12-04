@@ -3,6 +3,7 @@ import dgram, { type RemoteInfo, type Socket as UdpSocket } from "node:dgram";
 import type { Packet } from "dns-packet";
 import type { Log } from "shared";
 import { dnsConfig, type DnsConfig } from "../../config";
+import { matchInstanceZone } from "../nameResolution";
 import { createBoundedProtocolRateLimiter } from "../protocolRateLimit";
 import { recordLog, type LogRecorder } from "../utils";
 import {
@@ -87,6 +88,7 @@ const toRuntimeDnsConfig = (config: DnsConfig): DnsRuntimeConfig => {
 
   return {
     instancesDomain: config.instancesDomain,
+    instancesDomainAliases: config.instancesDomainAliases,
     instancesAcmeChallengeDomain: config.instancesAcmeChallengeDomain,
     cnames: config.instancesDnsCnames,
     dnsPort: config.dnsPort,
@@ -119,13 +121,18 @@ const encodeDnsResponse = (
     : encodeTcpResponse(response);
 };
 
+const instanceZones = (config: DnsRuntimeConfig): string[] => [
+  config.instancesDomain,
+  ...(config.instancesDomainAliases ?? []),
+];
+
 const matchesInstancesAcmeChallenge = (
   question: DnsQuestion,
   config: DnsRuntimeConfig,
 ): boolean => {
-  return (
-    normalizeDnsName(question.name) ===
-    `_acme-challenge.${normalizeDnsName(config.instancesDomain)}`
+  const name = normalizeDnsName(question.name);
+  return instanceZones(config).some(
+    (zone) => name === `_acme-challenge.${normalizeDnsName(zone)}`,
   );
 };
 
@@ -177,16 +184,20 @@ export const handleDnsRequest = async ({
       return encodeDnsResponse(transport, response);
     }
 
-    const resolution = parseInstanceIdFromDnsName(
-      question.name,
-      config.instancesDomain,
-    );
+    const zone = matchInstanceZone(question.name, instanceZones(config));
+    const resolution =
+      zone === undefined
+        ? ({ kind: "out_of_zone" } as const)
+        : parseInstanceIdFromDnsName(question.name, zone);
     switch (resolution.kind) {
       case "zone": {
         const response = buildDnsResponse({
           request,
           code: DNS_RCODE.NOERROR,
-          answers: buildDnsZoneAnswers(question, config).answers,
+          answers: buildDnsZoneAnswers(question, {
+            ...config,
+            instancesDomain: zone ?? config.instancesDomain,
+          }).answers,
         });
 
         return encodeDnsResponse(transport, response);
@@ -251,7 +262,7 @@ export const handleDnsRequest = async ({
             raw: formatDnsLogSummary({
               question,
               transport,
-              instancesDomain: config.instancesDomain,
+              instancesDomain: zone ?? config.instancesDomain,
             }),
           } satisfies Log;
 

@@ -1,5 +1,5 @@
 import { dnsConfig } from "../../config";
-import { resolveInstanceName } from "../nameResolution";
+import { resolveInstanceNameInZones } from "../nameResolution";
 
 const encoder = new TextEncoder();
 const responseLineBreakPattern = /\r?\n/;
@@ -29,8 +29,9 @@ type InstanceHostResult =
 export const parseInstanceIdFromHost = (
   host: string,
   instancesDomain: string,
+  aliases: readonly string[] = [],
 ): InstanceHostResult => {
-  const resolution = resolveInstanceName(host, instancesDomain);
+  const resolution = resolveInstanceNameInZones(host, instancesDomain, aliases);
   switch (resolution.kind) {
     case "zone":
     case "missing_instance":
@@ -52,7 +53,11 @@ export const parseInstanceIdFromHost = (
 };
 
 export const getInstanceIDFromHost = (host: string): InstanceHostResult => {
-  return parseInstanceIdFromHost(host, dnsConfig.instancesDomain);
+  return parseInstanceIdFromHost(
+    host,
+    dnsConfig.instancesDomain,
+    dnsConfig.instancesDomainAliases,
+  );
 };
 
 export const getHeaderValue = (

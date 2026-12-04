@@ -27,6 +27,7 @@ const toRuntimeSmtpConfig = (config: SmtpConfig): SmtpRuntimeConfig => {
 
   return {
     instancesDomain: config.instancesDomain,
+    instancesDomainAliases: config.instancesDomainAliases,
     smtpPort: config.smtpPort,
   };
 };

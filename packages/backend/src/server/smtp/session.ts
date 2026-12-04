@@ -262,7 +262,11 @@ export const createSmtpSession = ({
           return reply("501 5.5.4 Syntax: RCPT TO:<address>");
         }
 
-        const resolution = resolveRcptInstance(to, config.instancesDomain);
+        const resolution = resolveRcptInstance(
+          to,
+          config.instancesDomain,
+          config.instancesDomainAliases,
+        );
         if (resolution.kind === "out_of_zone") {
           return reply("550 5.7.1 Relaying denied");
         }

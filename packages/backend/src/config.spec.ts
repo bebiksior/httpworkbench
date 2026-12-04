@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   assertInstancesDomainLayout,
   parseInstancesDnsCnames,
+  parseInstancesDomainAliases,
   parseSmtpRelayUrl,
   resolveMailRelay,
 } from "./config";
@@ -70,6 +71,7 @@ describe("assertInstancesDomainLayout", () => {
       assertInstancesDomainLayout({
         domain: "httpworkbench.com",
         instancesDomain: "hwbin.com",
+        aliases: [],
         instancesAcmeChallengeDomain:
           "_acme-challenge.instances-wildcard.httpworkbench.com",
         nameservers: ["ns1.httpworkbench.com", "ns2.httpworkbench.com"],
@@ -82,6 +84,7 @@ describe("assertInstancesDomainLayout", () => {
       assertInstancesDomainLayout({
         domain: "app.hwbin.com",
         instancesDomain: "hwbin.com",
+        aliases: [],
         instancesAcmeChallengeDomain:
           "_acme-challenge.instances-wildcard.httpworkbench.com",
         nameservers: undefined,
@@ -91,6 +94,7 @@ describe("assertInstancesDomainLayout", () => {
       assertInstancesDomainLayout({
         domain: "httpworkbench.com",
         instancesDomain: "hwbin.com",
+        aliases: [],
         instancesAcmeChallengeDomain:
           "_acme-challenge.instances-wildcard.httpworkbench.com",
         nameservers: ["ns1.hwbin.com", "ns2.hwbin.com"],
@@ -100,6 +104,7 @@ describe("assertInstancesDomainLayout", () => {
       assertInstancesDomainLayout({
         domain: "httpworkbench.com",
         instancesDomain: "hwbin.com",
+        aliases: [],
         instancesAcmeChallengeDomain:
           "_acme-challenge.instances-wildcard.hwbin.com",
         nameservers: undefined,
@@ -113,7 +118,7 @@ describe("parseInstancesDnsCnames", () => {
     expect(
       parseInstancesDnsCnames(
         " em123.HWBIN.com=return.smtp2go.net. , s123._domainkey.hwbin.com=dkim.smtp2go.net,",
-        "hwbin.com",
+        ["hwbin.com"],
       ),
     ).toEqual(
       new Map([
@@ -121,18 +126,71 @@ describe("parseInstancesDnsCnames", () => {
         ["s123._domainkey.hwbin.com", "dkim.smtp2go.net"],
       ]),
     );
-    expect(parseInstancesDnsCnames(undefined, "hwbin.com").size).toBe(0);
+    expect(parseInstancesDnsCnames(undefined, ["hwbin.com"]).size).toBe(0);
   });
 
   test("rejects malformed entries and names outside the zone or at its apex", () => {
     expect(() =>
-      parseInstancesDnsCnames("em123.hwbin.com", "hwbin.com"),
+      parseInstancesDnsCnames("em123.hwbin.com", ["hwbin.com"]),
     ).toThrow("name=target");
     expect(() =>
-      parseInstancesDnsCnames("em123.example.com=x.net", "hwbin.com"),
+      parseInstancesDnsCnames("em123.example.com=x.net", ["hwbin.com"]),
     ).toThrow("must be under");
     expect(() =>
-      parseInstancesDnsCnames("hwbin.com=x.net", "hwbin.com"),
+      parseInstancesDnsCnames("hwbin.com=x.net", ["hwbin.com"]),
     ).toThrow("must be under");
+  });
+});
+
+describe("instances domain aliases", () => {
+  test("parses aliases without the primary domain or duplicates", () => {
+    expect(
+      parseInstancesDomainAliases(
+        " Instances.HTTPWorkbench.com. ,hwbin.com,instances.httpworkbench.com,",
+        "hwbin.com",
+      ),
+    ).toEqual(["instances.httpworkbench.com"]);
+    expect(parseInstancesDomainAliases(undefined, "hwbin.com")).toEqual([]);
+  });
+
+  test("keeps the old instances subdomain valid next to a separate domain", () => {
+    expect(() =>
+      assertInstancesDomainLayout({
+        domain: "httpworkbench.com",
+        instancesDomain: "hwbin.com",
+        aliases: ["instances.httpworkbench.com"],
+        instancesAcmeChallengeDomain:
+          "_acme-challenge.instances-wildcard.httpworkbench.com",
+        nameservers: ["ns1.httpworkbench.com", "ns2.httpworkbench.com"],
+      }),
+    ).not.toThrow();
+  });
+
+  test("rejects aliases that cover the app or overlap another instances domain", () => {
+    const layout = {
+      domain: "httpworkbench.com",
+      instancesDomain: "hwbin.com",
+      instancesAcmeChallengeDomain:
+        "_acme-challenge.instances-wildcard.httpworkbench.com",
+      nameservers: undefined,
+    };
+    expect(() =>
+      assertInstancesDomainLayout({
+        ...layout,
+        aliases: ["httpworkbench.com"],
+      }),
+    ).toThrow("DOMAIN");
+    expect(() =>
+      assertInstancesDomainLayout({ ...layout, aliases: ["old.hwbin.com"] }),
+    ).toThrow("must not overlap");
+  });
+
+  test("allows extra CNAMEs under an alias", () => {
+    expect(
+      parseInstancesDnsCnames("em1.instances.httpworkbench.com=x.net", [
+        "hwbin.com",
+        "instances.httpworkbench.com",
+      ]).get("em1.instances.httpworkbench.com"),
+    ).toBe("x.net");
   });
 });

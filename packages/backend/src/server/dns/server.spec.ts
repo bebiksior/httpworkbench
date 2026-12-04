@@ -662,6 +662,65 @@ describe("handleDnsRequest", () => {
     ]);
   });
 
+  test("answers and logs instances under an alias zone", async () => {
+    const config = {
+      ...createRuntimeDnsConfig(),
+      instancesDomain: "hwbin.com",
+      instancesDomainAliases: ["instances.example.com"],
+    };
+    const logs: Array<{ instanceId: string; raw: string }> = [];
+    const query = async (name: string, type: "A" | "NS" | "TXT") => {
+      const response = await handleDnsRequest({
+        payload: dnsPacket.encode({
+          type: "query",
+          id: 41,
+          questions: [{ name, type }],
+        }),
+        transport: "udp",
+        clientAddress: "127.0.0.1",
+        config,
+        deps: {
+          ...deps,
+          hasActiveInstance: async (id) => id === "demo",
+          addLog: async (log) => {
+            logs.push(log);
+            return log;
+          },
+        },
+      });
+      if (response === undefined) {
+        throw new Error("Expected a DNS response");
+      }
+      return dnsPacket.decode(response);
+    };
+
+    expect((await query("x.demo.instances.example.com", "A")).answers).toEqual([
+      {
+        type: "A",
+        name: "x.demo.instances.example.com",
+        ttl: 60,
+        class: "IN",
+        flush: false,
+        data: "203.0.113.10",
+      },
+    ]);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]?.instanceId).toBe("demo");
+    expect(logs[0]?.raw).toContain("ZONE: instances.example.com");
+
+    expect((await query("instances.example.com", "NS")).answers).toMatchObject([
+      { type: "NS", name: "instances.example.com", data: "ns1.example.com" },
+      { type: "NS", name: "instances.example.com", data: "ns2.example.com" },
+    ]);
+    expect(
+      (await query("_acme-challenge.instances.example.com", "TXT")).answers,
+    ).toMatchObject([
+      { type: "CNAME", data: "_acme-challenge.instances-wildcard.example.com" },
+    ]);
+    const outOfZone = await query("demo.unrelated.example.org", "A");
+    expect((outOfZone.flags ?? 0) & 0x000f).toBe(5);
+  });
+
   test("returns the delegated ACME challenge CNAME before instance parsing", async () => {
     const response = await handleDnsRequest({
       payload: dnsPacket.encode({

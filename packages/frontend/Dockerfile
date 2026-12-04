@@ -42,4 +42,7 @@ FROM caddy:alpine
 COPY --from=caddy-builder /usr/bin/caddy /usr/bin/caddy
 COPY --from=build /app/packages/frontend/dist /srv/frontend
 COPY Caddyfile /etc/caddy/Caddyfile
+COPY --chmod=755 packages/frontend/caddy-entrypoint.sh /usr/local/bin/caddy-entrypoint
 EXPOSE 80 443
+ENTRYPOINT ["/usr/local/bin/caddy-entrypoint"]
+CMD ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]

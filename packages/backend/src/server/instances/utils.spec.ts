@@ -20,6 +20,22 @@ describe("parseInstanceIdFromHost", () => {
     });
   });
 
+  test("accepts hosts under an alias of the instances domain", () => {
+    expect(
+      parseInstanceIdFromHost("demo.instances.example.com", "hwbin.com", [
+        "instances.example.com",
+      ]),
+    ).toEqual({ kind: "ok", instanceId: "demo" });
+    expect(
+      parseInstanceIdFromHost("demo.other.example.com", "hwbin.com", [
+        "instances.example.com",
+      ]),
+    ).toEqual({
+      kind: "error",
+      error: "Host does not end with instances domain",
+    });
+  });
+
   test("uses the last host label before instances domain as instance id", () => {
     expect(
       parseInstanceIdFromHost(

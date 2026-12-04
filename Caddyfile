@@ -83,12 +83,12 @@ http://{$DOMAIN}, https://{$DOMAIN} {
 	}
 }
 
-http://*.{$INSTANCES_DOMAIN}, https://*.{$INSTANCES_DOMAIN} {
+http://*.{$INSTANCES_DOMAIN}, https://*.{$INSTANCES_DOMAIN}{$INSTANCES_ALIAS_SITES} {
 	import instances_tls
 	import instances_proxy
 }
 
-http://{$INSTANCES_DOMAIN}, https://{$INSTANCES_DOMAIN} {
+http://{$INSTANCES_DOMAIN}, https://{$INSTANCES_DOMAIN}{$INSTANCES_ALIAS_APEX_SITES} {
 	import instances_tls
 	redir https://{$DOMAIN}
 }
@@ -96,6 +96,12 @@ http://{$INSTANCES_DOMAIN}, https://{$INSTANCES_DOMAIN} {
 http:// {
 	@instances vars_regexp {host} (?i)\.{$INSTANCES_DOMAIN}\.?$
 	handle @instances {
+		import instances_proxy
+	}
+
+	# The default never matches, for when no aliases are configured.
+	@instance_aliases vars_regexp {host} {$INSTANCES_ALIAS_HOST_PATTERN:^\b$}
+	handle @instance_aliases {
 		import instances_proxy
 	}
 }

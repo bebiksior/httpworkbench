@@ -77,6 +77,21 @@ describe("deliverMail", () => {
     ]);
   });
 
+  test("delivers recipients under an alias zone locally", async () => {
+    const { attempts, deps } = createDeps();
+    await deliverMail(
+      {
+        ...config,
+        instancesDomain: "hwbin.com",
+        instancesDomainAliases: ["instances.example.com"],
+      },
+      envelope(["x@abc.instances.example.com"]),
+      deps,
+    );
+
+    expect(attempts).toMatchObject([{ host: "127.0.0.1", port: 2525 }]);
+  });
+
   test("uses the preferred MX host and skips private addresses", async () => {
     const { attempts, deps } = createDeps();
     await deliverMail(config, envelope(["victim@target.com"]), deps);

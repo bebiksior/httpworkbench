@@ -35,6 +35,7 @@ export const instancePolicies = {
 export type DnsConfig = {
   dnsEnabled: boolean;
   instancesDomain: string;
+  instancesDomainAliases?: readonly string[];
   instancesAcmeChallengeDomain: string;
   instancesDnsCnames?: ReadonlyMap<string, string>;
   dnsPort?: number;
@@ -74,33 +75,56 @@ const parseNameservers = (
   return names;
 };
 
-// Every name under the instances domain is served as an instance, so the app,
-// the nameservers and the ACME alias target have to live outside it.
+export const parseInstancesDomainAliases = (
+  value: string | undefined,
+  instancesDomain: string,
+): string[] => [
+  ...new Set(
+    (value ?? "")
+      .split(",")
+      .map(normalizeDnsName)
+      .filter((alias) => alias !== "" && alias !== instancesDomain),
+  ),
+];
+
+// Every name under an instances domain is served as an instance, so the app,
+// the nameservers and the ACME alias target have to live outside all of them.
 export const assertInstancesDomainLayout = (params: {
   domain: string | undefined;
   instancesDomain: string;
+  aliases: readonly string[];
   instancesAcmeChallengeDomain: string;
   nameservers: string[] | undefined;
 }) => {
-  const { domain, instancesDomain, instancesAcmeChallengeDomain, nameservers } =
-    params;
-  if (isSameOrSubdomain(instancesAcmeChallengeDomain, instancesDomain)) {
-    throw new Error(
-      `INSTANCES_ACME_CHALLENGE_DOMAIN (${instancesAcmeChallengeDomain}) must not be inside INSTANCES_DOMAIN (${instancesDomain})`,
+  const { domain, instancesAcmeChallengeDomain, nameservers } = params;
+  const zones = [params.instancesDomain, ...params.aliases];
+  for (const zone of zones) {
+    if (isSameOrSubdomain(instancesAcmeChallengeDomain, zone)) {
+      throw new Error(
+        `INSTANCES_ACME_CHALLENGE_DOMAIN (${instancesAcmeChallengeDomain}) must not be inside instances domain ${zone}`,
+      );
+    }
+    if (domain !== undefined && isSameOrSubdomain(domain, zone)) {
+      throw new Error(
+        `DOMAIN (${domain}) must not be inside instances domain ${zone}`,
+      );
+    }
+    const nestedNameserver = nameservers?.find((name) =>
+      isSameOrSubdomain(name, zone),
     );
-  }
-  if (domain !== undefined && isSameOrSubdomain(domain, instancesDomain)) {
-    throw new Error(
-      `DOMAIN (${domain}) must not be inside INSTANCES_DOMAIN (${instancesDomain})`,
+    if (nestedNameserver !== undefined) {
+      throw new Error(
+        `DNS nameserver ${nestedNameserver} must not be inside instances domain ${zone}`,
+      );
+    }
+    const overlapping = zones.find(
+      (other) => other !== zone && isSameOrSubdomain(other, zone),
     );
-  }
-  const nestedNameserver = nameservers?.find((name) =>
-    isSameOrSubdomain(name, instancesDomain),
-  );
-  if (nestedNameserver !== undefined) {
-    throw new Error(
-      `DNS nameserver ${nestedNameserver} must not be inside INSTANCES_DOMAIN (${instancesDomain})`,
-    );
+    if (overlapping !== undefined) {
+      throw new Error(
+        `Instances domains ${overlapping} and ${zone} must not overlap`,
+      );
+    }
   }
 };
 
@@ -108,7 +132,7 @@ export const assertInstancesDomainLayout = (params: {
 // such as SMTP2GO's return-path and DKIM CNAMEs.
 export const parseInstancesDnsCnames = (
   value: string | undefined,
-  instancesDomain: string,
+  zones: readonly string[],
 ): ReadonlyMap<string, string> => {
   const records = new Map<string, string>();
   for (const entry of (value ?? "").split(",")) {
@@ -123,9 +147,9 @@ export const parseInstancesDnsCnames = (
         `INSTANCES_DNS_CNAMES entry "${entry.trim()}" must look like name=target`,
       );
     }
-    if (host === instancesDomain || !isSameOrSubdomain(host, instancesDomain)) {
+    if (!zones.some((zone) => host !== zone && isSameOrSubdomain(host, zone))) {
       throw new Error(
-        `INSTANCES_DNS_CNAMES name ${host} must be under INSTANCES_DOMAIN (${instancesDomain})`,
+        `INSTANCES_DNS_CNAMES name ${host} must be under an instances domain (${zones.join(", ")})`,
       );
     }
     records.set(host, destination);
@@ -138,6 +162,10 @@ const buildDnsConfig = (
 ): DnsConfig => {
   const normalizedDomain = resolveDomain(runtimeEnv.DOMAIN);
   const instancesDomain = resolveInstancesDomain(runtimeEnv);
+  const instancesDomainAliases = parseInstancesDomainAliases(
+    runtimeEnv.INSTANCES_DOMAIN_ALIASES,
+    instancesDomain,
+  );
   const fallbackInstancesAcmeChallengeDomain =
     normalizedDomain === undefined
       ? "_acme-challenge.instances-wildcard.localhost"
@@ -151,12 +179,14 @@ const buildDnsConfig = (
     assertInstancesDomainLayout({
       domain: normalizedDomain,
       instancesDomain,
+      aliases: instancesDomainAliases,
       instancesAcmeChallengeDomain,
       nameservers: undefined,
     });
     return {
       dnsEnabled: false,
       instancesDomain,
+      instancesDomainAliases,
       instancesAcmeChallengeDomain,
     };
   }
@@ -168,6 +198,7 @@ const buildDnsConfig = (
   assertInstancesDomainLayout({
     domain: normalizedDomain,
     instancesDomain,
+    aliases: instancesDomainAliases,
     instancesAcmeChallengeDomain,
     nameservers: dnsNameservers,
   });
@@ -175,10 +206,11 @@ const buildDnsConfig = (
   return {
     dnsEnabled: true,
     instancesDomain,
+    instancesDomainAliases,
     instancesAcmeChallengeDomain,
     instancesDnsCnames: parseInstancesDnsCnames(
       runtimeEnv.INSTANCES_DNS_CNAMES,
-      instancesDomain,
+      [instancesDomain, ...instancesDomainAliases],
     ),
     dnsPort: parseIntegerEnv(runtimeEnv.DNS_PORT, defaultDnsPort),
     dnsNameservers,
@@ -191,6 +223,7 @@ export const dnsConfig = buildDnsConfig(env);
 export type SmtpConfig = {
   smtpEnabled: boolean;
   instancesDomain: string;
+  instancesDomainAliases?: readonly string[];
   smtpPort?: number;
 };
 
@@ -198,17 +231,23 @@ const buildSmtpConfig = (
   runtimeEnv: Record<string, string | undefined>,
 ): SmtpConfig => {
   const instancesDomain = resolveInstancesDomain(runtimeEnv);
+  const instancesDomainAliases = parseInstancesDomainAliases(
+    runtimeEnv.INSTANCES_DOMAIN_ALIASES,
+    instancesDomain,
+  );
   const smtpEnabled = parseBooleanEnv(runtimeEnv.SMTP_ENABLED) ?? false;
   if (!smtpEnabled) {
     return {
       smtpEnabled: false,
       instancesDomain,
+      instancesDomainAliases,
     };
   }
 
   return {
     smtpEnabled: true,
     instancesDomain,
+    instancesDomainAliases,
     smtpPort: parseIntegerEnv(runtimeEnv.SMTP_PORT, defaultSmtpPort),
   };
 };

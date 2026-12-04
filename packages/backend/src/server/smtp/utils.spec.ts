@@ -71,6 +71,17 @@ describe("unstuffDataDot", () => {
 });
 
 describe("resolveRcptInstance", () => {
+  test("resolves recipients under an alias zone", () => {
+    expect(
+      resolveRcptInstance("a@demo.instances.example.com", "hwbin.com", [
+        "instances.example.com",
+      ]),
+    ).toEqual({ kind: "instance", instanceId: "demo" });
+    expect(resolveRcptInstance("a@demo.example.org", "hwbin.com", [])).toEqual({
+      kind: "out_of_zone",
+    });
+  });
+
   test("resolves the instance id from the recipient domain", () => {
     expect(
       resolveRcptInstance(

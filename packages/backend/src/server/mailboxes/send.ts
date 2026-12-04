@@ -78,6 +78,7 @@ const deliverFromMailbox = async (
   const result = await deliverMail(
     {
       instancesDomain,
+      instancesDomainAliases: smtpConfig.instancesDomainAliases,
       localSmtpPort,
       heloName: instancesDomain,
       relay: mailSendingConfig.relay,

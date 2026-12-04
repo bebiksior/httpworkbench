@@ -56,3 +56,29 @@ export const resolveInstanceName = (
     instanceId,
   };
 };
+
+export const matchInstanceZone = (
+  name: string,
+  zones: readonly string[],
+): string | undefined => {
+  const normalizedName = normalizeHostname(name);
+  return zones.find((zone) => {
+    const normalizedZone = normalizeHostname(zone);
+    return (
+      normalizedName === normalizedZone ||
+      normalizedName.endsWith(`.${normalizedZone}`)
+    );
+  });
+};
+
+// Aliases keep hosts handed out under earlier instances domains working.
+export const resolveInstanceNameInZones = (
+  name: string,
+  instancesDomain: string,
+  aliases: readonly string[] = [],
+): InstanceNameResolution => {
+  const zone = matchInstanceZone(name, [instancesDomain, ...aliases]);
+  return zone === undefined
+    ? { kind: "out_of_zone" }
+    : resolveInstanceName(name, zone);
+};
