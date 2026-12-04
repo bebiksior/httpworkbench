@@ -4,9 +4,11 @@ import {
   buildDefaultInstancesAcmeChallengeDomain,
   buildDefaultInstancesDomain,
   buildDefaultNameservers,
+  isSameOrSubdomain,
   isValidDomain,
   isValidIpv4,
   normalizeDomain,
+  validateSeparateInstancesDomain,
 } from "./config";
 import {
   commandExists,
@@ -44,40 +46,40 @@ import type {
 } from "./types";
 
 export const buildDnsRecordsInstructions = (config: SetupConfig): string => {
+  const ns1 = config.dnsNameservers[0] ?? "ns1";
+  const ns2 = config.dnsNameservers[1] ?? "ns2";
+  const isSeparateDomain = !isSameOrSubdomain(
+    config.instancesDomain,
+    config.domain,
+  );
+
   return [
     "Create these records in Cloudflare:",
     "",
     formatRecords([
-      {
-        type: "A",
-        host: config.domain,
-        value: config.serverIp,
-      },
-      {
-        type: "A",
-        host: config.dnsNameservers[0] ?? "ns1",
-        value: config.serverIp,
-      },
-      {
-        type: "A",
-        host: config.dnsNameservers[1] ?? "ns2",
-        value: config.serverIp,
-      },
-      {
-        type: "NS",
-        host: config.instancesDomain,
-        value: config.dnsNameservers[0] ?? "ns1",
-      },
-      {
-        type: "NS",
-        host: config.instancesDomain,
-        value: config.dnsNameservers[1] ?? "ns2",
-      },
+      { type: "A", host: config.domain, value: config.serverIp },
+      { type: "A", host: ns1, value: config.serverIp },
+      { type: "A", host: ns2, value: config.serverIp },
+      ...(isSeparateDomain
+        ? []
+        : [
+            { type: "NS", host: config.instancesDomain, value: ns1 },
+            { type: "NS", host: config.instancesDomain, value: ns2 },
+          ]),
     ]),
     "",
     `${config.domain}: Proxied or DNS only`,
-    `${config.dnsNameservers[0] ?? "ns1"} and ${config.dnsNameservers[1] ?? "ns2"}: DNS only`,
-    `Do not create *.${config.instancesDomain}`,
+    `${ns1} and ${ns2}: DNS only`,
+    ...(isSeparateDomain
+      ? [
+          "",
+          `At the registrar of ${config.instancesDomain}:`,
+          `- Set its nameservers to ${ns1} and ${ns2}.`,
+          `- If the registrar rejects them, first register ${ns1} and ${ns2} as nameserver hosts (glue records) with IP ${config.serverIp} at the registrar of ${config.domain}.`,
+          `- Do not add ${config.instancesDomain} to Cloudflare; the app's DNS server answers the whole zone.`,
+          "",
+        ]
+      : [`Do not create *.${config.instancesDomain}`]),
     `The app DNS server will answer _acme-challenge.${config.instancesDomain} as a CNAME to ${config.instancesAcmeChallengeDomain}.`,
     "Open public ports 53/tcp, 53/udp, 80, and 443 to this VPS.",
   ].join("\n");
@@ -99,8 +101,10 @@ export const buildDomainSetupInstructions = (): string => {
     "",
     "The wizard will set up:",
     "- yourdomain.com for the main app",
-    "- instances.yourdomain.com for interaction hosts",
-    "- one wildcard certificate for *.instances.yourdomain.com",
+    "- instances.yourdomain.com for interaction hosts, or a separate domain you own",
+    "- one wildcard certificate for the interaction hosts",
+    "",
+    "A separate domain keeps instance pages off your app's site, so they cannot set cookies on it or count as same-site requests.",
   ].join("\n");
 };
 
@@ -381,6 +385,49 @@ const generateSecret = async (label: string): Promise<string> => {
   return secret;
 };
 
+const promptInstancesDomain = async (
+  domain: string,
+  savedInstancesDomain: string,
+): Promise<string> => {
+  const savedIsSeparate =
+    savedInstancesDomain !== "" &&
+    !isSameOrSubdomain(savedInstancesDomain, domain);
+  const subdomain =
+    savedInstancesDomain !== "" && !savedIsSeparate
+      ? savedInstancesDomain
+      : buildDefaultInstancesDomain(domain);
+
+  const placement = await promptSelect<"subdomain" | "separate">({
+    message: "Where should instance hosts live?",
+    initialValue: savedIsSeparate ? "separate" : "subdomain",
+    options: [
+      {
+        value: "subdomain",
+        label: subdomain,
+        hint: `Delegated from your ${domain} zone`,
+      },
+      {
+        value: "separate",
+        label: "A separate domain",
+        hint: "Recommended: instance pages stay off your app's site",
+      },
+    ],
+  });
+
+  if (placement === "subdomain") {
+    return subdomain;
+  }
+
+  return normalizeDomain(
+    await promptText({
+      message: "Which domain should host instances?",
+      placeholder: "example-interact.com",
+      defaultValue: savedIsSeparate ? savedInstancesDomain : "",
+      validate: (value) => validateSeparateInstancesDomain(value, domain),
+    }),
+  );
+};
+
 export const collectConfig = async (
   existingConfig: Partial<SetupConfig>,
   state: SetupState | undefined,
@@ -423,11 +470,7 @@ export const collectConfig = async (
     }
   }
 
-  const defaultInstancesDomain =
-    existingConfig.instancesDomain !== undefined &&
-    existingConfig.instancesDomain !== ""
-      ? existingConfig.instancesDomain
-      : buildDefaultInstancesDomain(domain);
+  const savedInstancesDomain = existingConfig.instancesDomain ?? "";
   const defaultNameservers =
     existingConfig.dnsNameservers !== undefined &&
     existingConfig.dnsNameservers.length > 0
@@ -511,16 +554,20 @@ export const collectConfig = async (
     existingValue: existingConfig.cloudflareApiToken,
   });
 
+  const instancesDomain = await promptInstancesDomain(
+    domain,
+    savedInstancesDomain,
+  );
+
   note(
     buildInteractionDomainInstructions({
       domain,
-      instancesDomain: defaultInstancesDomain,
+      instancesDomain,
       instancesAcmeChallengeDomain: defaultInstancesAcmeChallengeDomain,
     }),
     "Interaction Zone",
   );
 
-  const instancesDomain = defaultInstancesDomain;
   const instancesAcmeChallengeDomain = defaultInstancesAcmeChallengeDomain;
   const dnsNameservers = defaultNameservers;
 

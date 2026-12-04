@@ -46,6 +46,7 @@ describe("setup step helpers", () => {
     expect(instructions).toContain("example.com");
     expect(instructions).toContain("ns1.example.com");
     expect(instructions).toContain("instances.example.com");
+    expect(instructions).toContain("NS   instances.example.com");
     expect(instructions).toContain("Do not create *.instances.example.com");
     expect(instructions).toContain(
       "_acme-challenge.instances.example.com as a CNAME",
@@ -54,6 +55,24 @@ describe("setup step helpers", () => {
     expect(instructions).toContain("Proxied or DNS only");
     expect(instructions).toContain(
       "Open public ports 53/tcp, 53/udp, 80, and 443",
+    );
+  });
+
+  test("sends a separate instances domain to the registrar instead of Cloudflare", () => {
+    const instructions = buildDnsRecordsInstructions({
+      ...config,
+      instancesDomain: "hwbin.com",
+    });
+    expect(instructions).not.toContain("NS   hwbin.com");
+    expect(instructions).toContain("At the registrar of hwbin.com:");
+    expect(instructions).toContain(
+      "Set its nameservers to ns1.example.com and ns2.example.com.",
+    );
+    expect(instructions).toContain("glue records");
+    expect(instructions).toContain("Do not add hwbin.com to Cloudflare");
+    expect(instructions).not.toContain("Do not create *.");
+    expect(instructions).toContain(
+      "_acme-challenge.hwbin.com as a CNAME to _acme-challenge.instances-wildcard.example.com",
     );
   });
 

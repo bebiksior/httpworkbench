@@ -113,6 +113,26 @@ describe("buildDnsZoneAnswers", () => {
   });
 });
 
+describe("buildDnsZoneAnswers apex address", () => {
+  test("points the zone apex at the server so it can redirect to the app", () => {
+    expect(
+      buildDnsZoneAnswers(
+        { name: "hwbin.com", type: "A" },
+        {
+          instancesDomain: "hwbin.com",
+          instancesAcmeChallengeDomain:
+            "_acme-challenge.instances-wildcard.example.com",
+          dnsPort: 53,
+          dnsNameservers: ["ns1.example.com", "ns2.example.com"],
+          publicIp: "203.0.113.10",
+        },
+      ).answers,
+    ).toEqual([
+      { type: "A", name: "hwbin.com", ttl: 60, data: "203.0.113.10" },
+    ]);
+  });
+});
+
 describe("buildDnsAcmeChallengeAnswers", () => {
   test("returns a CNAME answer for the delegated ACME challenge hostname", () => {
     expect(

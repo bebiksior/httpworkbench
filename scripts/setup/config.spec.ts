@@ -8,6 +8,7 @@ import {
   isValidIpv4,
   normalizeDomain,
   normalizeNameservers,
+  validateSeparateInstancesDomain,
 } from "./config";
 
 describe("setup config helpers", () => {
@@ -42,5 +43,31 @@ describe("setup config helpers", () => {
     expect(isValidDomain("bad domain")).toBe(false);
     expect(isValidIpv4("203.0.113.10")).toBe(true);
     expect(isValidIpv4("999.0.0.1")).toBe(false);
+  });
+});
+
+describe("validateSeparateInstancesDomain", () => {
+  test("accepts an unrelated domain", () => {
+    expect(
+      validateSeparateInstancesDomain("hwbin.com", "httpworkbench.com"),
+    ).toBeUndefined();
+  });
+
+  test("rejects the app domain, names under it and names above it", () => {
+    expect(
+      validateSeparateInstancesDomain("httpworkbench.com", "httpworkbench.com"),
+    ).toBeDefined();
+    expect(
+      validateSeparateInstancesDomain(
+        "x.httpworkbench.com",
+        "httpworkbench.com",
+      ),
+    ).toBeDefined();
+    expect(
+      validateSeparateInstancesDomain("hwbin.com", "app.hwbin.com"),
+    ).toBeDefined();
+    expect(validateSeparateInstancesDomain("not a domain", "a.com")).toBe(
+      "Enter a valid domain name.",
+    );
   });
 });

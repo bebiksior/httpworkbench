@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { buildPublicConfig, resolveInstancesDomain } from "./config";
+import {
+  buildPublicConfig,
+  isSameOrSubdomain,
+  resolveInstancesDomain,
+} from "./config";
 
 describe("buildPublicConfig", () => {
   test("builds the public config for hosted deployments", () => {
@@ -72,5 +76,14 @@ describe("resolveInstancesDomain", () => {
         INSTANCES_DOMAIN: "Interact.Example.net.",
       }),
     ).toBe("interact.example.net");
+  });
+});
+
+describe("isSameOrSubdomain", () => {
+  test("matches the domain itself and names under it", () => {
+    expect(isSameOrSubdomain("hwbin.com", "HWBIN.com.")).toBe(true);
+    expect(isSameOrSubdomain("abc.hwbin.com", "hwbin.com")).toBe(true);
+    expect(isSameOrSubdomain("httpworkbench.com", "hwbin.com")).toBe(false);
+    expect(isSameOrSubdomain("nothwbin.com", "hwbin.com")).toBe(false);
   });
 });

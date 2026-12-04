@@ -88,6 +88,17 @@ export const buildDnsZoneAnswers = (
   const ttl = defaultDnsMinimumSeconds;
 
   switch (question.type) {
+    case "A":
+      return {
+        answers: [
+          {
+            type: "A" as const,
+            name: normalizedZone,
+            ttl,
+            data: config.publicIp,
+          },
+        ],
+      };
     case "NS":
       return {
         answers: normalizedNameservers.map((nameserver) => ({

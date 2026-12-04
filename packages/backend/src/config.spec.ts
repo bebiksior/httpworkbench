@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { parseSmtpRelayUrl, resolveMailRelay } from "./config";
+import {
+  assertInstancesDomainLayout,
+  parseSmtpRelayUrl,
+  resolveMailRelay,
+} from "./config";
 
 describe("parseSmtpRelayUrl", () => {
   test("parses STARTTLS and implicit TLS relays", () => {
@@ -56,5 +60,34 @@ describe("resolveMailRelay", () => {
         SMTP_RELAY_URL: "smtp://relay.example.com",
       }),
     ).toThrow();
+  });
+});
+
+describe("assertInstancesDomainLayout", () => {
+  test("accepts a separate instances domain served by the app's nameservers", () => {
+    expect(() =>
+      assertInstancesDomainLayout({
+        domain: "httpworkbench.com",
+        instancesDomain: "hwbin.com",
+        nameservers: ["ns1.httpworkbench.com", "ns2.httpworkbench.com"],
+      }),
+    ).not.toThrow();
+  });
+
+  test("rejects an app domain or nameserver inside the instances domain", () => {
+    expect(() =>
+      assertInstancesDomainLayout({
+        domain: "app.hwbin.com",
+        instancesDomain: "hwbin.com",
+        nameservers: undefined,
+      }),
+    ).toThrow("DOMAIN");
+    expect(() =>
+      assertInstancesDomainLayout({
+        domain: "httpworkbench.com",
+        instancesDomain: "hwbin.com",
+        nameservers: ["ns1.hwbin.com", "ns2.hwbin.com"],
+      }),
+    ).toThrow("ns1.hwbin.com");
   });
 });

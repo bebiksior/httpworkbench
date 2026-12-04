@@ -75,14 +75,22 @@ http://{$DOMAIN}, https://{$DOMAIN} {
 	}
 }
 
-http://*.{$INSTANCES_DOMAIN}, https://*.{$INSTANCES_DOMAIN} {
+(instances_tls) {
 	tls {
 		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
 		dns_challenge_override_domain {$INSTANCES_ACME_CHALLENGE_DOMAIN}
 		resolvers 1.1.1.1 1.0.0.1
 	}
+}
 
+http://*.{$INSTANCES_DOMAIN}, https://*.{$INSTANCES_DOMAIN} {
+	import instances_tls
 	import instances_proxy
+}
+
+http://{$INSTANCES_DOMAIN}, https://{$INSTANCES_DOMAIN} {
+	import instances_tls
+	redir https://{$DOMAIN}
 }
 
 http:// {

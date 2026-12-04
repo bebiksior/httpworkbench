@@ -26,6 +26,28 @@ export const isValidDomain = (value: string): boolean => {
     );
 };
 
+export const isSameOrSubdomain = (name: string, parent: string): boolean => {
+  const normalizedName = normalizeDomain(name);
+  const normalizedParent = normalizeDomain(parent);
+  return (
+    normalizedName === normalizedParent ||
+    normalizedName.endsWith(`.${normalizedParent}`)
+  );
+};
+
+export const validateSeparateInstancesDomain = (
+  value: string,
+  domain: string,
+): string | undefined => {
+  if (!isValidDomain(value)) {
+    return "Enter a valid domain name.";
+  }
+  if (isSameOrSubdomain(value, domain) || isSameOrSubdomain(domain, value)) {
+    return `Pick a domain that neither contains nor sits under ${normalizeDomain(domain)}.`;
+  }
+  return undefined;
+};
+
 export const buildDefaultInstancesDomain = (domain: string): string => {
   return `instances.${normalizeDomain(domain)}`;
 };

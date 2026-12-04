@@ -1,5 +1,6 @@
 import {
   buildPublicConfig,
+  isSameOrSubdomain,
   normalizeDnsName,
   parseBooleanEnv,
   parseOptionalPositiveIntegerEnv,
@@ -72,6 +73,29 @@ const parseNameservers = (
   return names;
 };
 
+// Every name under the instances domain is served as an instance, so the app and
+// the nameservers that answer for that zone have to live outside it.
+export const assertInstancesDomainLayout = (params: {
+  domain: string | undefined;
+  instancesDomain: string;
+  nameservers: string[] | undefined;
+}) => {
+  const { domain, instancesDomain, nameservers } = params;
+  if (domain !== undefined && isSameOrSubdomain(domain, instancesDomain)) {
+    throw new Error(
+      `DOMAIN (${domain}) must not be inside INSTANCES_DOMAIN (${instancesDomain})`,
+    );
+  }
+  const nestedNameserver = nameservers?.find((name) =>
+    isSameOrSubdomain(name, instancesDomain),
+  );
+  if (nestedNameserver !== undefined) {
+    throw new Error(
+      `DNS nameserver ${nestedNameserver} must not be inside INSTANCES_DOMAIN (${instancesDomain})`,
+    );
+  }
+};
+
 const buildDnsConfig = (
   runtimeEnv: Record<string, string | undefined>,
 ): DnsConfig => {
@@ -87,6 +111,11 @@ const buildDnsConfig = (
   );
   const dnsEnabled = parseBooleanEnv(runtimeEnv.DNS_ENABLED) ?? false;
   if (!dnsEnabled) {
+    assertInstancesDomainLayout({
+      domain: normalizedDomain,
+      instancesDomain,
+      nameservers: undefined,
+    });
     return {
       dnsEnabled: false,
       instancesDomain,
@@ -94,15 +123,22 @@ const buildDnsConfig = (
     };
   }
 
+  const dnsNameservers = parseNameservers(
+    runtimeEnv.DNS_NAMESERVERS,
+    runtimeEnv.DOMAIN,
+  );
+  assertInstancesDomainLayout({
+    domain: normalizedDomain,
+    instancesDomain,
+    nameservers: dnsNameservers,
+  });
+
   return {
     dnsEnabled: true,
     instancesDomain,
     instancesAcmeChallengeDomain,
     dnsPort: parseIntegerEnv(runtimeEnv.DNS_PORT, defaultDnsPort),
-    dnsNameservers: parseNameservers(
-      runtimeEnv.DNS_NAMESERVERS,
-      runtimeEnv.DOMAIN,
-    ),
+    dnsNameservers,
     publicIp: runtimeEnv.PUBLIC_IP?.trim(),
   };
 };

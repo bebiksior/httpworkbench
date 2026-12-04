@@ -55,6 +55,15 @@ export const normalizeDnsName = (value: string): string => {
   return value.trim().replace(/\.+$/, "").toLowerCase();
 };
 
+export const isSameOrSubdomain = (name: string, parent: string): boolean => {
+  const normalizedName = normalizeDnsName(name);
+  const normalizedParent = normalizeDnsName(parent);
+  return (
+    normalizedName === normalizedParent ||
+    normalizedName.endsWith(`.${normalizedParent}`)
+  );
+};
+
 export const resolveDomain = (
   value: string | undefined,
 ): string | undefined => {

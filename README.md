@@ -97,7 +97,7 @@ curl "https://httpworkbench.com/api/instances/<id>/logs?limit=50" \
 - Domain with Cloudflare DNS
 - Google OAuth credentials, only for Google sign-in ([setup guide](https://developers.google.com/identity/protocols/oauth2))
 - Cloudflare API token with DNS permissions
-- Optional for DNS query logging: ability to delegate a DNS subdomain and expose public UDP/TCP port 53
+- Optional for DNS query logging: ability to delegate a DNS subdomain (or a second domain) and expose public UDP/TCP port 53
 
 ### Quick Start
 
@@ -190,6 +190,30 @@ docker compose -f docker-compose.yml -f docker-compose.dns.yml up -d --build
 
 The main app certificate still uses Cloudflare DNS challenge. Instances share one wildcard certificate for `*.instances.yourdomain.com`, issued by DNS challenge through the `INSTANCES_ACME_CHALLENGE_DOMAIN` alias that the app's DNS server answers. A wildcard covers a single label, so `abc.instances.yourdomain.com` works over HTTPS while deeper names such as `probe.abc.instances.yourdomain.com` are logged over plain HTTP and DNS only.
 
+The bare interaction domain (`instances.yourdomain.com`) redirects to the main app.
+
+#### Separate instances domain
+
+Instances serve arbitrary pages, so on a subdomain of the app they are same-site with it: they can set cookies for `yourdomain.com` and their requests to the app count as same-site. To keep them apart, put instances on a second registered domain instead, for example `yourdomain-interact.com`:
+
+```bash
+DOMAIN=yourdomain.com
+FRONTEND_URL=https://yourdomain.com
+INSTANCES_DOMAIN=yourdomain-interact.com
+INSTANCES_ACME_CHALLENGE_DOMAIN=_acme-challenge.instances-wildcard.yourdomain.com
+DNS_NAMESERVERS=ns1.yourdomain.com,ns2.yourdomain.com
+```
+
+The setup wizard offers this choice. The DNS setup changes as follows:
+
+- In Cloudflare, keep the `A` records for `yourdomain.com`, `ns1.yourdomain.com` and `ns2.yourdomain.com`, and skip the `NS` records.
+- At the registrar of `yourdomain-interact.com`, set its nameservers to `ns1.yourdomain.com` and `ns2.yourdomain.com`. Do not add it to Cloudflare: the app's DNS server answers the whole zone, including `_acme-challenge.yourdomain-interact.com`, so the wildcard certificate is still issued through the Cloudflare zone of `yourdomain.com`.
+- Some registries only accept nameservers that exist as registered hosts. If the registrar rejects `ns1.yourdomain.com`, register `ns1.yourdomain.com` and `ns2.yourdomain.com` with your server IP as nameserver hosts (glue records) at the registrar of `yourdomain.com` first.
+
+The nameservers and `DOMAIN` must stay outside `INSTANCES_DOMAIN`, because every name in that zone is served as an instance; the backend refuses to start otherwise.
+
+Changing `INSTANCES_DOMAIN` on a running server moves every instance and mailbox to the new domain at once: the server stops answering for the old domain, so hostnames already handed out under it stop logging.
+
 Because the delegated interaction zone is `DNS only`, HTTP interactions reach
 Caddy directly and are logged and rate-limited by the connection's source
 address. Do not proxy this zone through Cloudflare: doing so changes protocol
@@ -226,7 +250,7 @@ Sending is off by default. Enable it with `SMTP_SENDING_ENABLED=true` and pick h
 
 #### SMTP2GO (recommended)
 
-1. In [SMTP2GO](https://www.smtp2go.com/), add your main domain (`yourdomain.com`) under **Sending → Verified Senders** and create the DNS records it shows. Verifying the main domain also covers every mailbox host under `instances.yourdomain.com`.
+1. In [SMTP2GO](https://www.smtp2go.com/), add your main domain (`yourdomain.com`) under **Sending → Verified Senders** and create the DNS records it shows. Verifying the main domain also covers every mailbox host under `instances.yourdomain.com`. With a [separate instances domain](#separate-instances-domain), verify that domain instead.
 2. Create a user under **Sending → SMTP Users**.
 3. Set its credentials:
 
