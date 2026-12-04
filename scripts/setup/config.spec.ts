@@ -66,6 +66,21 @@ describe("validateSeparateInstancesDomain", () => {
     expect(
       validateSeparateInstancesDomain("hwbin.com", "app.hwbin.com"),
     ).toBeDefined();
+    expect(
+      validateSeparateInstancesDomain(
+        "capture.example.co.uk",
+        "app.example.co.uk",
+      ),
+    ).toBeDefined();
+    expect(validateSeparateInstancesDomain("co.uk", "example.com")).toBe(
+      "Enter a domain you registered, not a public suffix.",
+    );
+    expect(
+      validateSeparateInstancesDomain(
+        "example-interact.co.uk",
+        "example.co.uk",
+      ),
+    ).toBeUndefined();
     expect(validateSeparateInstancesDomain("not a domain", "a.com")).toBe(
       "Enter a valid domain name.",
     );

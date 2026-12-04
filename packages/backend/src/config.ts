@@ -36,6 +36,7 @@ export type DnsConfig = {
   dnsEnabled: boolean;
   instancesDomain: string;
   instancesAcmeChallengeDomain: string;
+  instancesDnsCnames?: ReadonlyMap<string, string>;
   dnsPort?: number;
   dnsNameservers?: string[];
   publicIp?: string;
@@ -96,6 +97,35 @@ export const assertInstancesDomainLayout = (params: {
   }
 };
 
+// Lets the zone carry records a mail provider needs to verify the domain,
+// such as SMTP2GO's return-path and DKIM CNAMEs.
+export const parseInstancesDnsCnames = (
+  value: string | undefined,
+  instancesDomain: string,
+): ReadonlyMap<string, string> => {
+  const records = new Map<string, string>();
+  for (const entry of (value ?? "").split(",")) {
+    if (entry.trim() === "") {
+      continue;
+    }
+    const [name = "", target = "", ...rest] = entry.split("=");
+    const host = normalizeDnsName(name);
+    const destination = normalizeDnsName(target);
+    if (host === "" || destination === "" || rest.length > 0) {
+      throw new Error(
+        `INSTANCES_DNS_CNAMES entry "${entry.trim()}" must look like name=target`,
+      );
+    }
+    if (host === instancesDomain || !isSameOrSubdomain(host, instancesDomain)) {
+      throw new Error(
+        `INSTANCES_DNS_CNAMES name ${host} must be under INSTANCES_DOMAIN (${instancesDomain})`,
+      );
+    }
+    records.set(host, destination);
+  }
+  return records;
+};
+
 const buildDnsConfig = (
   runtimeEnv: Record<string, string | undefined>,
 ): DnsConfig => {
@@ -137,6 +167,10 @@ const buildDnsConfig = (
     dnsEnabled: true,
     instancesDomain,
     instancesAcmeChallengeDomain,
+    instancesDnsCnames: parseInstancesDnsCnames(
+      runtimeEnv.INSTANCES_DNS_CNAMES,
+      instancesDomain,
+    ),
     dnsPort: parseIntegerEnv(runtimeEnv.DNS_PORT, defaultDnsPort),
     dnsNameservers,
     publicIp: runtimeEnv.PUBLIC_IP?.trim(),

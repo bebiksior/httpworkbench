@@ -1,3 +1,5 @@
+import { getDomain as getRegistrableDomain } from "tldts";
+
 const ipv4Pattern =
   /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 
@@ -42,8 +44,12 @@ export const validateSeparateInstancesDomain = (
   if (!isValidDomain(value)) {
     return "Enter a valid domain name.";
   }
-  if (isSameOrSubdomain(value, domain) || isSameOrSubdomain(domain, value)) {
-    return `Pick a domain that neither contains nor sits under ${normalizeDomain(domain)}.`;
+  const registrable = getRegistrableDomain(normalizeDomain(value));
+  if (registrable === null) {
+    return "Enter a domain you registered, not a public suffix.";
+  }
+  if (registrable === getRegistrableDomain(normalizeDomain(domain))) {
+    return `Pick a domain outside ${registrable}; subdomains of it are still the same site as the app.`;
   }
   return undefined;
 };

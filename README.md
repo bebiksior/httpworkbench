@@ -207,7 +207,7 @@ DNS_NAMESERVERS=ns1.yourdomain.com,ns2.yourdomain.com
 The setup wizard offers this choice. The DNS setup changes as follows:
 
 - In Cloudflare, keep the `A` records for `yourdomain.com`, `ns1.yourdomain.com` and `ns2.yourdomain.com`, and skip the `NS` records.
-- At the registrar of `yourdomain-interact.com`, set its nameservers to `ns1.yourdomain.com` and `ns2.yourdomain.com`. Do not add it to Cloudflare: the app's DNS server answers the whole zone, including `_acme-challenge.yourdomain-interact.com`, so the wildcard certificate is still issued through the Cloudflare zone of `yourdomain.com`.
+- At the registrar of `yourdomain-interact.com`, turn off DNSSEC (remove any DS records), because the app serves the zone unsigned. Then set its nameservers to `ns1.yourdomain.com` and `ns2.yourdomain.com`. Do not add it to Cloudflare: the app's DNS server answers the whole zone, including `_acme-challenge.yourdomain-interact.com`, so the wildcard certificate is still issued through the Cloudflare zone of `yourdomain.com`.
 - Some registries only accept nameservers that exist as registered hosts. If the registrar rejects `ns1.yourdomain.com`, register `ns1.yourdomain.com` and `ns2.yourdomain.com` with your server IP as nameserver hosts (glue records) at the registrar of `yourdomain.com` first.
 
 The nameservers and `DOMAIN` must stay outside `INSTANCES_DOMAIN`, because every name in that zone is served as an instance; the backend refuses to start otherwise.
@@ -250,7 +250,7 @@ Sending is off by default. Enable it with `SMTP_SENDING_ENABLED=true` and pick h
 
 #### SMTP2GO (recommended)
 
-1. In [SMTP2GO](https://www.smtp2go.com/), add your main domain (`yourdomain.com`) under **Sending → Verified Senders** and create the DNS records it shows. Verifying the main domain also covers every mailbox host under `instances.yourdomain.com`. With a [separate instances domain](#separate-instances-domain), verify that domain instead.
+1. In [SMTP2GO](https://www.smtp2go.com/), add your main domain (`yourdomain.com`) under **Sending → Verified Senders** and create the DNS records it shows. Verifying the main domain also covers every mailbox host under `instances.yourdomain.com`. With a [separate instances domain](#separate-instances-domain), verify that domain instead: the app's DNS server answers its zone, so list the CNAME records SMTP2GO shows in `INSTANCES_DNS_CNAMES` as `name=target` pairs separated by commas, for example `INSTANCES_DNS_CNAMES=em123.yourdomain-interact.com=return.smtp2go.net,s123._domainkey.yourdomain-interact.com=dkim.smtp2go.net`, and restart the backend.
 2. Create a user under **Sending → SMTP Users**.
 3. Set its credentials:
 

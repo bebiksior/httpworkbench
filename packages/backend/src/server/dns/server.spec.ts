@@ -368,6 +368,50 @@ describe("createDnsServer", () => {
     }
   });
 
+  test("answers configured CNAMEs before treating the name as an instance", async () => {
+    const logs: string[] = [];
+    const server = await createDnsServer({
+      config: {
+        ...createTestDnsConfig(),
+        instancesDnsCnames: new Map([
+          ["s1._domainkey.instances.example.com", "dkim.smtp2go.net"],
+        ]),
+      },
+      deps: {
+        ...createBaseDeps(),
+        hasActiveInstance: async () => true,
+        addLog: async (log) => {
+          logs.push(log.id);
+          return log;
+        },
+      },
+    });
+
+    try {
+      const response = await sendUdpQuery(server.udpPort, {
+        type: "query",
+        id: 32,
+        questions: [
+          { name: "S1._domainkey.instances.example.com", type: "TXT" },
+        ],
+      });
+
+      expect(dnsPacket.decode(response).answers).toEqual([
+        {
+          type: "CNAME",
+          name: "s1._domainkey.instances.example.com",
+          ttl: 60,
+          class: "IN",
+          flush: false,
+          data: "dkim.smtp2go.net",
+        },
+      ]);
+      expect(logs).toHaveLength(0);
+    } finally {
+      await server.stop();
+    }
+  });
+
   test("returns REFUSED for out of zone queries", async () => {
     const server = await createDnsServer({
       config: createTestDnsConfig(),

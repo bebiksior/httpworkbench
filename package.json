@@ -45,7 +45,8 @@
   "dependencies": {
     "@clack/prompts": "^1.5.1",
     "eslint-plugin-prettier": "^5.5.6",
-    "picocolors": "^1.1.1"
+    "picocolors": "^1.1.1",
+    "tldts": "^7.6.4"
   },
   "overrides": {
     "vite": "npm:rolldown-vite@7.3.1",

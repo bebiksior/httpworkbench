@@ -74,6 +74,7 @@ export const buildDnsRecordsInstructions = (config: SetupConfig): string => {
       ? [
           "",
           `At the registrar of ${config.instancesDomain}:`,
+          "- Turn off DNSSEC (remove its DS records) first; the app serves the zone unsigned.",
           `- Set its nameservers to ${ns1} and ${ns2}.`,
           `- If the registrar rejects them, first register ${ns1} and ${ns2} as nameserver hosts (glue records) with IP ${config.serverIp} at the registrar of ${config.domain}.`,
           `- Do not add ${config.instancesDomain} to Cloudflare; the app's DNS server answers the whole zone.`,
@@ -470,16 +471,18 @@ export const collectConfig = async (
     }
   }
 
-  const savedInstancesDomain = existingConfig.instancesDomain ?? "";
+  // Saved names are derived from the saved app domain, so a new one starts fresh.
+  const saved: Partial<SetupConfig> =
+    existingConfig.domain === domain ? existingConfig : {};
+  const savedInstancesDomain = saved.instancesDomain ?? "";
   const defaultNameservers =
-    existingConfig.dnsNameservers !== undefined &&
-    existingConfig.dnsNameservers.length > 0
-      ? existingConfig.dnsNameservers
+    saved.dnsNameservers !== undefined && saved.dnsNameservers.length > 0
+      ? saved.dnsNameservers
       : buildDefaultNameservers(domain);
   const defaultInstancesAcmeChallengeDomain =
-    existingConfig.instancesAcmeChallengeDomain !== undefined &&
-    existingConfig.instancesAcmeChallengeDomain !== ""
-      ? existingConfig.instancesAcmeChallengeDomain
+    saved.instancesAcmeChallengeDomain !== undefined &&
+    saved.instancesAcmeChallengeDomain !== ""
+      ? saved.instancesAcmeChallengeDomain
       : buildDefaultInstancesAcmeChallengeDomain(domain);
 
   const serverIpInstructions = buildServerIpInstructions(state);

@@ -7,6 +7,7 @@ import { createBoundedProtocolRateLimiter } from "../protocolRateLimit";
 import { recordLog, type LogRecorder } from "../utils";
 import {
   buildDnsAcmeChallengeAnswers,
+  buildDnsCnameAnswers,
   buildDnsInstanceAnswers,
   buildDnsResponse,
   buildDnsZoneAnswers,
@@ -87,6 +88,7 @@ const toRuntimeDnsConfig = (config: DnsConfig): DnsRuntimeConfig => {
   return {
     instancesDomain: config.instancesDomain,
     instancesAcmeChallengeDomain: config.instancesAcmeChallengeDomain,
+    cnames: config.instancesDnsCnames,
     dnsPort: config.dnsPort,
     dnsNameservers: config.dnsNameservers,
     publicIp: config.publicIp,
@@ -159,6 +161,17 @@ export const handleDnsRequest = async ({
         request,
         code: DNS_RCODE.NOERROR,
         answers: buildDnsAcmeChallengeAnswers(question, config).answers,
+      });
+
+      return encodeDnsResponse(transport, response);
+    }
+
+    const cnameTarget = config.cnames?.get(normalizeDnsName(question.name));
+    if (cnameTarget !== undefined) {
+      const response = buildDnsResponse({
+        request,
+        code: DNS_RCODE.NOERROR,
+        answers: buildDnsCnameAnswers(question, cnameTarget).answers,
       });
 
       return encodeDnsResponse(transport, response);

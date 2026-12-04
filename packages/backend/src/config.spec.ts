@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   assertInstancesDomainLayout,
+  parseInstancesDnsCnames,
   parseSmtpRelayUrl,
   resolveMailRelay,
 } from "./config";
@@ -89,5 +90,34 @@ describe("assertInstancesDomainLayout", () => {
         nameservers: ["ns1.hwbin.com", "ns2.hwbin.com"],
       }),
     ).toThrow("ns1.hwbin.com");
+  });
+});
+
+describe("parseInstancesDnsCnames", () => {
+  test("parses name=target pairs inside the instances zone", () => {
+    expect(
+      parseInstancesDnsCnames(
+        " em123.HWBIN.com=return.smtp2go.net. , s123._domainkey.hwbin.com=dkim.smtp2go.net,",
+        "hwbin.com",
+      ),
+    ).toEqual(
+      new Map([
+        ["em123.hwbin.com", "return.smtp2go.net"],
+        ["s123._domainkey.hwbin.com", "dkim.smtp2go.net"],
+      ]),
+    );
+    expect(parseInstancesDnsCnames(undefined, "hwbin.com").size).toBe(0);
+  });
+
+  test("rejects malformed entries and names outside the zone or at its apex", () => {
+    expect(() =>
+      parseInstancesDnsCnames("em123.hwbin.com", "hwbin.com"),
+    ).toThrow("name=target");
+    expect(() =>
+      parseInstancesDnsCnames("em123.example.com=x.net", "hwbin.com"),
+    ).toThrow("must be under");
+    expect(() =>
+      parseInstancesDnsCnames("hwbin.com=x.net", "hwbin.com"),
+    ).toThrow("must be under");
   });
 });

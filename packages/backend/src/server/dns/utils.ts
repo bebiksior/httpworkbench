@@ -23,6 +23,7 @@ const defaultDnsMinimumSeconds = 60;
 export type DnsRuntimeConfig = {
   instancesDomain: string;
   instancesAcmeChallengeDomain: string;
+  cnames?: ReadonlyMap<string, string>;
   dnsPort: number;
   dnsNameservers: string[];
   publicIp: string;
@@ -134,9 +135,9 @@ export const buildDnsZoneAnswers = (
   }
 };
 
-export const buildDnsAcmeChallengeAnswers = (
+export const buildDnsCnameAnswers = (
   question: DnsQuestion,
-  config: DnsRuntimeConfig,
+  target: string,
 ): {
   answers: Answer[];
 } => {
@@ -146,11 +147,16 @@ export const buildDnsAcmeChallengeAnswers = (
         type: "CNAME" as const,
         name: normalizeDnsName(question.name),
         ttl: defaultDnsMinimumSeconds,
-        data: normalizeDnsName(config.instancesAcmeChallengeDomain),
+        data: normalizeDnsName(target),
       },
     ],
   };
 };
+
+export const buildDnsAcmeChallengeAnswers = (
+  question: DnsQuestion,
+  config: DnsRuntimeConfig,
+) => buildDnsCnameAnswers(question, config.instancesAcmeChallengeDomain);
 
 export const buildDnsInstanceAnswers = (
   question: DnsQuestion,

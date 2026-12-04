@@ -69,6 +69,7 @@ describe("setup step helpers", () => {
       "Set its nameservers to ns1.example.com and ns2.example.com.",
     );
     expect(instructions).toContain("glue records");
+    expect(instructions).toContain("Turn off DNSSEC");
     expect(instructions).toContain("Do not add hwbin.com to Cloudflare");
     expect(instructions).not.toContain("Do not create *.");
     expect(instructions).toContain(
