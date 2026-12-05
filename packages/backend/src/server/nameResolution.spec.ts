@@ -22,7 +22,13 @@ describe("resolveInstanceName", () => {
     ).toEqual({ kind: "zone" });
   });
 
-  test("extracts the last label before the delegated zone as the instance id", () => {
+  test("uses the last label before the delegated zone as the instance id", () => {
+    expect(
+      resolveInstanceName(
+        "demo.instances.example.com",
+        "instances.example.com",
+      ),
+    ).toEqual({ kind: "instance", instanceId: "demo" });
     expect(
       resolveInstanceName(
         "x.y.demo.instances.example.com",

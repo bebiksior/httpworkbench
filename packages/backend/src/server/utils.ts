@@ -38,7 +38,7 @@ export const generateUniqueEntityId = (): string => {
 
 type StaticRawError = { status: number; error: string };
 
-export const ensureStaticResponseWithinLimit = (
+const ensureStaticResponseWithinLimit = (
   raw: string,
 ): StaticRawError | undefined => {
   if (encoder.encode(raw).length > staticResponseLimitBytes) {
@@ -53,7 +53,7 @@ export const ensureStaticResponseWithinLimit = (
 const staticHttpLineBreakPattern = /\r?\n/;
 const staticHttpHeaderSeparatorPattern = /\r?\n\r?\n/;
 
-export const normalizeStaticHttpRaw = (raw: string): string => {
+const normalizeStaticHttpRaw = (raw: string): string => {
   const separatorMatch = staticHttpHeaderSeparatorPattern.exec(raw);
   if (separatorMatch?.index === undefined) {
     return raw;
@@ -79,9 +79,7 @@ const logsCursorCodec = createCursorCodec<LogsPageCursor>(
 export const encodeLogsCursor = logsCursorCodec.encode;
 export const decodeLogsCursor = logsCursorCodec.decode;
 
-export const ensureValidStaticHttpRaw = (
-  raw: string,
-): StaticRawError | undefined => {
+const ensureValidStaticHttpRaw = (raw: string): StaticRawError | undefined => {
   const trimmedStart = raw.trimStart();
   if (!trimmedStart.startsWith("HTTP/")) {
     return {

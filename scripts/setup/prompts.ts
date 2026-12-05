@@ -33,7 +33,7 @@ import {
 } from "./ui";
 import type { SetupConfig, SetupState } from "./types";
 
-export const getSuggestedServerIp = (
+const getSuggestedServerIp = (
   existingConfig: Partial<SetupConfig>,
   state: SetupState | undefined,
 ): string => {

@@ -1,13 +1,9 @@
 import { describe, expect, test } from "vitest";
 import {
-  buildDnsDelegationResult,
   buildDnsRecordsResult,
   buildDnsServiceResult,
   buildHttpHealthFallbackResult,
   buildHttpHealthSuccessResult,
-  buildMainDnsRecordsResult,
-  buildVerificationResult,
-  formatRecords,
 } from "./verification";
 import type { SetupConfig } from "./types";
 
@@ -31,64 +27,36 @@ const config: SetupConfig = {
 };
 
 describe("setup verification helpers", () => {
-  test("formats DNS records for display", () => {
-    expect(
-      formatRecords([
-        { type: "A", host: "example.com", value: "203.0.113.10" },
-        { type: "NS", host: "instances.example.com", value: "ns1.example.com" },
-      ]),
-    ).toContain("A    example.com");
-  });
-
-  test("builds aggregate verification status", () => {
-    expect(
-      buildVerificationResult([
-        { label: "first", ok: true, details: "ok" },
-        { label: "second", ok: false, details: "bad" },
-      ]),
-    ).toEqual({
-      success: false,
-      items: [
-        { label: "first", ok: true, details: "ok" },
-        { label: "second", ok: false, details: "bad" },
-      ],
-    });
-  });
-
-  test("evaluates main DNS records", () => {
-    const result = buildMainDnsRecordsResult({
+  test("requires address records and a complete delegation for DNS verification", () => {
+    const records = {
       config,
-      rootRecords: ["203.0.113.10"],
+      rootRecords: [config.serverIp],
+      ns1Records: [config.serverIp],
+      ns2Records: [config.serverIp],
+      delegatedNameservers: config.dnsNameservers,
+    };
+    const complete = buildDnsRecordsResult(records);
+    expect(complete.success).toBe(true);
+    expect(complete.items.map(({ ok }) => ok)).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+
+    const incomplete = buildDnsRecordsResult({
+      ...records,
+      rootRecords: [],
+      delegatedNameservers: ["ns1.example.com"],
     });
-
-    expect(result.success).toBe(true);
-    expect(result.items[0]?.ok).toBe(true);
-    expect(result.items).toHaveLength(1);
-  });
-
-  test("evaluates combined DNS record setup", () => {
-    const result = buildDnsRecordsResult({
-      config,
-      rootRecords: ["203.0.113.10"],
-      ns1Records: ["203.0.113.10"],
-      ns2Records: ["203.0.113.10"],
-      delegatedNameservers: ["ns1.example.com", "ns2.example.com"],
-    });
-
-    expect(result.success).toBe(true);
-    expect(result.items).toHaveLength(4);
-  });
-
-  test("evaluates DNS delegation visibility", () => {
-    const result = buildDnsDelegationResult({
-      config,
-      ns1Records: ["203.0.113.10"],
-      ns2Records: ["203.0.113.10"],
-      delegatedNameservers: ["ns1.example.com", "ns2.example.com"],
-    });
-
-    expect(result.success).toBe(true);
-    expect(result.items[2]?.details).toContain("ns1.example.com");
+    expect(incomplete.success).toBe(false);
+    expect(incomplete.items.map(({ ok }) => ok)).toEqual([
+      false,
+      true,
+      true,
+      false,
+    ]);
+    expect(incomplete.items[3]?.details).toContain("ns1.example.com");
   });
 
   test("builds health results for HTTPS and HTTP fallback states", () => {

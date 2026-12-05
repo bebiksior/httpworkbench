@@ -1,7 +1,7 @@
 import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
-export const readonlyEditorContentAttributes = {
+const readonlyEditorContentAttributes = {
   tabindex: "0",
   "aria-readonly": "true",
 };

@@ -6,12 +6,10 @@ vi.mock("./commands", () => ({
 
 import {
   buildFinalChecklist,
-  createInitialState,
   ensureConfig,
   getAdminAccountCommand,
   getComposeCommand,
   getNextWizardStep,
-  getStepIndex,
   shouldRestartAtCollectConfig,
 } from "./flow";
 import type { SetupConfig, SetupState } from "./types";
@@ -36,19 +34,7 @@ const baseConfig: SetupConfig = {
 };
 
 describe("setup flow helpers", () => {
-  test("creates the initial setup state", () => {
-    expect(createInitialState()).toEqual({
-      version: 1,
-      currentStep: "preflight",
-    });
-  });
-
-  test("returns a stable step ordering", () => {
-    expect(getStepIndex("preflight")).toBeLessThan(getStepIndex("verify-http"));
-    expect(getStepIndex("done")).toBeGreaterThan(getStepIndex("oauth"));
-  });
-
-  test("requires collect-config when saved config is incomplete later in the flow", () => {
+  test("restarts later setup steps when required config is missing or blank", () => {
     const state: SetupState = {
       version: 1,
       currentStep: "verify-http",
@@ -61,13 +47,6 @@ describe("setup flow helpers", () => {
       }),
     ).toBe(true);
     expect(shouldRestartAtCollectConfig(state, baseConfig)).toBe(false);
-  });
-
-  test("requires collect-config when saved config contains blank strings", () => {
-    const state: SetupState = {
-      version: 1,
-      currentStep: "verify-http",
-    };
 
     expect(
       shouldRestartAtCollectConfig(state, {

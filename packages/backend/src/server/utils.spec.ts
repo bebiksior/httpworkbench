@@ -3,88 +3,50 @@ import {
   clampLogLimit,
   decodeLogsCursor,
   encodeLogsCursor,
-  ensureStaticResponseWithinLimit,
-  ensureValidStaticHttpRaw,
-  normalizeStaticHttpRaw,
   validateStaticRaw,
 } from "./utils";
 
-describe("ensureValidStaticHttpRaw", () => {
-  test("accepts a minimal valid HTTP response", () => {
-    expect(ensureValidStaticHttpRaw("HTTP/1.1 200 OK\r\n\r\n")).toBeUndefined();
-  });
-
-  test("accepts an LF-delimited HTTP response", () => {
-    expect(
-      ensureValidStaticHttpRaw("HTTP/1.1 200 OK\n\nhello"),
-    ).toBeUndefined();
-  });
-
-  test("rejects body-only content", () => {
-    expect(ensureValidStaticHttpRaw("<script></script>")).toMatchObject({
-      status: 400,
-    });
-  });
-
-  test("rejects missing header/body separator", () => {
-    expect(ensureValidStaticHttpRaw("HTTP/1.1 200 OK\r\n")).toMatchObject({
-      status: 400,
-    });
-  });
-
-  test("rejects invalid status line", () => {
-    expect(ensureValidStaticHttpRaw("HTTP/1.1 OK\r\n\r\n")).toMatchObject({
-      status: 400,
-    });
-  });
-});
-
-describe("normalizeStaticHttpRaw", () => {
-  test("normalizes header line endings to CRLF and preserves the body", () => {
-    expect(
-      normalizeStaticHttpRaw(
-        "HTTP/1.1 200 OK\nContent-Type: text/plain\n\nhello\nworld",
-      ),
-    ).toBe("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nhello\nworld");
-  });
-});
-
-describe("ensureStaticResponseWithinLimit", () => {
-  test("returns undefined when the response is below the limit", () => {
-    expect(ensureStaticResponseWithinLimit("small response")).toBeUndefined();
-  });
-
-  test("returns a 413 error when the response exceeds the limit", () => {
-    expect(
-      ensureStaticResponseWithinLimit("a".repeat(11 * 1024 * 1024)),
-    ).toMatchObject({ status: 413 });
-  });
-});
-
 describe("validateStaticRaw", () => {
-  test("returns the normalized raw for a valid response", () => {
-    expect(validateStaticRaw("HTTP/1.1 200 OK\nA: b\n\nhi")).toEqual({
+  test("accepts a minimal response and normalizes LF headers while preserving the body", () => {
+    const minimalRaw = "HTTP/1.1 200 OK\r\n\r\n";
+    expect(validateStaticRaw(minimalRaw)).toEqual({
       ok: true,
-      raw: "HTTP/1.1 200 OK\r\nA: b\r\n\r\nhi",
+      raw: minimalRaw,
+    });
+    expect(validateStaticRaw("HTTP/1.1 200 OK\nA: b\n\nhello\nworld")).toEqual({
+      ok: true,
+      raw: "HTTP/1.1 200 OK\r\nA: b\r\n\r\nhello\nworld",
     });
   });
 
-  test("returns the status and message for an invalid response", () => {
-    const result = validateStaticRaw("not http");
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.status).toBe(400);
-      expect(result.error).toContain("HTTP status line");
-    }
+  test.each([
+    ["a body without a status line", "<script></script>", "HTTP status line"],
+    ["a missing separator", "HTTP/1.1 200 OK\r\n", "blank line"],
+    [
+      "an invalid status line",
+      "HTTP/1.1 OK\r\n\r\n",
+      "Invalid HTTP status line",
+    ],
+  ])("rejects %s", (_description, raw, message) => {
+    expect(validateStaticRaw(raw)).toMatchObject({
+      ok: false,
+      status: 400,
+      error: expect.stringContaining(message),
+    });
+  });
+
+  test("rejects a response that exceeds the byte limit", () => {
+    expect(
+      validateStaticRaw(
+        "HTTP/1.1 200 OK\r\n\r\n" + "a".repeat(11 * 1024 * 1024),
+      ),
+    ).toMatchObject({ ok: false, status: 413 });
   });
 });
 
 describe("clampLogLimit", () => {
-  test("defaults to 50 when undefined", () => {
+  test("defaults to 50 and clamps into the 1..500 range", () => {
     expect(clampLogLimit(undefined)).toBe(50);
-  });
-
-  test("clamps into the 1..500 range", () => {
     expect(clampLogLimit(0)).toBe(1);
     expect(clampLogLimit(10)).toBe(10);
     expect(clampLogLimit(99999)).toBe(500);

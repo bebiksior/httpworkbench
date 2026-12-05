@@ -17,20 +17,16 @@ const instance = {
 };
 
 describe("static-only instance contracts", () => {
-  test("requires raw instance content", () => {
-    expect(InstanceSchema.safeParse(instance).success).toBe(true);
-    expect(
-      InstanceSchema.safeParse({ ...instance, raw: undefined }).success,
-    ).toBe(false);
-  });
-
   test("accepts static-only create and update payloads", () => {
     const payload = { raw: instance.raw, webhookIds: ["webhook-1"] };
     expect(CreateInstanceSchema.parse(payload)).toEqual(payload);
     expect(UpdateInstanceSchema.parse(payload)).toEqual(payload);
   });
 
-  test("rejects legacy dynamic payloads and omits legacy response fields", () => {
+  test("requires raw content and rejects legacy dynamic fields", () => {
+    expect(
+      InstanceSchema.safeParse({ ...instance, raw: undefined }).success,
+    ).toBe(false);
     expect(
       CreateInstanceSchema.safeParse({
         kind: "dynamic",
@@ -56,8 +52,6 @@ describe("static-only instance contracts", () => {
       locked: false,
       routes: [],
     });
-    expect("kind" in parsed).toBe(false);
-    expect("processors" in parsed).toBe(false);
   });
 
   test("strictly validates guest management inputs", () => {
@@ -98,7 +92,5 @@ describe("static-only instance contracts", () => {
       locked: false,
       logCount: 2,
     });
-    expect("raw" in summary).toBe(false);
-    expect("webhookIds" in summary).toBe(false);
   });
 });

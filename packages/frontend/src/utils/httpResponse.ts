@@ -106,7 +106,7 @@ export const getHttpHeaderValue = (
   return undefined;
 };
 
-export const getResponseBodySyntaxFromContentType = (
+const getResponseBodySyntaxFromContentType = (
   contentType: string | undefined,
 ): ResponseBodySyntax | undefined => {
   if (contentType === undefined || contentType === "") {

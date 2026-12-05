@@ -5,9 +5,7 @@ import {
   extractHttpBody,
   formatStaticHttpResponse,
   getHttpHeaderValue,
-  getResponseBodySyntaxFromContentType,
   normalizeLineEndings,
-  sniffResponseBodySyntax,
   splitHttpResponse,
 } from "./httpResponse";
 
@@ -55,67 +53,27 @@ describe("formatStaticHttpResponse", () => {
   });
 });
 
-describe("extractHttpBody", () => {
-  test("extracts the body from LF-delimited raw HTTP", () => {
-    const raw = [
-      "HTTP/1.1 200 OK",
-      "Content-Type: text/plain",
-      "",
-      "hello",
-    ].join("\n");
+describe("splitting raw HTTP responses", () => {
+  test.each([
+    ["LF", "\n"],
+    ["CRLF", "\r\n"],
+  ])("separates headers and body with %s line endings", (_name, lineEnding) => {
+    const headerBlock = ["HTTP/1.1 200 OK", "Content-Type: text/plain"].join(
+      lineEnding,
+    );
+    const raw = [headerBlock, "", "hello"].join(lineEnding);
 
+    expect(splitHttpResponse(raw)).toEqual({
+      headerBlock,
+      body: "hello",
+      bodyStart: raw.indexOf("hello"),
+    });
     expect(extractHttpBody(raw)).toBe("hello");
   });
 
-  test("extracts the body from CRLF-delimited raw HTTP", () => {
-    const raw = [
-      "HTTP/1.1 200 OK",
-      "Content-Type: text/plain",
-      "",
-      "hello",
-    ].join("\r\n");
-
-    expect(extractHttpBody(raw)).toBe("hello");
-  });
-
-  test("returns an empty string for undefined input", () => {
+  test("extracts an empty body when no raw response is provided", () => {
     expect(extractHttpBody(undefined)).toBe("");
-  });
-
-  test("returns an empty string for empty input", () => {
     expect(extractHttpBody("")).toBe("");
-  });
-});
-
-describe("splitHttpResponse", () => {
-  test("splits LF-delimited raw HTTP responses", () => {
-    const raw = [
-      "HTTP/1.1 200 OK",
-      "Content-Type: text/plain",
-      "",
-      "hello",
-    ].join("\n");
-
-    expect(splitHttpResponse(raw)).toEqual({
-      headerBlock: ["HTTP/1.1 200 OK", "Content-Type: text/plain"].join("\n"),
-      body: "hello",
-      bodyStart: raw.indexOf("hello"),
-    });
-  });
-
-  test("splits CRLF-delimited raw HTTP responses", () => {
-    const raw = [
-      "HTTP/1.1 200 OK",
-      "Content-Type: text/plain",
-      "",
-      "hello",
-    ].join("\r\n");
-
-    expect(splitHttpResponse(raw)).toEqual({
-      headerBlock: ["HTTP/1.1 200 OK", "Content-Type: text/plain"].join("\r\n"),
-      body: "hello",
-      bodyStart: raw.indexOf("hello"),
-    });
   });
 });
 
@@ -133,96 +91,34 @@ describe("getHttpHeaderValue", () => {
   });
 });
 
-describe("getResponseBodySyntaxFromContentType", () => {
+describe("detectResponseBodySyntax", () => {
   test.each([
     ["application/json", "json"],
     ["application/problem+json", "json"],
     ["text/html", "html"],
     ["text/html; charset=utf-8", "html"],
     ["application/xhtml+xml", "html"],
-    ["text/plain", undefined],
-  ])("maps %s to %s", (contentType, syntax) => {
-    expect(getResponseBodySyntaxFromContentType(contentType)).toBe(syntax);
-  });
-});
-
-describe("sniffResponseBodySyntax", () => {
-  test("detects JSON bodies", () => {
-    expect(sniffResponseBodySyntax('{ "ok": true }')).toBe("json");
-  });
-
-  test("detects HTML bodies", () => {
-    expect(sniffResponseBodySyntax("<html><body>Hello</body></html>")).toBe(
-      "html",
-    );
-  });
-});
-
-describe("detectResponseBodySyntax", () => {
-  test("prefers Content-Type JSON", () => {
+  ])("uses %s even when the body cannot be sniffed", (contentType, syntax) => {
     const raw = [
       "HTTP/1.1 200 OK",
-      "Content-Type: application/json",
+      `Content-Type: ${contentType}`,
       "",
-      '{"ok":true}',
+      "hello",
     ].join("\r\n");
 
-    expect(detectResponseBodySyntax(raw)).toBe("json");
+    expect(detectResponseBodySyntax(raw)).toBe(syntax);
   });
 
-  test("supports +json content types", () => {
-    const raw = [
-      "HTTP/1.1 200 OK",
-      "Content-Type: application/problem+json",
-      "",
-      '{"title":"Oops"}',
-    ].join("\r\n");
+  test.each([
+    ['{"ok":true}', "json"],
+    ["<div>Hello</div>", "html"],
+  ])("sniffs %s when Content-Type is missing", (body, syntax) => {
+    const raw = ["HTTP/1.1 200 OK", "X-Test: true", "", body].join("\r\n");
 
-    expect(detectResponseBodySyntax(raw)).toBe("json");
+    expect(detectResponseBodySyntax(raw)).toBe(syntax);
   });
 
-  test("prefers Content-Type HTML", () => {
-    const raw = [
-      "HTTP/1.1 200 OK",
-      "Content-Type: text/html",
-      "",
-      "<h1>Hello</h1>",
-    ].join("\r\n");
-
-    expect(detectResponseBodySyntax(raw)).toBe("html");
-  });
-
-  test("supports HTML with charset parameters", () => {
-    const raw = [
-      "HTTP/1.1 200 OK",
-      "Content-Type: text/html; charset=utf-8",
-      "",
-      "<h1>Hello</h1>",
-    ].join("\r\n");
-
-    expect(detectResponseBodySyntax(raw)).toBe("html");
-  });
-
-  test("falls back to JSON sniffing when the header is missing", () => {
-    const raw = ["HTTP/1.1 200 OK", "X-Test: true", "", '{"ok":true}'].join(
-      "\r\n",
-    );
-
-    expect(detectResponseBodySyntax(raw)).toBe("json");
-  });
-
-  test("falls back to HTML sniffing when the header is missing", () => {
-    const raw = [
-      "HTTP/1.1 200 OK",
-      "X-Test: true",
-      "",
-      "<div>Hello</div>",
-    ].join("\r\n");
-
-    expect(detectResponseBodySyntax(raw)).toBe("html");
-  });
-
-  test("returns undefined for unknown content types and non-sniffable bodies", () => {
+  test("returns undefined for unrecognized content types and bodies", () => {
     const raw = [
       "HTTP/1.1 200 OK",
       "Content-Type: text/plain",

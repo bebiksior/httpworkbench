@@ -5,14 +5,9 @@ vi.mock("./commands", () => ({
 }));
 
 import {
-  buildCloudflareDomainActivationInstructions,
-  buildCloudflareTokenInstructions,
   buildDnsRecordsInstructions,
   buildDnsServiceInstructions,
-  buildDomainSetupInstructions,
-  buildGoogleOauthClientSetupInstructions,
   buildHttpVerificationInstructions,
-  buildInteractionDomainInstructions,
   buildNameserverInstructions,
   buildOauthInstructions,
   buildServerIpInstructions,
@@ -42,9 +37,7 @@ const config: SetupConfig = {
 describe("setup instructions", () => {
   test("builds combined DNS setup instructions", () => {
     const instructions = buildDnsRecordsInstructions(config);
-    expect(instructions).toContain("example.com");
     expect(instructions).toContain("ns1.example.com");
-    expect(instructions).toContain("instances.example.com");
     expect(instructions).toContain("NS   instances.example.com");
     expect(instructions).toContain("Do not create *.instances.example.com");
     expect(instructions).toContain(
@@ -95,43 +88,14 @@ describe("setup instructions", () => {
     expect(buildOauthInstructions(config)).toContain(
       "https://example.com/api/auth/google/callback",
     );
-    expect(buildDomainSetupInstructions()).toContain(
-      "instances.yourdomain.com for interaction hosts",
-    );
-    expect(buildDomainSetupInstructions()).toContain(
-      "one wildcard certificate",
-    );
-    expect(buildCloudflareTokenInstructions(config)).toContain(
-      "Edit zone DNS template",
-    );
-    expect(buildInteractionDomainInstructions(config)).toContain(
-      "Interaction zone:",
-    );
-    expect(buildInteractionDomainInstructions(config)).toContain(
-      "Example hosts:",
-    );
-    expect(buildInteractionDomainInstructions(config)).toContain(
-      "ACME challenge alias:",
-    );
     expect(buildNameserverInstructions(config)).toContain(
       "ns1.example.com, ns2.example.com",
     );
-    expect(buildCloudflareDomainActivationInstructions(config)).toContain(
-      "Replace the current nameservers with the two Cloudflare nameservers.",
-    );
-    expect(
-      buildGoogleOauthClientSetupInstructions({
-        frontendUrl: "https://example.com",
-      }),
-    ).toContain("Create an OAuth 2.0 Client ID.");
   });
 
   test("builds HTTP and DNS verification instructions", () => {
     expect(buildHttpVerificationInstructions(config)).toContain(
       "https://example.com/api/health",
-    );
-    expect(buildHttpVerificationInstructions(config)).toContain(
-      "First startup provisions the main app certificate and the instances wildcard certificate.",
     );
     expect(buildDnsServiceInstructions(config)).toContain(
       "dig demo.instances.example.com A",

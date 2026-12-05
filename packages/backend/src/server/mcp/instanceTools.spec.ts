@@ -410,7 +410,7 @@ describe("MCP instance tools", () => {
     }
   });
 
-  test("filters and pages list_instances", async () => {
+  test("filters and pages instance summaries and exposes raw only in details", async () => {
     const readKey = createApiKeyForUser({
       userId: "owner-1",
       name: "MCP list test",
@@ -444,7 +444,12 @@ describe("MCP instance tools", () => {
         "run-2",
         "run-1",
       ]);
-      expect(firstPage.instances[0]?.ownerId).toBeUndefined();
+      const [summary] = firstPage.instances;
+      expect(summary).toMatchObject({ logCount: 0 });
+      expect(summary).not.toHaveProperty("ownerId");
+      expect(summary).not.toHaveProperty("raw");
+      expect(summary).not.toHaveProperty("kind");
+      expect(summary).not.toHaveProperty("processors");
       expect(firstPage.nextCursor).toBeDefined();
 
       const second = await client.callTool({
@@ -468,6 +473,18 @@ describe("MCP instance tools", () => {
         arguments: { query: "VRBO" },
       });
       expect(searched.structuredContent).toMatchObject({ total: 2 });
+
+      const detail = await client.callTool({
+        name: "get_instance",
+        arguments: { instanceId: "run-2" },
+      });
+      expect(detail.structuredContent).toMatchObject({
+        instance: { id: "run-2", raw: "HTTP/1.1 200 OK\r\n\r\nok" },
+      });
+      expect(detail.structuredContent).not.toHaveProperty("instance.kind");
+      expect(detail.structuredContent).not.toHaveProperty(
+        "instance.processors",
+      );
     } finally {
       await client.close();
     }

@@ -69,6 +69,15 @@ describe("buildPublicConfig", () => {
 });
 
 describe("resolveInstancesDomain", () => {
+  test("uses the default when an explicit instances domain is blank", () => {
+    expect(
+      resolveInstancesDomain({
+        DOMAIN: "example.com",
+        INSTANCES_DOMAIN: "   ",
+      }),
+    ).toBe("instances.example.com");
+  });
+
   test("normalizes explicit instances domains", () => {
     expect(
       resolveInstancesDomain({

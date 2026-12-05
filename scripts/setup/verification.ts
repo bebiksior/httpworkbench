@@ -87,9 +87,7 @@ export const formatRecords = (
     .join("\n");
 };
 
-export const buildVerificationResult = (
-  items: CheckResult[],
-): VerificationResult => {
+const buildVerificationResult = (items: CheckResult[]): VerificationResult => {
   return {
     success: items.every((item) => item.ok),
     items,
@@ -117,7 +115,7 @@ export const buildDnsRecordsResult = (params: {
   return buildVerificationResult([...mainDns.items, ...delegation.items]);
 };
 
-export const buildMainDnsRecordsResult = (params: {
+const buildMainDnsRecordsResult = (params: {
   config: SetupConfig;
   rootRecords: string[];
 }): VerificationResult => {
@@ -135,7 +133,7 @@ export const buildMainDnsRecordsResult = (params: {
   ]);
 };
 
-export const buildDnsDelegationResult = (params: {
+const buildDnsDelegationResult = (params: {
   config: SetupConfig;
   ns1Records: string[];
   ns2Records: string[];

@@ -1,18 +1,15 @@
-import { describe, expect, it } from "vitest";
-import {
-  readonlyEditorContentAttributes,
-  readonlyEditorExtensions,
-} from "./readonly";
+import { EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+import { expect, test } from "vitest";
+import { readonlyEditorExtensions } from "./readonly";
 
-describe("readonlyEditorExtensions", () => {
-  it("keeps readonly editors keyboard-focusable", () => {
-    expect(readonlyEditorContentAttributes).toEqual({
-      tabindex: "0",
-      "aria-readonly": "true",
-    });
-  });
+test("keeps readonly editors keyboard-focusable", () => {
+  const state = EditorState.create({ extensions: readonlyEditorExtensions });
 
-  it("bundles the readonly editor behavior together", () => {
-    expect(readonlyEditorExtensions).toHaveLength(3);
+  expect(state.readOnly).toBe(true);
+  expect(state.facet(EditorView.editable)).toBe(false);
+  expect(state.facet(EditorView.contentAttributes)).toContainEqual({
+    tabindex: "0",
+    "aria-readonly": "true",
   });
 });

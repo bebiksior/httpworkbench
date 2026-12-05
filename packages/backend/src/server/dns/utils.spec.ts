@@ -6,78 +6,7 @@ import {
   buildDnsResponse,
   buildDnsZoneAnswers,
   DNS_RCODE,
-  formatDnsLogSummary,
-  parseInstanceIdFromDnsName,
 } from "./utils";
-
-describe("parseInstanceIdFromDnsName", () => {
-  test("extracts the instance id from the instances zone", () => {
-    expect(
-      parseInstanceIdFromDnsName(
-        "demo.instances.example.com",
-        "instances.example.com",
-      ),
-    ).toEqual({
-      kind: "instance",
-      instanceId: "demo",
-    });
-  });
-
-  test("uses the last label before the delegated zone as the instance id", () => {
-    expect(
-      parseInstanceIdFromDnsName(
-        "foo.bar.demo.instances.example.com",
-        "instances.example.com",
-      ),
-    ).toEqual({
-      kind: "instance",
-      instanceId: "demo",
-    });
-  });
-
-  test("recognizes the zone apex", () => {
-    expect(
-      parseInstanceIdFromDnsName(
-        "instances.example.com",
-        "instances.example.com",
-      ),
-    ).toEqual({
-      kind: "zone",
-    });
-  });
-
-  test("returns out_of_zone for names outside the delegated zone", () => {
-    expect(
-      parseInstanceIdFromDnsName("demo.example.com", "instances.example.com"),
-    ).toEqual({
-      kind: "out_of_zone",
-    });
-  });
-});
-
-describe("formatDnsLogSummary", () => {
-  test("formats a normalized dns log summary", () => {
-    expect(
-      formatDnsLogSummary({
-        question: {
-          name: "Demo.Instances.Example.com.",
-          type: "A",
-          class: "IN",
-        },
-        transport: "udp",
-        instancesDomain: "instances.example.com",
-      }),
-    ).toBe(
-      [
-        "QNAME: demo.instances.example.com",
-        "QTYPE: A",
-        "QCLASS: IN",
-        "TRANSPORT: UDP",
-        "ZONE: instances.example.com",
-      ].join("\n"),
-    );
-  });
-});
 
 describe("buildDnsZoneAnswers", () => {
   test("returns NS records for the delegated zone apex", () => {
