@@ -1,7 +1,7 @@
 import type { Log } from "shared";
 import { decodeRawMail } from "../../storage";
-import { createBoundedProtocolRateLimiter } from "../protocolRateLimit";
-import { recordLog, type LogRecorder } from "../utils";
+import { createBoundedProtocolRateLimiter } from "../rateLimit/boundedProtocol";
+import { recordLog, type LogRecorder } from "../instances/recordLog";
 import {
   formatSmtpLogRaw,
   maxSmtpDataBytes,
@@ -49,6 +49,10 @@ type SmtpLineResult = {
   close: boolean;
 };
 
+export type SmtpSession = {
+  handleLine: (line: SmtpLine) => Promise<SmtpLineResult>;
+};
+
 type AcceptedRecipient = {
   addresses: string[];
   targetId: string;
@@ -85,7 +89,7 @@ export const createSmtpSession = ({
   clientAddress: string;
   config: SmtpRuntimeConfig;
   deps: SmtpServerDependencies;
-}): { handleLine: (line: SmtpLine) => Promise<SmtpLineResult> } => {
+}): SmtpSession => {
   let inData = false;
   let previousLineEndedWithCrlf = false;
   let ehloName: string | undefined;
@@ -416,7 +420,7 @@ export const createSmtpSession = ({
   };
 
   return {
-    handleLine: (line: SmtpLine): Promise<SmtpLineResult> =>
+    handleLine: (line) =>
       inData ? handleDataLine(line) : handleCommandLine(line),
   };
 };

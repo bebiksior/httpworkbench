@@ -6,6 +6,7 @@ import {
   createSmtpSession,
   type InboundMailDelivery,
   type SmtpServerDependencies,
+  type SmtpSession,
 } from "./session";
 import { maxSmtpDataBytes, takeSmtpLine } from "./utils";
 
@@ -47,7 +48,7 @@ const createCapturingDeps = (
 };
 
 const drive = async (
-  session: ReturnType<typeof createSmtpSession>,
+  session: SmtpSession,
   lines: string[],
 ): Promise<string[]> => {
   const replies: string[] = [];
@@ -62,7 +63,7 @@ const drive = async (
 };
 
 const driveTranscript = async (
-  session: ReturnType<typeof createSmtpSession>,
+  session: SmtpSession,
   transcript: string,
 ): Promise<string[]> => {
   const replies: string[] = [];

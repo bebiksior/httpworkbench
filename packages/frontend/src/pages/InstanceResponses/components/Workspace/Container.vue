@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Instance, Log } from "shared";
-import { computed, nextTick, ref, toRefs, watch } from "vue";
+import { computed, nextTick, useTemplateRef, toRefs, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { HttpEditor } from "@/components/HttpEditor";
 import { useUnsavedChanges } from "@/composables";
@@ -37,7 +37,7 @@ const {
   save,
   discard,
 } = useResponsesEditor(instance);
-const toolbar = ref<InstanceType<typeof Toolbar>>();
+const toolbar = useTemplateRef("toolbar");
 
 const url = computed(() =>
   routeUrl(config.getInstanceUrl(instance.value.id), activeRoute.value?.path),

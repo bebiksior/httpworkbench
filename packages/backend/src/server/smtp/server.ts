@@ -1,5 +1,6 @@
 import { createServer, type Server as TcpServer, type Socket } from "node:net";
 import { smtpConfig, type SmtpConfig } from "../../config";
+import { closeSocketServer, getBoundPort, listenTcp } from "../socketServer";
 import { createSmtpSession, type SmtpServerDependencies } from "./session";
 import {
   maxSmtpDataBytes,
@@ -12,7 +13,7 @@ const smtpCloseGraceMs = 5_000;
 const maxSmtpBufferedBytes = maxSmtpDataBytes + 64 * 1024;
 export const maxSmtpConnectionsPerClient = 20;
 
-type RunningSmtpServer = {
+export type RunningSmtpServer = {
   port: number;
   stop: () => Promise<void>;
 };
@@ -144,38 +145,6 @@ const createSmtpTcpServer = (
   });
 };
 
-const waitForListening = async (
-  server: TcpServer,
-  port: number,
-): Promise<void> => {
-  await new Promise<void>((resolve, reject) => {
-    server.once("listening", resolve);
-    server.once("error", reject);
-    server.listen(port, "0.0.0.0");
-  });
-};
-
-const closeServer = async (server: TcpServer): Promise<void> => {
-  await new Promise<void>((resolve, reject) => {
-    server.close((error?: Error) => {
-      if (error !== undefined) {
-        reject(error);
-        return;
-      }
-      resolve();
-    });
-  });
-};
-
-const getBoundPort = (server: TcpServer): number => {
-  const addressInfo = server.address();
-  if (addressInfo === null || typeof addressInfo === "string") {
-    throw new Error("Failed to determine bound SMTP port");
-  }
-
-  return addressInfo.port;
-};
-
 export const createSmtpServer = async ({
   config = smtpConfig,
   deps,
@@ -186,9 +155,9 @@ export const createSmtpServer = async ({
   const runtimeConfig = toRuntimeSmtpConfig(config);
   const tcpServer = createSmtpTcpServer(runtimeConfig, deps);
 
-  await waitForListening(tcpServer, runtimeConfig.smtpPort);
+  await listenTcp(tcpServer, runtimeConfig.smtpPort);
 
-  const port = getBoundPort(tcpServer);
+  const port = getBoundPort(tcpServer, "SMTP");
 
   console.log(
     `SMTP server running on port ${port} for ${runtimeConfig.instancesDomain}`,
@@ -196,8 +165,6 @@ export const createSmtpServer = async ({
 
   return {
     port,
-    stop: async (): Promise<void> => {
-      await closeServer(tcpServer);
-    },
+    stop: () => closeSocketServer(tcpServer),
   };
 };

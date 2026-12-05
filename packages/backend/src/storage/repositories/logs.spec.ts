@@ -1,11 +1,13 @@
+import { mockFetch } from "../../test/mockFetch";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { count, eq } from "drizzle-orm";
 import type { Instance, Log, Webhook } from "shared";
 import { abusePolicy, instanceRemoval } from "../../config/abuse";
-import { closeDb, getDb, initDb } from "../db";
+import {
+  createTestDatabase,
+  removeTestDatabase,
+} from "../../test/testDatabase";
+import { getDb } from "../db";
 import { toDomainModeration, toModerationRow, toWebhookRow } from "../records";
 import {
   instanceModerations,
@@ -72,7 +74,6 @@ const createWebhook = (): Webhook => ({
   createdAt: 1,
 });
 
-const originalFetch = globalThis.fetch;
 let dataDir = "";
 
 const seedStorage = (
@@ -131,19 +132,13 @@ const getUserNoticeCount = () => {
 
 describe("addLog", () => {
   beforeEach(() => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-storage-"));
-    const result = initDb({ dataDir, reset: true });
-    if (result.kind === "error") {
-      throw result.error;
-    }
+    dataDir = createTestDatabase("storage");
     instanceRemoval.enabled = true;
   });
 
   afterEach(() => {
     instanceRemoval.enabled = false;
-    globalThis.fetch = originalFetch;
-    closeDb();
-    rmSync(dataDir, { recursive: true, force: true });
+    removeTestDatabase(dataDir);
     mock.restore();
   });
 
@@ -319,8 +314,7 @@ describe("addLog", () => {
   });
 
   test("triggers webhook delivery without blocking addLog", async () => {
-    const fetchMock = mock(() => Promise.resolve(new Response(null)));
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const fetchMock = mockFetch(() => Promise.resolve(new Response(null)));
     seedStorage({
       instances: [createInstance({ webhookIds: ["webhook-logs-test"] })],
       webhooks: [createWebhook()],
@@ -340,8 +334,7 @@ describe("addLog", () => {
   });
 
   test("does not deliver webhooks after an instance expires", async () => {
-    const fetchMock = mock(() => Promise.resolve(new Response(null)));
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const fetchMock = mockFetch(() => Promise.resolve(new Response(null)));
     seedStorage({
       instances: [
         createInstance({
@@ -361,13 +354,12 @@ describe("addLog", () => {
   test("flushes pending webhook deliveries before shutdown", async () => {
     const webhookId = "webhook-logs-flush-test";
     let resolveFetch: ((response: Response) => void) | undefined;
-    const fetchMock = mock(
+    const fetchMock = mockFetch(
       () =>
         new Promise<Response>((resolve) => {
           resolveFetch = resolve;
         }),
     );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
     seedStorage({
       instances: [createInstance({ webhookIds: [webhookId] })],
       webhooks: [{ ...createWebhook(), id: webhookId }],

@@ -2,8 +2,8 @@ import type { Extension } from "@codemirror/state";
 import { StreamLanguage } from "@codemirror/language";
 import { http } from "@codemirror/legacy-modes/mode/http";
 import { simpleMode } from "@codemirror/legacy-modes/mode/simple-mode";
-import { responseBodyJsonHelpers } from "./extensions/responseBodyJsonHelpers";
-import { responseBodyHighlighting } from "./extensions/responseBodyHighlighting";
+import { responseBodyJsonHelpers } from "./extensions/responseBody/jsonHelpers";
+import { responseBodyHighlighting } from "./extensions/responseBody/highlighting";
 
 export type EditorSyntax = "dns" | "http" | "request" | "response" | "smtp";
 

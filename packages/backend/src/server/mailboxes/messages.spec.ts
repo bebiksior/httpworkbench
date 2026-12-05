@@ -17,6 +17,7 @@ import { createSmtpServer } from "../smtp/server";
 import {
   createSmtpSession,
   type SmtpServerDependencies,
+  type SmtpSession,
 } from "../smtp/session";
 import {
   readMailMessage,
@@ -62,10 +63,7 @@ const sendOverSocket = async (port: number, transcript: Buffer) =>
     socket.on("close", () => resolve(replies));
   });
 
-const send = async (
-  session: ReturnType<typeof createSession>,
-  lines: string[],
-) => {
+const send = async (session: SmtpSession, lines: string[]) => {
   const replies: string[] = [];
   for (const line of lines) {
     replies.push(

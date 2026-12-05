@@ -1,8 +1,12 @@
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { Database } from "bun:sqlite";
-import { count } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/bun-sqlite";
+import { count, type ExtractTablesWithRelations } from "drizzle-orm";
+import {
+  drizzle,
+  type BunSQLiteDatabase,
+  type SQLiteBunTransaction,
+} from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import {
@@ -26,11 +30,14 @@ type InitDbOptions = {
   reset?: boolean;
 };
 
-const createDrizzleDb = (sqlite: Database) => {
-  return drizzle({ client: sqlite, schema });
+type DatabaseSchema = typeof schema;
+export type DrizzleDb = BunSQLiteDatabase<DatabaseSchema> & {
+  $client: Database;
 };
-
-type DrizzleDb = ReturnType<typeof createDrizzleDb>;
+export type DbTransaction = SQLiteBunTransaction<
+  DatabaseSchema,
+  ExtractTablesWithRelations<DatabaseSchema>
+>;
 
 type DbState = {
   sqlite: Database;
@@ -117,7 +124,7 @@ const openDatabase = (dbPath: string, databaseExisted: boolean) => {
   sqlite.run("PRAGMA journal_mode = WAL");
   sqlite.run("PRAGMA synchronous = NORMAL");
   sqlite.run("PRAGMA busy_timeout = 5000");
-  const db = createDrizzleDb(sqlite);
+  const db = drizzle({ client: sqlite, schema });
   try {
     const migrationCountBefore = countAppliedMigrations(sqlite);
     const availableMigrationCount = readMigrationFiles({

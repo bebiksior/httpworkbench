@@ -3,22 +3,18 @@ import { moveFocusFromRemovedItem } from "./useRemovalFocus";
 
 const link = () => ({ focus: vi.fn() });
 
-const sibling = (target: ReturnType<typeof link> | null) => ({
-  querySelector: vi.fn(() => target),
-});
-
 const listItem = ({
   next = null,
   previous = null,
   contains = () => false,
 }: {
-  next?: ReturnType<typeof sibling> | null;
-  previous?: ReturnType<typeof sibling> | null;
+  next?: Pick<HTMLElement, "focus"> | null;
+  previous?: Pick<HTMLElement, "focus"> | null;
   contains?: (node: unknown) => boolean;
 }) =>
   ({
-    nextElementSibling: next,
-    previousElementSibling: previous,
+    nextElementSibling: next && { querySelector: () => next },
+    previousElementSibling: previous && { querySelector: () => previous },
     contains,
   }) as unknown as Element;
 
@@ -29,8 +25,8 @@ describe("moveFocusFromRemovedItem", () => {
     const nextLink = link();
     const previousLink = link();
     const item = listItem({
-      next: sibling(nextLink),
-      previous: sibling(previousLink),
+      next: nextLink,
+      previous: previousLink,
     });
 
     moveFocusFromRemovedItem(item, { activeElement: body, body });
@@ -41,7 +37,7 @@ describe("moveFocusFromRemovedItem", () => {
 
   test("falls back to the previous card for the last item", () => {
     const previousLink = link();
-    const item = listItem({ previous: sibling(previousLink) });
+    const item = listItem({ previous: previousLink });
 
     moveFocusFromRemovedItem(item, { activeElement: body, body });
 
@@ -52,7 +48,7 @@ describe("moveFocusFromRemovedItem", () => {
     const nextLink = link();
     const button = {} as Element;
     const item = listItem({
-      next: sibling(nextLink),
+      next: nextLink,
       contains: (node) => node === button,
     });
 
@@ -64,7 +60,7 @@ describe("moveFocusFromRemovedItem", () => {
   test("leaves focus elsewhere on the page alone", () => {
     const nextLink = link();
     const search = {} as Element;
-    const item = listItem({ next: sibling(nextLink) });
+    const item = listItem({ next: nextLink });
 
     moveFocusFromRemovedItem(item, { activeElement: search, body });
 

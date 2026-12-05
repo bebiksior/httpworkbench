@@ -7,14 +7,17 @@ import {
   listMailMessagesAfter,
   setMailMessageRead,
 } from "../../storage";
-import { hasApiKeyScope } from "../apiKeyAuth";
+import { hasApiKeyScope } from "../auth/apiKeys";
 import {
   listMailboxMessages,
   readMailMessageWithCode,
   waitForMailboxMessage,
 } from "../mailboxes";
 import { cleanPreview, extractCode, extractLinks } from "../mailboxes/parse";
-import { decodeLogsCursor, encodeLogsCursor } from "../utils";
+import {
+  decodeLogsCursor,
+  encodeLogsCursor,
+} from "../pagination/logPagination";
 import {
   getAuthContext,
   jsonToolResult,

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { PhoneProviderError } from "./provider";
-import { createTextverifiedProvider } from "./textverified";
+import { createTextverifiedProvider, type ProviderFetch } from "./textverified";
 
 const base = "https://www.textverified.com";
 
@@ -22,11 +22,8 @@ const page = (data: unknown[], next?: string) => ({
 
 const stubFetch = (...handlers: Handler[]) => {
   const requests: Request[] = [];
-  const fetchStub = (async (
-    input: string | URL,
-    init?: ConstructorParameters<typeof Request>[1],
-  ) => {
-    const request = new Request(input.toString(), init);
+  const fetchStub: ProviderFetch = async (input, init) => {
+    const request = new Request(input, init);
     requests.push(request);
     for (const handler of handlers) {
       const response = await handler(request);
@@ -40,11 +37,11 @@ const stubFetch = (...handlers: Handler[]) => {
       });
     }
     return json({ error: "unexpected" }, 500);
-  }) as typeof fetch;
+  };
   return { fetchStub, requests };
 };
 
-const provider = (fetchStub: typeof fetch) =>
+const provider = (fetchStub: ProviderFetch) =>
   createTextverifiedProvider(
     { username: "user@example.com", apiKey: "key-123" },
     { fetch: fetchStub, sleep: async () => undefined },
@@ -448,8 +445,7 @@ describe("Textverified provider", () => {
   });
 
   test("reports rejected credentials as a client error", async () => {
-    const fetchStub = (async () =>
-      new Response("", { status: 401 })) as unknown as typeof fetch;
+    const fetchStub = async () => new Response("", { status: 401 });
 
     const error = await provider(fetchStub)
       .listPhones()
@@ -561,12 +557,12 @@ describe("Textverified provider", () => {
   });
 
   test("reports a timed out request as a timeout", async () => {
-    const fetchStub = (async (input: string | URL) => {
-      if (input.toString().endsWith("/auth")) {
+    const fetchStub: ProviderFetch = async (url) => {
+      if (url.endsWith("/auth")) {
         throw new DOMException("The operation timed out.", "TimeoutError");
       }
       return json(page([]));
-    }) as typeof fetch;
+    };
 
     await expect(provider(fetchStub).listPhones()).rejects.toMatchObject({
       status: 504,

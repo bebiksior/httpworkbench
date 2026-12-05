@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { listInstanceSummaries, type InstanceListCursor } from "../../storage";
-import { createCursorCodec } from "../cursor";
+import { createCursorCodec } from "../pagination/cursor";
 import { deleteOwnedInstancesMatching } from "../instances/service";
 import {
   getAuthContext,

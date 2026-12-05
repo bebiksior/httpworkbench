@@ -1,6 +1,6 @@
-import type { Log, Webhook } from "shared";
+import type { Log, LogType, Webhook } from "shared";
 import { abusePolicy } from "../../config/abuse";
-import { createBoundedProtocolRateLimiter } from "../protocolRateLimit";
+import { createBoundedProtocolRateLimiter } from "../rateLimit/boundedProtocol";
 import {
   buildDiscordNotificationPayload,
   type DiscordLogBatchSummary,
@@ -16,7 +16,7 @@ const discordInstanceRateLimit = createBoundedProtocolRateLimiter({
   windowMs: abusePolicy.minuteBucketMs,
   maxEntries: maxPendingDiscordBatches,
 });
-const discordLogPriority: Record<Log["type"], number> = {
+const discordLogPriority: Record<LogType, number> = {
   dns: 0,
   smtp: 1,
   http: 2,
@@ -25,7 +25,7 @@ type PendingDiscordBatch = {
   webhook: Webhook;
   representativeLog: Log;
   summary: DiscordLogBatchSummary;
-  timeout: ReturnType<typeof setTimeout>;
+  timeout: globalThis.Timer;
 };
 const pendingDiscordBatches = new Map<string, PendingDiscordBatch>();
 const activeDiscordNotifications = new Set<Promise<void>>();

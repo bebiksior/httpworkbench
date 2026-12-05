@@ -9,8 +9,8 @@ import {
   mutateInstance,
   reserveGuestInstance,
 } from "../../storage";
-import { issueGuestManagementToken } from "../guestAccess";
-import { generateUniqueEntityId } from "../utils";
+import { issueGuestManagementToken } from "../auth/guestAccess";
+import { generateUniqueEntityId } from "../entityId";
 import { checkInstanceOwner } from "./service";
 import {
   fail,

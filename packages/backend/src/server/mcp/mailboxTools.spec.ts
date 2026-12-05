@@ -13,6 +13,7 @@ import {
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { RunningSmtpServer } from "../smtp";
 
 const smtpPort = 20_000 + Math.floor(Math.random() * 20_000);
 process.env.JWT_SECRET = "mcp-mailbox-tools-test-secret";
@@ -37,8 +38,8 @@ const [
   { storeInboundMail },
 ] = await Promise.all([
   import("../../storage"),
-  import("../apiKeyAuth"),
-  import("../mcp"),
+  import("../auth/apiKeys"),
+  import("./index"),
   import("../smtp"),
   import("../mailboxes"),
 ]);
@@ -75,7 +76,7 @@ const connectClient = async (apiKey: string) => {
 
 describe("MCP mailbox tools", () => {
   const dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-mcp-mail-"));
-  let smtpServer: Awaited<ReturnType<typeof createSmtpServer>>;
+  let smtpServer: RunningSmtpServer;
 
   beforeAll(async () => {
     initDb({ dataDir, reset: true });

@@ -1,10 +1,10 @@
-import type { Log } from "shared";
+import type { Log, LogType } from "shared";
 import { trySafeExternalUrl } from "urlguard";
 
 const DISCORD_HTTP_COLOR = 0x3b82f6;
 const DISCORD_DNS_COLOR = 0x10b981;
 const DISCORD_SMTP_COLOR = 0x8b5cf6;
-const DISCORD_LOG_COLORS: Record<Log["type"], number> = {
+const DISCORD_LOG_COLORS: Record<LogType, number> = {
   http: DISCORD_HTTP_COLOR,
   dns: DISCORD_DNS_COLOR,
   smtp: DISCORD_SMTP_COLOR,
@@ -23,7 +23,7 @@ const DISCORD_WEBHOOK_URL_POLICY = {
 
 export type DiscordLogBatchSummary = {
   total: number;
-  counts: Record<Log["type"], number>;
+  counts: Record<LogType, number>;
 };
 
 export function validateDiscordWebhookUrl(url: string): {

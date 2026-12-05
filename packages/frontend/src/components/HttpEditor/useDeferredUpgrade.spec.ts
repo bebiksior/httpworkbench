@@ -1,41 +1,24 @@
-import { createRenderer, defineComponent, nextTick, shallowRef } from "vue";
+import { nextTick, shallowRef } from "vue";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { mountComposable } from "@/test/mountComposable";
 import { useDeferredUpgrade } from "./useDeferredUpgrade";
 
-const renderer = createRenderer<Record<string, never>, Record<string, never>>({
-  patchProp: () => undefined,
-  insert: () => undefined,
-  remove: () => undefined,
-  createElement: () => ({}),
-  createText: () => ({}),
-  createComment: () => ({}),
-  setText: () => undefined,
-  setElementText: () => undefined,
-  parentNode: () => null,
-  nextSibling: () => null,
-});
-
-let observe:
-  | ((entries: { target: unknown; isIntersecting: boolean }[]) => void)
-  | undefined;
-let selection = { isCollapsed: true, inside: false };
+type Observe = (
+  entries: { target: unknown; isIntersecting: boolean }[],
+) => void;
+type SelectionState = { isCollapsed: boolean; inside: boolean };
+let observe: Observe | undefined;
+let selection: SelectionState = { isCollapsed: true, inside: false };
 const selectionListeners = new Set<() => void>();
 
 const element = {} as HTMLElement;
 
 const mount = () => {
   const upgrade = vi.fn();
-  let state: ReturnType<typeof useDeferredUpgrade> | undefined;
-  const app = renderer.createApp(
-    defineComponent({
-      setup() {
-        state = useDeferredUpgrade(shallowRef(element), upgrade);
-        return () => null;
-      },
-    }),
+  const { app, result: state } = mountComposable(() =>
+    useDeferredUpgrade(shallowRef(element), upgrade),
   );
-  app.mount({});
-  return { app, upgrade, state: () => state };
+  return { app, upgrade, state };
 };
 
 const settle = () => {
@@ -43,7 +26,7 @@ const settle = () => {
   vi.advanceTimersByTime(150);
 };
 
-const changeSelection = async (next: typeof selection) => {
+const changeSelection = async (next: SelectionState) => {
   selection = next;
   await nextTick();
   selectionListeners.forEach((listener) => listener());
@@ -62,7 +45,7 @@ describe("useDeferredUpgrade", () => {
     vi.stubGlobal(
       "IntersectionObserver",
       class {
-        constructor(callback: typeof observe) {
+        constructor(callback: Observe) {
           observe = callback;
         }
         observe() {}
@@ -101,7 +84,7 @@ describe("useDeferredUpgrade", () => {
     settle();
     await nextTick();
     expect(upgrade).not.toHaveBeenCalled();
-    expect(state()?.isWaitingForSelection.value).toBe(true);
+    expect(state.isWaitingForSelection.value).toBe(true);
     expect(selectionListeners.size).toBe(1);
 
     await changeSelection({ isCollapsed: false, inside: true });

@@ -31,6 +31,7 @@ import {
   promptSelect,
   promptText,
 } from "./ui";
+import type { AuthMode } from "shared";
 import type { SetupConfig, SetupState } from "./types";
 
 const getSuggestedServerIp = (
@@ -181,7 +182,7 @@ export const collectConfig = async (
     })
   ).trim();
 
-  const authMode = await promptSelect<SetupConfig["authMode"]>({
+  const authMode = await promptSelect<AuthMode>({
     message: "How should users sign in?",
     initialValue: existingConfig.authMode ?? "password",
     options: [

@@ -46,10 +46,13 @@ export const InstanceSummarySchema = InstanceSchema.omit({
 
 export type InstanceSummary = z.infer<typeof InstanceSummarySchema>;
 
+export const LogTypeSchema = z.enum(["http", "dns", "smtp"]);
+export type LogType = z.infer<typeof LogTypeSchema>;
+
 export const LogSchema = z.object({
   id: z.string(),
   instanceId: z.string(),
-  type: z.union([z.literal("dns"), z.literal("http"), z.literal("smtp")]),
+  type: LogTypeSchema,
   timestamp: z.number(),
   address: z.string(),
   addressVerified: z.boolean().optional(),
@@ -58,7 +61,6 @@ export const LogSchema = z.object({
 });
 
 export type Log = z.infer<typeof LogSchema>;
-export type LogType = Log["type"];
 
 export const WebhookMessageSchema = z.string().max(2000).optional();
 
@@ -119,7 +121,7 @@ export const UserNoticeSchema = z.object({
 });
 
 export type UserNotice = z.infer<typeof UserNoticeSchema>;
-export type UserNoticeKind = UserNotice["kind"];
+export type UserNoticeKind = z.infer<typeof UserNoticeKindSchema>;
 
 export const AuthModeSchema = z.enum(["google", "password"]);
 

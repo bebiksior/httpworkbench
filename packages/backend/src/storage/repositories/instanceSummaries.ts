@@ -210,11 +210,15 @@ export function listInstanceSummaries(input: {
   };
 }
 
-export function deleteUnlockedInstancesMatching(input: {
+export type DeleteMatchingInstancesInput = {
   ownerId: string;
   filters: InstanceFilters;
   dryRun?: boolean;
-}): string[] {
+};
+
+export function deleteUnlockedInstancesMatching(
+  input: DeleteMatchingInstancesInput,
+): string[] {
   const conditions = [
     ...instanceFilterConditions(input.ownerId, input.filters, Date.now()),
     eq(instances.isLocked, false),

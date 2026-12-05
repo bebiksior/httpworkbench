@@ -4,7 +4,7 @@ import {
   getPhoneProvidersByUser,
   type PhoneProviderRecord,
 } from "../../storage";
-import { secretBox } from "../secretBox";
+import { secretBox } from "./secretBox";
 import {
   PhoneProviderError,
   untilAborted,
@@ -79,13 +79,7 @@ export const readCredentials = (record: PhoneProviderRecord) => {
   return opened === undefined ? undefined : parseCredentials(opened.plaintext);
 };
 
-export const instanceFor = (record: PhoneProviderRecord): ProviderInstance => {
-  const cached = providerInstances.get(
-    instanceKey(record.userId, record.provider),
-  );
-  if (cached?.sealed === record.credentialsCiphertext) {
-    return cached;
-  }
+export const createStoredProvider = (record: PhoneProviderRecord) => {
   const credentials = readCredentials(record);
   if (credentials === undefined) {
     throw new PhoneProviderError(
@@ -93,9 +87,19 @@ export const instanceFor = (record: PhoneProviderRecord): ProviderInstance => {
       409,
     );
   }
+  return createProvider[record.provider](credentials);
+};
+
+export const instanceFor = (record: PhoneProviderRecord): ProviderInstance => {
+  const cached = providerInstances.get(
+    instanceKey(record.userId, record.provider),
+  );
+  if (cached?.sealed === record.credentialsCiphertext) {
+    return cached;
+  }
   const instance = {
     sealed: record.credentialsCiphertext,
-    provider: createProvider[record.provider](credentials),
+    provider: createStoredProvider(record),
   };
   cacheInstance(record, instance);
   return instance;
@@ -129,23 +133,18 @@ export const fetchPhones = (
   instance: ProviderInstance,
   signal?: AbortSignal,
 ): Promise<Phone[]> => {
-  if (instance.refreshing === undefined) {
-    const refreshing = instance.provider
-      .listPhones()
-      .then((phones) => {
-        const values = phones.map((phone) => ({
-          ...phone,
-          provider: record.provider,
-        }));
-        instance.phones = { at: Date.now(), values };
-        return values;
-      })
-      .finally(() => {
-        if (instance.refreshing === refreshing) {
-          instance.refreshing = undefined;
-        }
-      });
-    instance.refreshing = refreshing;
-  }
+  instance.refreshing ??= instance.provider
+    .listPhones()
+    .then((phones) => {
+      const values = phones.map((phone) => ({
+        ...phone,
+        provider: record.provider,
+      }));
+      instance.phones = { at: Date.now(), values };
+      return values;
+    })
+    .finally(() => {
+      instance.refreshing = undefined;
+    });
   return untilAborted(instance.refreshing, signal);
 };

@@ -91,11 +91,6 @@ const bytesToBase64 = (bytes: Uint8Array) => {
   return btoa(binary);
 };
 
-const attachmentBytes = (content: Attachment["content"]) =>
-  typeof content === "string"
-    ? new TextEncoder().encode(content)
-    : new Uint8Array(content);
-
 export const inlineCidImages = (
   html: string,
   attachments: readonly Pick<
@@ -125,7 +120,10 @@ export const inlineCidImages = (
     }
     let dataUrl = encoded.get(key);
     if (dataUrl === undefined) {
-      const bytes = attachmentBytes(image.content);
+      const bytes =
+        typeof image.content === "string"
+          ? new TextEncoder().encode(image.content)
+          : new Uint8Array(image.content);
       const prefix = `data:${image.mimeType.toLowerCase()};base64,`;
       if (
         inlinedBytes + prefix.length + Math.ceil(bytes.length / 3) * 4 >

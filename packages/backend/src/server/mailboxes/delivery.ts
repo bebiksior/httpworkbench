@@ -1,3 +1,4 @@
+import type { MxRecord } from "node:dns";
 import { Resolver } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
 import type { SmtpRelay } from "../../config";
@@ -11,6 +12,7 @@ import {
   SmtpTransientError,
   SmtpUnknownOutcomeError,
   type SmtpDeliveryResult,
+  type SmtpRecipientFailure,
 } from "../smtp/errors";
 import { matchInstanceZone } from "../nameResolution";
 
@@ -27,9 +29,7 @@ export type DeliveryDeps = {
     options: SmtpClientOptions,
     envelope: SmtpEnvelope,
   ) => Promise<SmtpDeliveryResult>;
-  resolveMx: (
-    domain: string,
-  ) => Promise<{ exchange: string; priority: number }[]>;
+  resolveMx: (domain: string) => Promise<MxRecord[]>;
   resolveAddresses: (host: string) => Promise<string[]>;
 };
 
@@ -229,7 +229,7 @@ const deliverToDomain = async (
   }
 
   const accepted: string[] = [];
-  const permanentRejected: SmtpDeliveryResult["rejected"] = [];
+  const permanentRejected: SmtpRecipientFailure[] = [];
   let remaining = [...envelope.to];
   let lastDeferred = remaining.map((address) => ({
     address,

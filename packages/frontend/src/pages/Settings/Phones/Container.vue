@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import Button from "primevue/button";
-import Message from "primevue/message";
 import { PhoneProviderIdSchema } from "shared";
+import { RetryMessage } from "@/components/RetryMessage";
 import { usePhoneProviders } from "@/queries/domains/usePhones";
 import { ProviderRow } from "./components/ProviderRow";
 
@@ -23,21 +22,12 @@ const configFor = (provider: string) =>
       </p>
     </div>
 
-    <Message
+    <RetryMessage
       v-if="error"
-      severity="error"
-      :closable="false"
-      class="mb-6 flex items-center justify-between gap-4"
-    >
-      <span class="flex-1">{{ error.message }}</span>
-      <Button
-        label="Retry"
-        size="small"
-        text
-        severity="contrast"
-        @click="refetch()"
-      />
-    </Message>
+      :message="error.message"
+      class="mb-6"
+      @retry="refetch()"
+    />
 
     <div v-if="isLoading" class="flex justify-center py-12">
       <i

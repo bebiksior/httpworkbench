@@ -10,8 +10,8 @@ process.env.SMTP_ENABLED = "true";
 const { addInstance, addMailbox, addUser, closeDb, initDb } =
   await import("../../storage");
 const { issueAuthToken } = await import("../auth");
-const { instancesRoutes } = await import("./instances");
-const { mailboxesRoutes } = await import("./mailboxes");
+const { instancesRoutes } = await import("./instances/routes");
+const { mailboxesRoutes } = await import("./mailboxes/routes");
 
 const app = new Elysia().use(instancesRoutes).use(mailboxesRoutes);
 let dataDir = "";

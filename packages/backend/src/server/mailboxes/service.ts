@@ -14,7 +14,7 @@ import {
   updateMailbox,
   type MailboxRecord,
 } from "../../storage";
-import { generateUniqueEntityId } from "../utils";
+import { generateUniqueEntityId } from "../entityId";
 import { fail, type ServiceResult } from "../serviceResult";
 
 const instancesDomain = smtpConfig.instancesDomain;

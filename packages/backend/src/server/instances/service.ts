@@ -8,9 +8,10 @@ import {
   getInstanceAccessMetadata,
   getInstanceById,
   mutateInstance,
+  type DeleteMatchingInstancesInput,
   type InstanceAccessMetadata,
 } from "../../storage";
-import { generateUniqueEntityId } from "../utils";
+import { generateUniqueEntityId } from "../entityId";
 import { closeLogStreams } from "./logStream";
 import {
   fail,
@@ -274,7 +275,7 @@ export const renameInstance = (input: {
   );
 
 export const deleteOwnedInstancesMatching = (
-  input: Parameters<typeof deleteUnlockedInstancesMatching>[0],
+  input: DeleteMatchingInstancesInput,
 ): string[] => {
   const ids = deleteUnlockedInstancesMatching(input);
   if (input.dryRun !== true) {

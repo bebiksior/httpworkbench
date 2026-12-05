@@ -1,3 +1,4 @@
+import { mockFetch } from "../../test/mockFetch";
 import { afterEach, describe, expect, jest, mock, test } from "bun:test";
 import type { Log, Webhook } from "shared";
 import { abusePolicy } from "../../config/abuse";
@@ -26,25 +27,19 @@ const log: Log = {
   raw: "GET / HTTP/1.1",
 };
 
-const originalFetch = globalThis.fetch;
-
 describe("queueDiscordNotification", () => {
   afterEach(() => {
     resetDiscordNotificationStateForTests();
     jest.useRealTimers();
-    globalThis.fetch = originalFetch;
     mock.restore();
   });
 
   test("debounces a burst and keeps HTTP visible among DNS logs", async () => {
     let requestBody = "";
-    const fetchMock = mock(
-      (_input: string | URL | Request, init?: { body?: unknown }) => {
-        requestBody = String(init?.body ?? "");
-        return Promise.resolve(new Response(null, { status: 204 }));
-      },
-    );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const fetchMock = mockFetch((_input, init) => {
+      requestBody = String(init?.body ?? "");
+      return Promise.resolve(new Response(null, { status: 204 }));
+    });
     jest.useFakeTimers();
 
     queueDiscordNotification(webhook, {
@@ -99,10 +94,9 @@ describe("queueDiscordNotification", () => {
   });
 
   test("allows at most five queued Discord batches per instance per minute", async () => {
-    const fetchMock = mock(() =>
+    const fetchMock = mockFetch(() =>
       Promise.resolve(new Response(null, { status: 204 })),
     );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
     const fixedNow = 1_700_000_000_000;
     const originalDateNow = Date.now;
     Date.now = () => fixedNow;
@@ -130,10 +124,9 @@ describe("queueDiscordNotification", () => {
   });
 
   test("coalesced logs do not consume additional instance slots", async () => {
-    const fetchMock = mock(() =>
+    const fetchMock = mockFetch(() =>
       Promise.resolve(new Response(null, { status: 204 })),
     );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
     const now = 1_700_000_000_000;
     const originalDateNow = Date.now;
     Date.now = () => now;
@@ -164,13 +157,10 @@ describe("queueDiscordNotification", () => {
 
   test("keeps shared webhook batches separate by instance", async () => {
     const requestBodies: unknown[] = [];
-    const fetchMock = mock(
-      (_input: string | URL | Request, init?: { body?: unknown }) => {
-        requestBodies.push(JSON.parse(String(init?.body ?? "")));
-        return Promise.resolve(new Response(null, { status: 204 }));
-      },
-    );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const fetchMock = mockFetch((_input, init) => {
+      requestBodies.push(JSON.parse(String(init?.body ?? "")));
+      return Promise.resolve(new Response(null, { status: 204 }));
+    });
 
     expect(queueDiscordNotification(webhook, log)).toBe(true);
     expect(
@@ -205,10 +195,9 @@ describe("queueDiscordNotification", () => {
   });
 
   test("does not bypass an instance limit through a shared pending webhook", async () => {
-    const fetchMock = mock(() =>
+    const fetchMock = mockFetch(() =>
       Promise.resolve(new Response(null, { status: 204 })),
     );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
     const fixedNow = 1_700_000_000_000;
     const originalDateNow = Date.now;
     Date.now = () => fixedNow;
@@ -242,15 +231,13 @@ describe("queueDiscordNotification", () => {
 describe("sendDiscordNotification", () => {
   afterEach(() => {
     resetDiscordNotificationStateForTests();
-    globalThis.fetch = originalFetch;
     mock.restore();
   });
 
   test("calls fetch for valid discord webhook url", async () => {
-    const fetchMock = mock(() =>
+    const fetchMock = mockFetch(() =>
       Promise.resolve(new Response(null, { status: 204 })),
     );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
 
     await sendDiscordNotification(webhook, log);
 
@@ -259,13 +246,10 @@ describe("sendDiscordNotification", () => {
 
   test("includes custom webhook message content when configured", async () => {
     let requestBody = "";
-    const fetchMock = mock(
-      (_input: string | URL | Request, init?: { body?: unknown }) => {
-        requestBody = String(init?.body ?? "");
-        return Promise.resolve(new Response(null, { status: 204 }));
-      },
-    );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    mockFetch((_input, init) => {
+      requestBody = String(init?.body ?? "");
+      return Promise.resolve(new Response(null, { status: 204 }));
+    });
 
     await sendDiscordNotification(
       {
@@ -283,13 +267,10 @@ describe("sendDiscordNotification", () => {
 
   test("sets a deadline on Discord requests", async () => {
     let signal: AbortSignal | undefined;
-    const fetchMock = mock(
-      (_input: string | URL | Request, init?: Parameters<typeof fetch>[1]) => {
-        signal = init?.signal ?? undefined;
-        return Promise.resolve(new Response(null, { status: 204 }));
-      },
-    );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    mockFetch((_input, init) => {
+      signal = init?.signal ?? undefined;
+      return Promise.resolve(new Response(null, { status: 204 }));
+    });
 
     await sendDiscordNotification(webhook, log);
 
@@ -300,19 +281,15 @@ describe("sendDiscordNotification", () => {
 describe("sendDiscordTestNotification", () => {
   afterEach(() => {
     resetDiscordNotificationStateForTests();
-    globalThis.fetch = originalFetch;
     mock.restore();
   });
 
   test("sends a sample notification using the provided draft webhook data", async () => {
     let requestBody = "";
-    const fetchMock = mock(
-      (_input: string | URL | Request, init?: { body?: unknown }) => {
-        requestBody = String(init?.body ?? "");
-        return Promise.resolve(new Response(null, { status: 204 }));
-      },
-    );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    mockFetch((_input, init) => {
+      requestBody = String(init?.body ?? "");
+      return Promise.resolve(new Response(null, { status: 204 }));
+    });
 
     await sendDiscordTestNotification({
       url: webhook.url,
@@ -329,13 +306,12 @@ describe("sendDiscordTestNotification", () => {
 
   test("bounds concurrent outbound Discord requests", async () => {
     const pendingResponses: Array<(response: Response) => void> = [];
-    const fetchMock = mock(
+    const fetchMock = mockFetch(
       () =>
         new Promise<Response>((resolve) => {
           pendingResponses.push(resolve);
         }),
     );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
 
     const activeRequests = Array.from({ length: 16 }, () =>
       sendDiscordTestNotification({ url: webhook.url }),

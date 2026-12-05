@@ -8,10 +8,12 @@ export type SanitizedEmail = {
   hasRemoteContent: boolean;
 };
 
+export type EmailSanitizer = (html: string) => SanitizedEmail;
+
 const purifier = DOMPurify();
 purifier.addHook("afterSanitizeAttributes", hardenLink);
 
-export const sanitizeEmailHtml = (html: string): SanitizedEmail => {
+export const sanitizeEmailHtml: EmailSanitizer = (html) => {
   const root = purifier.sanitize(html, {
     WHOLE_DOCUMENT: true,
     RETURN_DOM: true,

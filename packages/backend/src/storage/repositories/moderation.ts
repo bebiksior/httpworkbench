@@ -5,7 +5,7 @@ import {
 } from "shared";
 import { eq, sql } from "drizzle-orm";
 import { abusePolicy, instanceRemoval } from "../../config/abuse";
-import { getDb, preparedStatement } from "../db";
+import { preparedStatement, type DbTransaction } from "../db";
 import {
   toDomainModeration,
   toModerationRow,
@@ -115,10 +115,6 @@ const getActiveInstanceState = (instanceId: string, now: number) => {
 
   return row;
 };
-
-type DbTransaction = Parameters<
-  Parameters<ReturnType<typeof getDb>["transaction"]>[0]
->[0];
 
 export const recordRequestAndMaybeTombstoneInTransaction = (
   tx: DbTransaction,

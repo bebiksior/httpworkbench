@@ -12,7 +12,7 @@ import {
   updateWebhook,
 } from "../../storage";
 import { authPlugin } from "../auth";
-import { createBoundedProtocolRateLimiter } from "../protocolRateLimit";
+import { createBoundedProtocolRateLimiter } from "../rateLimit/boundedProtocol";
 import {
   sendDiscordTestNotification,
   validateDiscordWebhookUrl,

@@ -2,7 +2,7 @@
 import { useClipboard } from "@vueuse/core";
 import Button from "primevue/button";
 import type { RouteMethod } from "shared";
-import { ref, toRefs } from "vue";
+import { ref, useTemplateRef, toRefs } from "vue";
 import { useFileUpload, useNotify } from "@/composables";
 import type { RouteDraft } from "../../responseRoutes";
 import { RouteFields } from "../RouteFields";
@@ -28,7 +28,7 @@ const { route, url } = toRefs(props);
 
 const notify = useNotify();
 const { processFile } = useFileUpload();
-const fields = ref<InstanceType<typeof RouteFields>>();
+const fields = useTemplateRef("fields");
 const fileInput = ref<HTMLInputElement>();
 
 const { copy, copied } = useClipboard({ copiedDuring: 1200, legacy: true });

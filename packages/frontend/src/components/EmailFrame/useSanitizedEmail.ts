@@ -1,7 +1,7 @@
 import { ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from "vue";
-import type { SanitizedEmail, sanitizeEmailHtml } from "./sanitizeEmail";
+import type { EmailSanitizer, SanitizedEmail } from "./sanitizeEmail";
 
-let sanitizer: typeof sanitizeEmailHtml | undefined;
+let sanitizer: EmailSanitizer | undefined;
 
 export const sanitizeEmail = async (html: string) => {
   sanitizer ??= (await import("./sanitizeEmail")).sanitizeEmailHtml;

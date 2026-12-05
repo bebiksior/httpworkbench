@@ -1,6 +1,6 @@
 import type { ApiKey, ApiKeyScope } from "shared";
 import { ApiKeySchema, ApiKeyScopeSchema } from "shared";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db";
 import { apiKeys } from "../schema";
@@ -111,20 +111,15 @@ export function getApiKeysByOwner(userId: string): ApiKey[] {
     .map(toApiKey);
 }
 
-export function getApiKeyById(id: string): ApiKey | undefined {
-  const row = getDb().select().from(apiKeys).where(eq(apiKeys.id, id)).get();
-  return row === undefined ? undefined : toApiKey(row);
-}
-
 export function markApiKeyUsed(id: string, lastUsedAt: number): void {
   getDb().update(apiKeys).set({ lastUsedAt }).where(eq(apiKeys.id, id)).run();
 }
 
-export function deleteApiKey(id: string): ApiKey | undefined {
-  const current = getApiKeyById(id);
-  if (current === undefined) {
-    return undefined;
-  }
-  getDb().delete(apiKeys).where(eq(apiKeys.id, id)).run();
-  return current;
+export function deleteApiKey(id: string, userId: string): boolean {
+  const deleted = getDb()
+    .delete(apiKeys)
+    .where(and(eq(apiKeys.id, id), eq(apiKeys.userId, userId)))
+    .returning({ id: apiKeys.id })
+    .get();
+  return deleted !== undefined;
 }

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { InstanceInput } from "shared";
 import { instancePolicies } from "../../config";
 import { addInstance, addLog, closeDb, getDb, initDb } from "../../storage";
 import { instances, logs } from "../../storage/schema";
@@ -13,10 +14,7 @@ const hourMs = 60 * 60 * 1000;
 const now = 100 * hourMs;
 let dataDir = "";
 
-const addTestInstance = (
-  id: string,
-  overrides: Partial<Parameters<typeof addInstance>[0]> = {},
-) =>
+const addTestInstance = (id: string, overrides: Partial<InstanceInput> = {}) =>
   addInstance({
     id,
     ownerId: "owner-1",

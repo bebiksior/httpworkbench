@@ -26,8 +26,9 @@ import {
   instanceMaintenanceIntervalMs,
   runInstanceMaintenance,
 } from "./instances/maintenance";
-import { openApiPlugin } from "./openapi";
-import { broadcastLog, createInstancesServer } from "./instances";
+import { openApiPlugin } from "./api/openapi";
+import { createInstancesServer } from "./http/server";
+import { broadcastLog } from "./instances/logStream";
 import { createDnsServer } from "./dns";
 import { createSmtpServer } from "./smtp";
 import { storeInboundMail } from "./mailboxes";

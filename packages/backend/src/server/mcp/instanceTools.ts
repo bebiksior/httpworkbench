@@ -12,7 +12,7 @@ import {
   setInstanceLocked,
   setInstancePublic,
 } from "../instances/service";
-import { hasApiKeyScope } from "../apiKeyAuth";
+import { hasApiKeyScope } from "../auth/apiKeys";
 import {
   getAuthContext,
   instanceResult,

@@ -17,17 +17,15 @@ const mocks = vi.hoisted(() => ({
 vi.mock("./smtpLogMessage", () => ({ parseSmtpLogPreview: mocks.parse }));
 vi.mock("@/components/EmailFrame", () => ({ sanitizeEmail: mocks.sanitize }));
 
-let loadSmtpLogRender: typeof import("./smtpLogRender").loadSmtpLogRender;
-
-beforeEach(async () => {
+beforeEach(() => {
   vi.resetModules();
   mocks.parse.mockClear();
   mocks.sanitize.mockClear();
-  ({ loadSmtpLogRender } = await import("./smtpLogRender"));
 });
 
 describe("loadSmtpLogRender", () => {
   test("renders a log once per cache key", async () => {
+    const { loadSmtpLogRender } = await import("./smtpLogRender");
     const first = loadSmtpLogRender("log-1", "html body");
     const second = loadSmtpLogRender("log-1", "html body");
 
@@ -42,6 +40,7 @@ describe("loadSmtpLogRender", () => {
   });
 
   test("keeps recently used renders when evicting", async () => {
+    const { loadSmtpLogRender } = await import("./smtpLogRender");
     loadSmtpLogRender("log-0", "first");
     for (let index = 1; index < 50; index += 1) {
       loadSmtpLogRender(`log-${index}`, `raw ${index}`);
@@ -57,6 +56,7 @@ describe("loadSmtpLogRender", () => {
   });
 
   test("forgets failed renders so they can be retried", async () => {
+    const { loadSmtpLogRender } = await import("./smtpLogRender");
     mocks.parse.mockRejectedValueOnce(new Error("bad message"));
     await expect(loadSmtpLogRender("log-1", "broken")).rejects.toThrow(
       "bad message",
@@ -67,6 +67,7 @@ describe("loadSmtpLogRender", () => {
   });
 
   test("re-renders when raw changes under the same cache key", async () => {
+    const { loadSmtpLogRender } = await import("./smtpLogRender");
     const first = await loadSmtpLogRender("log-1", "html first");
     const second = await loadSmtpLogRender("log-1", "html second");
 

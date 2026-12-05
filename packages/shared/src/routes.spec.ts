@@ -4,10 +4,10 @@ import {
   compareRouteDisplayOrder,
   findInstanceRoute,
   parseRequestTarget,
-  type InstanceRoute,
+  type RouteMethod,
 } from "./routes";
 
-const route = (path: string, method?: InstanceRoute["method"]) => ({
+const route = (path: string, method?: RouteMethod) => ({
   path,
   raw: `${method ?? "ANY"} ${path}`,
   ...(method === undefined ? {} : { method }),

@@ -1,3 +1,4 @@
+import { mockFetch } from "../../test/mockFetch";
 import {
   afterAll,
   afterEach,
@@ -22,18 +23,15 @@ process.env.GOOGLE_CLIENT_SECRET ??= "test-secret";
 const { issueAuthToken } = await import("../auth");
 const { webhooksRoutes } = await import("./webhooks");
 const app = new Elysia().use(webhooksRoutes);
-const originalFetch = globalThis.fetch;
 let dataDir = "";
 
 describe("webhook routes", () => {
   beforeAll(() => {
-    globalThis.fetch = mock(() =>
-      Promise.resolve(new Response(null, { status: 204 })),
-    ) as unknown as typeof fetch;
+    mockFetch(() => Promise.resolve(new Response(null, { status: 204 })));
   });
 
   afterAll(() => {
-    globalThis.fetch = originalFetch;
+    mock.restore();
   });
 
   beforeEach(() => {

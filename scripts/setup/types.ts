@@ -1,3 +1,5 @@
+import type { AuthMode } from "shared";
+
 export type WizardStepId =
   | "preflight"
   | "collect-config"
@@ -16,7 +18,7 @@ export type SetupConfig = {
   instancesAcmeChallengeDomain: string;
   jwtSecret: string;
   credentialsEncryptionKey: string;
-  authMode: "password" | "google";
+  authMode: AuthMode;
   googleClientId: string;
   googleClientSecret: string;
   cloudflareApiToken: string;

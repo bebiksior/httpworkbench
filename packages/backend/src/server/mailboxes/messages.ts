@@ -15,7 +15,10 @@ import {
   type MailMessageInsert,
 } from "../../storage";
 import type { InboundMailDelivery } from "../smtp/session";
-import { decodeLogsCursor, encodeLogsCursor } from "../utils";
+import {
+  decodeLogsCursor,
+  encodeLogsCursor,
+} from "../pagination/logPagination";
 import { createKeyedWaiters } from "../waiters";
 import {
   extractCode,
@@ -25,6 +28,7 @@ import {
   listAttachments,
   parseEmail,
   summarizeEmail,
+  type ParsedEmailSummary,
 } from "./parse";
 import { fail, type ServiceResult } from "../serviceResult";
 
@@ -53,7 +57,7 @@ const summarizeRaw = (raw: Uint8Array) =>
 
 const toMailMessageRow = (
   input: MailMessageInput & { raw: Uint8Array },
-  summary: Awaited<ReturnType<typeof summarizeRaw>>,
+  summary: ParsedEmailSummary | undefined,
 ): MailMessageInsert => ({
   id: crypto.randomUUID(),
   mailboxId: input.mailboxId,

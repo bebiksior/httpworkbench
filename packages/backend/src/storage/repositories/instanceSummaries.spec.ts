@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { closeDb, getDb, initDb } from "../db";
+import {
+  createTestDatabase,
+  removeTestDatabase,
+} from "../../test/testDatabase";
+import { getDb } from "../db";
 import { logs } from "../schema";
 import { addInstance } from "./instances";
 import {
@@ -44,13 +45,11 @@ const seed = (logCounts: number[]) => {
 const ids = (summaries: { id: string }[]) => summaries.map(({ id }) => id);
 
 beforeEach(() => {
-  dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-summaries-"));
-  initDb({ dataDir, reset: true });
+  dataDir = createTestDatabase("summaries");
 });
 
 afterEach(() => {
-  closeDb();
-  rmSync(dataDir, { recursive: true, force: true });
+  removeTestDatabase(dataDir);
 });
 
 describe("instance summaries", () => {

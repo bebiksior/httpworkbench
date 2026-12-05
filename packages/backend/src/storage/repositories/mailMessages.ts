@@ -12,7 +12,7 @@ import {
   sql,
   type SQL,
 } from "drizzle-orm";
-import { getDb } from "../db";
+import { getDb, type DbTransaction } from "../db";
 import { encodeRawMail, type RawMailEncoding } from "../rawMail";
 import { mailMessages } from "../schema";
 
@@ -68,11 +68,7 @@ export type StoredMailMessage = {
   rawEncoding: RawMailEncoding;
 };
 
-type MailTransaction = Parameters<
-  Parameters<ReturnType<typeof getDb>["transaction"]>[0]
->[0];
-
-const insertMailMessage = (tx: MailTransaction, message: MailMessageInsert) => {
+const insertMailMessage = (tx: DbTransaction, message: MailMessageInsert) => {
   const inserted = tx
     .insert(mailMessages)
     .values(message)

@@ -17,17 +17,14 @@ import {
   type Placeholder,
 } from "drizzle-orm";
 import { createByteLruCache } from "../byteLruCache";
-import { getDb, preparedStatement } from "../db";
+import { getDb, preparedStatement, type DrizzleDb } from "../db";
 import { toDomainInstance, toInstanceRow } from "../records";
 import { instances, instanceWebhooks } from "../schema";
 
 export const activeInstanceCondition = (now: number | Placeholder) =>
   or(isNull(instances.expiresAt), gt(instances.expiresAt, now));
 
-type InstanceDb = Pick<
-  ReturnType<typeof getDb>,
-  "select" | "insert" | "update" | "delete"
->;
+type InstanceDb = Pick<DrizzleDb, "select" | "insert" | "update" | "delete">;
 
 const readWebhookIds = (database: InstanceDb, instanceId: string): string[] =>
   database
@@ -205,7 +202,7 @@ const instanceAccessMetadataStatement = preparedStatement((db) =>
 const servableCache = createByteLruCache<string, ServableInstance>(
   64 * 1024 * 1024,
 );
-let servableCacheDb: ReturnType<typeof getDb> | undefined;
+let servableCacheDb: DrizzleDb | undefined;
 
 const servableInstanceBytes = (instance: ServableInstance) =>
   (instance.id.length +

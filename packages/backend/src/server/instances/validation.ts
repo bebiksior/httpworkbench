@@ -6,7 +6,7 @@ import {
 } from "shared";
 import { instancePolicies } from "../../config";
 import { getWebhooksByOwner } from "../../storage";
-import { validateStaticRaw } from "../utils";
+import { validateStaticRaw } from "./staticResponse";
 
 type InstanceServiceErrorCode =
   | "invalid_raw"

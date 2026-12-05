@@ -2,8 +2,8 @@ import { Elysia, status } from "elysia";
 import { z } from "zod";
 import { PhoneProviderIdSchema, SavePhoneProviderSchema } from "shared";
 import { authPlugin } from "../auth";
-import { createFixedWindowRateLimiter } from "../rateLimit";
-import { credentialsKeyEnv } from "../secretBox";
+import { createFixedWindowRateLimiter } from "../rateLimit/fixedWindow";
+import { credentialsKeyEnv } from "../phones/secretBox";
 import {
   getUserPhone,
   listPhoneProviderConfigs,

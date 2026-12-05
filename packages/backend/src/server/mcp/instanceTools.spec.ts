@@ -33,8 +33,8 @@ const [
   { closeMcpHandler, handleMcpRequest },
   { subscribeToLogStream },
 ] = await Promise.all([
-  import("../apiKeyAuth"),
-  import("../mcp"),
+  import("../auth/apiKeys"),
+  import("./index"),
   import("../instances/logStream"),
 ]);
 

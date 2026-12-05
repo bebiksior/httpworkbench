@@ -7,7 +7,7 @@ import {
   watchPhoneSms,
   type SmsCursor,
 } from "../phones";
-import { createCursorCodec } from "../cursor";
+import { createCursorCodec } from "../pagination/cursor";
 import {
   getAuthContext,
   requireScope,

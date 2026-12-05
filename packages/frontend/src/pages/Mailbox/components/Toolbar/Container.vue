@@ -3,7 +3,7 @@ import { useClipboard } from "@vueuse/core";
 import Button from "primevue/button";
 import Menu from "primevue/menu";
 import type { Mailbox, MailFolder } from "shared";
-import { computed, ref } from "vue";
+import { computed, useTemplateRef } from "vue";
 import { config } from "@/config";
 import { formatExpiry } from "../../mail";
 
@@ -26,7 +26,7 @@ const emit = defineEmits<{
   delete: [];
 }>();
 
-const menu = ref<InstanceType<typeof Menu>>();
+const menu = useTemplateRef("menu");
 
 const title = computed(
   () => props.mailbox.label ?? `Mailbox ${props.mailbox.id}`,

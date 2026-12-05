@@ -1,9 +1,4 @@
-import type {
-  ApiKey,
-  ApiKeysResponse,
-  CreatedApiKey,
-  CreateApiKeyInput,
-} from "shared";
+import type { ApiKeysResponse, CreatedApiKey, CreateApiKeyInput } from "shared";
 import {
   ApiKeysResponseSchema,
   CreatedApiKeySchema,
@@ -28,7 +23,7 @@ export const apiKeysApi = {
     return parseResponse(CreatedApiKeySchema, data, "created API key");
   },
 
-  revokeApiKey: async (id: ApiKey["id"]): Promise<void> => {
+  revokeApiKey: async (id: string): Promise<void> => {
     await apiClient.delete<void>(apiPaths.apiKey(id));
   },
 };

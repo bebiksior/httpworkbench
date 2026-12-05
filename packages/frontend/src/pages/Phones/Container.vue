@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import Button from "primevue/button";
-import Message from "primevue/message";
 import type { PhoneWake } from "shared";
 import { ref } from "vue";
 import { useRouter } from "vue-router";
+import { RetryMessage } from "@/components/RetryMessage";
 import { useNotify } from "@/composables";
 import { useWakePhone } from "@/queries/domains/usePhones";
 import { PhoneList } from "./components/PhoneList";
@@ -82,21 +82,12 @@ const wake = () => {
       @back="selectPhone(undefined)"
       @wake="wake"
     />
-    <Message
+    <RetryMessage
       v-if="error"
-      severity="error"
-      :closable="false"
-      class="m-3 flex items-center justify-between gap-4"
-    >
-      <span class="flex-1">{{ error.message }}</span>
-      <Button
-        label="Retry"
-        size="small"
-        text
-        severity="contrast"
-        @click="retry"
-      />
-    </Message>
+      :message="error.message"
+      class="m-3"
+      @retry="retry"
+    />
     <div v-if="phoneList.length > 0 || !error" class="flex min-h-0 flex-1">
       <aside
         class="w-full min-w-0 flex-col border-r border-surface-200 bg-white lg:flex lg:w-[22rem] lg:shrink-0 xl:w-[26rem] dark:border-surface-700 dark:bg-surface-800"

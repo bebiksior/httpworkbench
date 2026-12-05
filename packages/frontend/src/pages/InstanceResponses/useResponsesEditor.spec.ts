@@ -55,11 +55,12 @@ const setup = (initial: Instance) => {
   const instance = ref(initial);
   const editor = effectScope().run(() => useResponsesEditor(instance));
   if (editor === undefined) throw new Error("editor not created");
-  return { instance, editor };
+  return {
+    instance,
+    editor,
+    paths: () => editor.rows.value.map((draft) => draft.path),
+  };
 };
-
-const paths = (editor: ReturnType<typeof useResponsesEditor>) =>
-  editor.rows.value.map((draft) => draft.path);
 
 describe("useResponsesEditor", () => {
   beforeEach(() => {
@@ -69,7 +70,7 @@ describe("useResponsesEditor", () => {
   });
 
   test("starts on the default response with rows in match priority", () => {
-    const { editor } = setup(
+    const { editor, paths } = setup(
       makeInstance([
         { path: "/*.js", raw: "js" },
         { path: "/login", raw: "login" },
@@ -78,7 +79,7 @@ describe("useResponsesEditor", () => {
     );
     expect(editor.selected.value).toBe(FALLBACK_KEY);
     expect(editor.editorContent.value).toBe(OK);
-    expect(paths(editor)).toEqual(["/login", "/api/*", "/*.js"]);
+    expect(paths()).toEqual(["/login", "/api/*", "/*.js"]);
     expect(editor.isDirty.value).toBe(false);
   });
 
@@ -98,7 +99,7 @@ describe("useResponsesEditor", () => {
   });
 
   test("keeps the edited row in place until it is deselected", async () => {
-    const { editor } = setup(
+    const { editor, paths } = setup(
       makeInstance([
         { path: "/a", raw: "a" },
         { path: "/b", raw: "b" },
@@ -110,11 +111,11 @@ describe("useResponsesEditor", () => {
     await nextTick();
     editor.setPath(first.key, "/z");
     await nextTick();
-    expect(paths(editor)).toEqual(["/z", "/b"]);
+    expect(paths()).toEqual(["/z", "/b"]);
 
     editor.select(FALLBACK_KEY);
     await nextTick();
-    expect(paths(editor)).toEqual(["/b", "/z"]);
+    expect(paths()).toEqual(["/b", "/z"]);
   });
 
   test("adds paths with the current response and selects them", () => {
@@ -211,21 +212,21 @@ describe("useResponsesEditor", () => {
   });
 
   test("keeps unsaved edits when the instance refreshes", async () => {
-    const { instance, editor } = setup(makeInstance());
+    const { instance, editor, paths } = setup(makeInstance());
     editor.add("/x");
     instance.value = makeInstance([], "HTTP/1.1 500 Oops\r\n\r\n");
     await nextTick();
-    expect(paths(editor)).toEqual(["/x"]);
+    expect(paths()).toEqual(["/x"]);
     expect(editor.fallbackRaw.value).toBe(OK);
 
     editor.discard();
-    expect(paths(editor)).toEqual([]);
+    expect(paths()).toEqual([]);
     expect(editor.fallbackRaw.value).toBe("HTTP/1.1 500 Oops\r\n\r\n");
     expect(editor.isDirty.value).toBe(false);
   });
 
   test("resets when switching to another instance", async () => {
-    const { instance, editor } = setup(
+    const { instance, editor, paths } = setup(
       makeInstance([{ path: "/a", raw: "a" }]),
     );
     editor.selectByLabel("/a");
@@ -233,7 +234,7 @@ describe("useResponsesEditor", () => {
     instance.value = makeInstance([{ path: "/b", raw: "b" }], OK, "other");
     await nextTick();
     expect(editor.selected.value).toBe(FALLBACK_KEY);
-    expect(paths(editor)).toEqual(["/b"]);
+    expect(paths()).toEqual(["/b"]);
     expect(editor.isDirty.value).toBe(false);
   });
 

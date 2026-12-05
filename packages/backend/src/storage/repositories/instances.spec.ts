@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { eq } from "drizzle-orm";
 import type { Instance } from "shared";
-import { closeDb, getDb, initDb } from "../db";
+import {
+  createTestDatabase,
+  removeTestDatabase,
+} from "../../test/testDatabase";
+import { getDb, initDb } from "../db";
 import { toInstanceRow } from "../records";
 import { instances } from "../schema";
 import {
@@ -31,13 +32,11 @@ const createInstance = (overrides?: Partial<Instance>): Instance => ({
 let dataDir = "";
 
 beforeEach(() => {
-  dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-instances-"));
-  initDb({ dataDir, reset: true });
+  dataDir = createTestDatabase("instances");
 });
 
 afterEach(() => {
-  closeDb();
-  rmSync(dataDir, { recursive: true, force: true });
+  removeTestDatabase(dataDir);
 });
 
 describe("getServableInstanceById", () => {

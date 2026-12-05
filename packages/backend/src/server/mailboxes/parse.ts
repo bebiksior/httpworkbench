@@ -153,7 +153,16 @@ export const listAttachments = (email: Email): MailAttachment[] =>
     sizeBytes: attachmentSize(attachment),
   }));
 
-export const summarizeEmail = (email: Email) => {
+export type ParsedEmailSummary = {
+  from?: EmailAddress;
+  to: string[];
+  subject: string;
+  preview: string;
+  attachmentCount: number;
+  messageId?: string;
+};
+
+export const summarizeEmail = (email: Email): ParsedEmailSummary => {
   const [from] = flattenAddresses(email.from);
   return {
     from,

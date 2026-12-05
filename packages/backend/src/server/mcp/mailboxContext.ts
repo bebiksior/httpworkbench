@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import type { ApiKeyAuthContext } from "../apiKeyAuth";
+import type { ApiKeyAuthContext } from "../auth/apiKeys";
 import { getOwnedMailbox } from "../mailboxes";
 
 export const requireOwnedMailbox = (

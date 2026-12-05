@@ -1,9 +1,13 @@
 import { describe, expect, test } from "vitest";
-import { verticalWheelScroll } from "./wheelScroll";
+import { verticalWheelScroll, type WheelDelta } from "./wheelScroll";
 
-const wheel = (
-  overrides: Partial<Parameters<typeof verticalWheelScroll>[0]> = {},
-) => ({ ctrlKey: false, deltaMode: 0, deltaX: 0, deltaY: 0, ...overrides });
+const wheel = (overrides: Partial<WheelDelta> = {}) => ({
+  ctrlKey: false,
+  deltaMode: 0,
+  deltaX: 0,
+  deltaY: 0,
+  ...overrides,
+});
 
 describe("verticalWheelScroll", () => {
   test("scrolls pixel deltas as they are", () => {

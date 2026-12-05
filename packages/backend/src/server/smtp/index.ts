@@ -1,1 +1,1 @@
-export { createSmtpServer } from "./server";
+export { createSmtpServer, type RunningSmtpServer } from "./server";

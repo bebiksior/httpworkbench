@@ -1,5 +1,5 @@
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
-import type { Phone } from "shared";
+import type { Phone, PhoneProviderConfig } from "shared";
 import { createApp, effectScope } from "vue";
 import { afterEach, expect, test, vi } from "vitest";
 import { phonesApi } from "@/api/domains/phones";
@@ -49,8 +49,7 @@ const pending = <T>() => {
 
 test("providers, numbers and a linked number's SMS are requested at once and the numbers show before the providers load", async () => {
   route.query = { phone: "p1" };
-  const providers =
-    pending<Awaited<ReturnType<typeof phonesApi.getProviders>>>();
+  const providers = pending<PhoneProviderConfig[]>();
   const getProviders = vi
     .spyOn(phonesApi, "getProviders")
     .mockReturnValue(providers.promise);
@@ -92,8 +91,7 @@ test("a linked number's SMS fetched before the numbers load is not fetched again
 
 test("without a provider the failed numbers request is not retried or shown", async () => {
   vi.useFakeTimers();
-  const providers =
-    pending<Awaited<ReturnType<typeof phonesApi.getProviders>>>();
+  const providers = pending<PhoneProviderConfig[]>();
   vi.spyOn(phonesApi, "getProviders").mockReturnValue(providers.promise);
   const getAll = vi
     .spyOn(phonesApi, "getAll")

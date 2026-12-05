@@ -5,11 +5,11 @@ import {
   type Instance,
   type InstanceSummary,
 } from "shared";
-import type { ApiKeyAuthContext } from "../apiKeyAuth";
+import type { ApiKeyAuthContext } from "../auth/apiKeys";
 import type { InstanceServiceResult } from "../instances/validation";
 import type { ServiceResult } from "../serviceResult";
 import { dnsConfig } from "../../config";
-import { hasApiKeyScope } from "../apiKeyAuth";
+import { hasApiKeyScope } from "../auth/apiKeys";
 import { getOwnedInstanceAccess } from "../instances/service";
 import { getRemovalNoticeForInstance } from "../../storage";
 

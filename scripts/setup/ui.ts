@@ -10,6 +10,10 @@ import {
   select,
   spinner,
   text,
+  type TextOptions,
+  type PasswordOptions,
+  type ConfirmOptions,
+  type SelectOptions,
 } from "@clack/prompts";
 import * as pc from "picocolors";
 import type { CheckResult } from "./types";
@@ -26,17 +30,15 @@ export const cancelled = (message: string): never => {
 
 const unwrapPrompt = <T>(value: T | symbol): T => {
   if (isCancel(value)) {
-    cancelled(
+    return cancelled(
       "Setup paused. Re-run the wizard to continue from the same step.",
     );
   }
 
-  return value as T;
+  return value;
 };
 
-export const promptText = async (
-  options: Parameters<typeof text>[0],
-): Promise<string> => {
+export const promptText = async (options: TextOptions): Promise<string> => {
   return unwrapPrompt(
     await text({
       ...options,
@@ -46,21 +48,21 @@ export const promptText = async (
 };
 
 export const promptPassword = async (
-  options: Parameters<typeof password>[0],
+  options: PasswordOptions,
 ): Promise<string> => {
   return unwrapPrompt(await password(options));
 };
 
 export const promptConfirm = async (
-  options: Parameters<typeof confirm>[0],
+  options: ConfirmOptions,
 ): Promise<boolean> => {
   return unwrapPrompt(await confirm(options));
 };
 
 export const promptSelect = async <T extends string>(
-  options: Parameters<typeof select>[0],
+  options: SelectOptions<T>,
 ): Promise<T> => {
-  return unwrapPrompt(await select(options)) as T;
+  return unwrapPrompt(await select(options));
 };
 
 export const renderChecks = (items: CheckResult[]): string => {

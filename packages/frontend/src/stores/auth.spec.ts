@@ -1,4 +1,5 @@
 import { createPinia, setActivePinia } from "pinia";
+import { START_LOCATION } from "vue-router";
 import type { User } from "shared";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { apiClient } from "@/api/client";
@@ -7,15 +8,12 @@ import { useAuthStore } from "./auth";
 
 const user = (id: string): User => ({ id, googleId: null, createdAt: 1 });
 
-type Route = Parameters<typeof listQueryMemory.remember>[0];
-
-const route = (name: string, query: Record<string, string> = {}) =>
-  ({
-    name,
-    query,
-    hash: "",
-    meta: { remembersQuery: true },
-  }) as unknown as Route;
+const route = (name: string, query: Record<string, string> = {}) => ({
+  ...START_LOCATION,
+  name,
+  query,
+  meta: { remembersQuery: true },
+});
 
 const homeRoute = (query: Record<string, string>) => route("home", query);
 

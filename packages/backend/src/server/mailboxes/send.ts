@@ -1,13 +1,13 @@
 import {
   MAIL_SIZE_LIMIT_BYTES,
   type Mailbox,
-  type MailMessageSummary,
   type SendMailInput,
+  type SendMailResponse,
   type SendRawMailInput,
 } from "shared";
 import { mailSendingConfig, smtpConfig } from "../../config";
 import { getMailMessage } from "../../storage";
-import { createFixedWindowRateLimiter } from "../rateLimit";
+import { createFixedWindowRateLimiter } from "../rateLimit/fixedWindow";
 import { composeMessage } from "./compose";
 import { deliverMail } from "./delivery";
 import { storeSentMailMessage } from "./messages";
@@ -60,11 +60,7 @@ const replyHeaders = async (
   };
 };
 
-type SendResult = ServiceResult<{
-  message?: MailMessageSummary;
-  saved: boolean;
-  rejected: { address: string; error: string }[];
-}>;
+type SendResult = ServiceResult<SendMailResponse>;
 
 const mailboxHost = (mailbox: Mailbox) => `${mailbox.id}.${instancesDomain}`;
 

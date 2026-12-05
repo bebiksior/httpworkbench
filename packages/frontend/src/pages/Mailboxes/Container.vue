@@ -3,13 +3,13 @@ import Button from "primevue/button";
 import IconField from "primevue/iconfield";
 import InputIcon from "primevue/inputicon";
 import InputText from "primevue/inputtext";
-import Message from "primevue/message";
 import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 import { CardSkeleton } from "@/components/CardSkeleton";
 import { EmptyCard } from "@/components/EmptyCard";
 import { PageHeader } from "@/components/PageHeader";
 import { PagerFooter, usePagination } from "@/components/Pagination";
+import { RetryMessage } from "@/components/RetryMessage";
 import { useNotify } from "@/composables";
 import { useCreateMailbox, useMailboxes } from "@/queries/domains/useMailboxes";
 import { MailboxItem } from "./MailboxItem";
@@ -89,21 +89,12 @@ const createMailbox = () => {
         </div>
       </div>
 
-      <Message
+      <RetryMessage
         v-if="error"
-        severity="error"
-        :closable="false"
-        class="mb-6 flex items-center justify-between gap-4"
-      >
-        <span class="flex-1">{{ error.message }}</span>
-        <Button
-          label="Retry"
-          size="small"
-          text
-          severity="contrast"
-          @click="refetch()"
-        />
-      </Message>
+        :message="error.message"
+        class="mb-6"
+        @retry="refetch()"
+      />
 
       <div
         v-if="isLoading"

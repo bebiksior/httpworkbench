@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import Button from "primevue/button";
-import Message from "primevue/message";
 import { computed, ref } from "vue";
+import { RetryMessage } from "@/components/RetryMessage";
 import { useApiKeys } from "@/queries/domains/useApiKeys";
 import { CreateDialog } from "./components/CreateDialog";
 import { KeyTable } from "./components/KeyTable";
@@ -45,23 +45,12 @@ const activeApiKeys = computed(() => apiKeys.value ?? []);
       />
     </div>
 
-    <Message
+    <RetryMessage
       v-if="error"
-      severity="error"
-      :closable="false"
-      class="mb-6 flex items-center justify-between gap-4"
-    >
-      <span class="flex-1">{{
-        error?.message ?? "Unable to load API keys"
-      }}</span>
-      <Button
-        label="Retry"
-        size="small"
-        text
-        severity="contrast"
-        @click="refetch()"
-      />
-    </Message>
+      :message="error.message ?? 'Unable to load API keys'"
+      class="mb-6"
+      @retry="refetch()"
+    />
 
     <div v-if="isLoading" class="flex justify-center py-12">
       <i

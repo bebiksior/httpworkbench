@@ -88,8 +88,13 @@ const usableStates = new Set([
   "nonrenewableActive",
 ]);
 
+export type ProviderFetch = (
+  url: string,
+  init?: globalThis.RequestInit,
+) => Promise<Response>;
+
 export type TextverifiedOptions = {
-  fetch?: typeof fetch;
+  fetch?: ProviderFetch;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   now?: () => number;
 };

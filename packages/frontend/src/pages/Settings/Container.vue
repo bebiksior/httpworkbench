@@ -7,6 +7,7 @@ import { useEventListener, useMediaQuery } from "@vueuse/core";
 import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { useRoute, useRouter } from "vue-router";
+import { RetryMessage } from "@/components/RetryMessage";
 import type { Webhook } from "shared";
 import { useWebhooks } from "@/queries/domains/useWebhooks";
 import { useAuthStore } from "@/stores/auth";
@@ -43,13 +44,11 @@ const sections = [
   { id: "webhooks", label: "Webhooks", icon: "pi pi-send" },
   { id: "version", label: "Version", icon: "pi pi-refresh" },
 ] as const;
-type SettingsSectionId = (typeof sections)[number]["id"];
 const route = useRoute();
-const isSectionId = (value: unknown): value is SettingsSectionId =>
-  sections.some((section) => section.id === value);
-const activeSection = ref<SettingsSectionId>(
-  isSectionId(route.query.section) ? route.query.section : sections[0].id,
+const initialSection = sections.find(
+  (section) => section.id === route.query.section,
 );
+const activeSection = ref(initialSection?.id ?? sections[0].id);
 if (activeSection.value === "webhooks" && route.query.create === "1") {
   showCreateDialog.value = true;
 }
@@ -250,23 +249,12 @@ useEventListener(window, "keydown", (event) => {
             />
           </div>
 
-          <Message
+          <RetryMessage
             v-if="error"
-            severity="error"
-            :closable="false"
-            class="mb-6 flex items-center justify-between gap-4"
-          >
-            <span class="flex-1">{{
-              error?.message ?? "Unable to load webhooks"
-            }}</span>
-            <Button
-              label="Retry"
-              size="small"
-              text
-              severity="contrast"
-              @click="refetch()"
-            />
-          </Message>
+            :message="error.message ?? 'Unable to load webhooks'"
+            class="mb-6"
+            @retry="refetch()"
+          />
 
           <div v-if="isLoading" class="flex justify-center py-12">
             <i

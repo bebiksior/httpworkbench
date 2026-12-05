@@ -5,7 +5,7 @@ import {
   buildDnsInstanceAnswers,
   buildDnsResponse,
   buildDnsZoneAnswers,
-  DNS_RCODE,
+  DnsResponseCode,
 } from "./utils";
 
 describe("buildDnsZoneAnswers", () => {
@@ -160,13 +160,13 @@ describe("buildDnsResponse", () => {
             },
           ],
         },
-        code: DNS_RCODE.NXDOMAIN,
+        code: DnsResponseCode.NXDOMAIN,
       }),
     );
 
     const decoded = dnsPacket.decode(encoded);
     expect(decoded.type).toBe("response");
     expect((decoded.flags ?? 0) & dnsPacket.AUTHORITATIVE_ANSWER).toBeTruthy();
-    expect((decoded.flags ?? 0) & 0x000f).toBe(DNS_RCODE.NXDOMAIN);
+    expect((decoded.flags ?? 0) & 0x000f).toBe(DnsResponseCode.NXDOMAIN);
   });
 });

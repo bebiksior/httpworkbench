@@ -11,6 +11,7 @@ import { CardSkeleton } from "@/components/CardSkeleton";
 import { EmptyCard } from "@/components/EmptyCard";
 import { PageHeader } from "@/components/PageHeader";
 import { PagerFooter, usePagination } from "@/components/Pagination";
+import { RetryMessage } from "@/components/RetryMessage";
 import { config } from "@/config";
 import { useAuthStore } from "@/stores/auth";
 import { InstanceItem } from "./InstanceItem";
@@ -115,23 +116,12 @@ const { page, pageCount, pageSlice, rangeText, showPager, goTo } =
         </div>
       </div>
 
-      <Message
+      <RetryMessage
         v-if="error"
-        severity="error"
-        :closable="false"
-        class="mb-6 flex items-center justify-between gap-4"
-      >
-        <span class="flex-1">{{
-          error?.message ?? "Unable to load instances"
-        }}</span>
-        <Button
-          label="Retry"
-          size="small"
-          text
-          severity="contrast"
-          @click="handleRetry"
-        />
-      </Message>
+        :message="error.message ?? 'Unable to load instances'"
+        class="mb-6"
+        @retry="handleRetry"
+      />
 
       <div
         v-if="isLoading"

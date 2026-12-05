@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { closeDb, initDb } from "../db";
+import {
+  createTestDatabase,
+  removeTestDatabase,
+} from "../../test/testDatabase";
 import {
   addMailbox,
   getMailboxSummariesByOwner,
@@ -46,8 +46,7 @@ const message = (
 
 describe("mailbox repository", () => {
   beforeEach(() => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-mailboxes-"));
-    initDb({ dataDir, reset: true });
+    dataDir = createTestDatabase("mailboxes");
     addMailbox({
       id: "mbx00001",
       ownerId: "user-1",
@@ -57,8 +56,7 @@ describe("mailbox repository", () => {
   });
 
   afterEach(() => {
-    closeDb();
-    rmSync(dataDir, { recursive: true, force: true });
+    removeTestDatabase(dataDir);
   });
 
   test("counts unread inbox messages in summaries", () => {

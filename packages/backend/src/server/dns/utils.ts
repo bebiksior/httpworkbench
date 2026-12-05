@@ -6,14 +6,12 @@ import {
   type InstanceNameResolution,
 } from "../nameResolution";
 
-const DNS_RESPONSE_CODES = {
-  NOERROR: 0,
-  FORMERR: 1,
-  SERVFAIL: 2,
-  NXDOMAIN: 3,
-  NOTIMP: 4,
-  REFUSED: 5,
-} as const;
+export enum DnsResponseCode {
+  NOERROR = 0,
+  FORMERR = 1,
+  NXDOMAIN = 3,
+  REFUSED = 5,
+}
 
 const defaultDnsRefreshSeconds = 3600;
 const defaultDnsRetrySeconds = 600;
@@ -32,7 +30,7 @@ export type DnsRuntimeConfig = {
 
 type DnsResponseOptions = {
   request: Packet;
-  code: (typeof DNS_RESPONSE_CODES)[keyof typeof DNS_RESPONSE_CODES];
+  code: DnsResponseCode;
   answers?: Answer[];
   authorities?: Answer[];
 };
@@ -65,7 +63,7 @@ export const parseInstanceIdFromDnsName = (
 
 export const formatDnsLogSummary = (params: {
   question: DnsQuestion;
-  transport: "udp" | "tcp";
+  transport: DnsTransport;
   instancesDomain: string;
 }): string => {
   const recordClass = params.question.class ?? "IN";
@@ -242,7 +240,7 @@ const buildDnsFormerrResponseFromPayload = (
     flags:
       dnsPacket.AUTHORITATIVE_ANSWER |
       (flags & dnsPacket.RECURSION_DESIRED) |
-      DNS_RESPONSE_CODES.FORMERR,
+      DnsResponseCode.FORMERR,
     questions: [],
     answers: [],
     authorities: [],
@@ -283,5 +281,3 @@ export const decodeDnsQuery = (
     };
   }
 };
-
-export const DNS_RCODE = DNS_RESPONSE_CODES;

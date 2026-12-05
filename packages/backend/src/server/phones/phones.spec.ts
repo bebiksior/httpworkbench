@@ -1,3 +1,4 @@
+import { mockFetch } from "../../test/mockFetch";
 import {
   afterAll,
   afterEach,
@@ -5,6 +6,7 @@ import {
   beforeEach,
   describe,
   expect,
+  mock,
   test,
 } from "bun:test";
 import {
@@ -43,7 +45,6 @@ type FakeAccount = {
 };
 
 const accounts = new Map<string, FakeAccount>();
-const realFetch = globalThis.fetch;
 
 const page = (data: unknown[]) => ({
   data,
@@ -118,7 +119,7 @@ const [
 ] = await Promise.all([
   import("../../storage"),
   import("../auth"),
-  import("../apiKeyAuth"),
+  import("../auth/apiKeys"),
   import("../api/phones"),
   import("./service"),
   import("./providerConfig"),
@@ -194,17 +195,13 @@ describe("phones", () => {
   let bob: FakeAccount;
 
   beforeAll(() => {
-    globalThis.fetch = (async (
-      input: string | URL,
-      init?: ConstructorParameters<typeof Request>[1],
-    ) =>
-      fakeTextverified(
-        new Request(input.toString(), init),
-      )) as unknown as typeof fetch;
+    mockFetch((input, init) =>
+      fakeTextverified(new Request(input.toString(), init)),
+    );
   });
 
   afterAll(async () => {
-    globalThis.fetch = realFetch;
+    mock.restore();
     await closeMcpHandler();
   });
 

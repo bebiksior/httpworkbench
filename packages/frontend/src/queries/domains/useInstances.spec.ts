@@ -1,6 +1,6 @@
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { createPinia } from "pinia";
-import { createRenderer, defineComponent } from "vue";
+import { mountComposable } from "@/test/mountComposable";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { InstanceSummary } from "shared";
 import { instancesApi } from "@/api/domains/instances";
@@ -36,19 +36,6 @@ describe("loadGuestInstanceSummaries", () => {
   });
 });
 
-const renderer = createRenderer<Record<string, never>, Record<string, never>>({
-  patchProp: () => undefined,
-  insert: () => undefined,
-  remove: () => undefined,
-  createElement: () => ({}),
-  createText: () => ({}),
-  createComment: () => ({}),
-  setText: () => undefined,
-  setElementText: () => undefined,
-  parentNode: () => null,
-  nextSibling: () => null,
-});
-
 const summary = (id: string): InstanceSummary => ({
   id,
   ownerId: "owner",
@@ -62,23 +49,18 @@ const mountDelete = () => {
   const queryClient = new QueryClient();
   const listKey = instanceListQueryKey(false);
   queryClient.setQueryData(listKey, [summary("a"), summary("b")]);
-  let mutation: ReturnType<typeof useDeleteInstance> | undefined;
-  const app = renderer.createApp(
-    defineComponent({
-      setup() {
-        mutation = useDeleteInstance();
-        return () => null;
-      },
-    }),
+  const { app, result: mutation } = mountComposable(
+    useDeleteInstance,
+    (app) => {
+      app.use(createPinia());
+      app.use(VueQueryPlugin, { queryClient });
+    },
   );
-  app.use(createPinia());
-  app.use(VueQueryPlugin, { queryClient });
-  app.mount({});
   const ids = () =>
     queryClient
       .getQueryData<InstanceSummary[]>(listKey)
       ?.map((instance) => instance.id);
-  return { app, ids, mutation: () => mutation };
+  return { app, ids, mutation };
 };
 
 describe("useDeleteInstance", () => {
@@ -96,7 +78,7 @@ describe("useDeleteInstance", () => {
     );
     const { app, ids, mutation } = mountDelete();
 
-    const pending = mutation()?.mutateAsync("a");
+    const pending = mutation.mutateAsync("a");
     await vi.waitFor(() => expect(finishDelete).toBeDefined());
     expect(ids()).toEqual(["b"]);
 
@@ -109,7 +91,7 @@ describe("useDeleteInstance", () => {
     vi.spyOn(instancesApi, "delete").mockRejectedValue(new Error("nope"));
     const { app, ids, mutation } = mountDelete();
 
-    await expect(mutation()?.mutateAsync("a")).rejects.toThrow("nope");
+    await expect(mutation.mutateAsync("a")).rejects.toThrow("nope");
     expect(ids()).toEqual(["a", "b"]);
     app.unmount();
   });

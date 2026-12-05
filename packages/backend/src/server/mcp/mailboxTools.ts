@@ -3,7 +3,8 @@ import {
   MailboxLocalPartSchema,
   SendMailSchema,
   SendRawMailSchema,
-  type MailboxSummary,
+  type Mailbox,
+  type SendMailResponse,
 } from "shared";
 import * as z from "zod/v4";
 import { instancePolicies, mailSendingConfig, smtpConfig } from "../../config";
@@ -34,12 +35,7 @@ const hourMs = 60 * 60 * 1000;
 const dayMs = 24 * hourMs;
 const maxTtlDays = Math.floor(instancePolicies.maxTtlMs / dayMs);
 
-const serializeMailbox = (
-  mailbox: Pick<
-    MailboxSummary,
-    "id" | "address" | "label" | "createdAt" | "expiresAt" | "locked" | "public"
-  >,
-) => ({
+const serializeMailbox = (mailbox: Mailbox) => ({
   id: mailbox.id,
   address: mailbox.address,
   label: mailbox.label,
@@ -49,9 +45,7 @@ const serializeMailbox = (
   public: mailbox.public,
 });
 
-const mailboxResult = <T extends Parameters<typeof serializeMailbox>[0]>(
-  result: ServiceResult<T>,
-) =>
+const mailboxResult = (result: ServiceResult<Mailbox>) =>
   serviceToolResult(result, (mailbox) => ({
     mailbox: serializeMailbox(mailbox),
   }));
@@ -72,13 +66,7 @@ const selfHostedExtendInputSchema = z.object({
     .describe("Keep the mailbox until it is deleted."),
 });
 
-const sendToolResult = (
-  result: ServiceResult<{
-    message?: { id: string };
-    saved: boolean;
-    rejected: { address: string; error: string }[];
-  }>,
-) =>
+const sendToolResult = (result: ServiceResult<SendMailResponse>) =>
   serviceToolResult(result, ({ message, saved, rejected }) => ({
     ...(message === undefined ? {} : { messageId: message.id }),
     saved,

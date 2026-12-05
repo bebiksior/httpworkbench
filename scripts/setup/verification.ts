@@ -1,10 +1,7 @@
 import { Resolver } from "node:dns/promises";
+import { normalizeDnsName } from "shared";
 import { isValidIpv4 } from "./config";
 import type { CheckResult, SetupConfig, VerificationResult } from "./types";
-
-const normalizeName = (value: string): string => {
-  return value.trim().replace(/\.+$/, "").toLowerCase();
-};
 
 const resolveWithFallback = async <T>(
   callback: (resolver: Resolver) => Promise<T>,
@@ -40,7 +37,7 @@ const resolveNsRecords = async (
     (resolver) => resolver.resolveNs(hostname),
     servers,
   );
-  return (result ?? []).map((value) => normalizeName(value));
+  return (result ?? []).map(normalizeDnsName);
 };
 
 const resolveSoaRecord = async (
@@ -56,7 +53,7 @@ const resolveSoaRecord = async (
     return undefined;
   }
 
-  return `${normalizeName(result.nsname)} / ${normalizeName(result.hostmaster)}`;
+  return `${normalizeDnsName(result.nsname)} / ${normalizeDnsName(result.hostmaster)}`;
 };
 
 export const detectPublicServerIp = async (): Promise<string | undefined> => {
@@ -140,7 +137,7 @@ const buildDnsDelegationResult = (params: {
   delegatedNameservers: string[];
 }): VerificationResult => {
   const { config, ns1Records, ns2Records, delegatedNameservers } = params;
-  const expectedNameservers = config.dnsNameservers.map(normalizeName);
+  const expectedNameservers = config.dnsNameservers.map(normalizeDnsName);
 
   return buildVerificationResult([
     {
@@ -247,7 +244,7 @@ export const buildDnsServiceResult = (params: {
   publicSoa?: string;
 }): VerificationResult => {
   const { config, directSoa, directNs, publicSoa } = params;
-  const expectedNameservers = config.dnsNameservers.map(normalizeName);
+  const expectedNameservers = config.dnsNameservers.map(normalizeDnsName);
 
   return buildVerificationResult([
     {

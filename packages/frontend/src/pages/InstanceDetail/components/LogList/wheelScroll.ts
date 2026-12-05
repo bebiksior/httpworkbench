@@ -1,6 +1,6 @@
 const LINE_HEIGHT_PX = 16;
 
-type WheelDelta = Pick<
+export type WheelDelta = Pick<
   WheelEvent,
   "ctrlKey" | "deltaMode" | "deltaX" | "deltaY"
 >;

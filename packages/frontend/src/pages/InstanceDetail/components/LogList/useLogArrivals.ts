@@ -11,7 +11,7 @@ export const useLogArrivals = (
 ) => {
   const freshIds = shallowRef(new Set<string>());
   const isAwayFromTop = ref(false);
-  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const timers = new Set<number>();
 
   const highlight = (ids: string[]) => {
     if (ids.length === 0) {

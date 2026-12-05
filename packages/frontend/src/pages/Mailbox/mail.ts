@@ -1,9 +1,9 @@
 import dayjs from "dayjs";
 import {
-  MAIL_RECIPIENT_PATTERN,
   MAIL_SIZE_LIMIT_BYTES,
   MAX_MAIL_ATTACHMENTS,
   MAX_MAIL_RECIPIENTS,
+  MailRecipientSchema,
   type EmailAddress,
   type MailMessage,
   type MailMessageSummary,
@@ -97,7 +97,8 @@ export const recipientsError = (recipients: string[]) => {
   }
   const invalid = recipients.filter(
     (recipient) =>
-      recipient.length > 254 || !MAIL_RECIPIENT_PATTERN.test(recipient),
+      recipient.trim() !== recipient ||
+      !MailRecipientSchema.safeParse(recipient).success,
   );
   if (invalid.length === 0) {
     return undefined;

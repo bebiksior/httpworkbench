@@ -11,8 +11,8 @@ defineEmits<{
 const mcpEndpoint = getMcpEndpoint();
 const endpointCopied = ref(false);
 const configCopied = ref(false);
-let copyResetHandle: ReturnType<typeof setTimeout> | undefined;
-let configCopyResetHandle: ReturnType<typeof setTimeout> | undefined;
+let copyResetHandle: number | undefined;
+let configCopyResetHandle: number | undefined;
 
 const mcpConfigExample = JSON.stringify(
   {

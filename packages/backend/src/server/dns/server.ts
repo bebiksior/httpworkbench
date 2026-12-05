@@ -4,8 +4,9 @@ import type { Packet } from "dns-packet";
 import type { Log } from "shared";
 import { dnsConfig, type DnsConfig } from "../../config";
 import { matchInstanceZone } from "../nameResolution";
-import { createBoundedProtocolRateLimiter } from "../protocolRateLimit";
-import { recordLog, type LogRecorder } from "../utils";
+import { createBoundedProtocolRateLimiter } from "../rateLimit/boundedProtocol";
+import { recordLog, type LogRecorder } from "../instances/recordLog";
+import { closeSocketServer, getBoundPort, listenTcp } from "../socketServer";
 import {
   buildDnsAcmeChallengeAnswers,
   buildDnsCnameAnswers,
@@ -13,7 +14,7 @@ import {
   buildDnsResponse,
   buildDnsZoneAnswers,
   decodeDnsQuery,
-  DNS_RCODE,
+  DnsResponseCode,
   encodeTcpResponse,
   encodeUdpResponse,
   formatDnsLogSummary,
@@ -158,7 +159,7 @@ export const handleDnsRequest = async ({
     if (question === undefined) {
       const response = buildDnsResponse({
         request,
-        code: DNS_RCODE.FORMERR,
+        code: DnsResponseCode.FORMERR,
       });
 
       return encodeDnsResponse(transport, response);
@@ -167,7 +168,7 @@ export const handleDnsRequest = async ({
     if (matchesInstancesAcmeChallenge(question, config)) {
       const response = buildDnsResponse({
         request,
-        code: DNS_RCODE.NOERROR,
+        code: DnsResponseCode.NOERROR,
         answers: buildDnsAcmeChallengeAnswers(question, config).answers,
       });
 
@@ -178,7 +179,7 @@ export const handleDnsRequest = async ({
     if (cnameTarget !== undefined) {
       const response = buildDnsResponse({
         request,
-        code: DNS_RCODE.NOERROR,
+        code: DnsResponseCode.NOERROR,
         answers: buildDnsCnameAnswers(question, cnameTarget).answers,
       });
 
@@ -194,7 +195,7 @@ export const handleDnsRequest = async ({
       case "zone": {
         const response = buildDnsResponse({
           request,
-          code: DNS_RCODE.NOERROR,
+          code: DnsResponseCode.NOERROR,
           answers: buildDnsZoneAnswers(question, {
             ...config,
             instancesDomain: zone ?? config.instancesDomain,
@@ -206,7 +207,7 @@ export const handleDnsRequest = async ({
       case "out_of_zone": {
         const response = buildDnsResponse({
           request,
-          code: DNS_RCODE.REFUSED,
+          code: DnsResponseCode.REFUSED,
         });
 
         return encodeDnsResponse(transport, response);
@@ -214,7 +215,7 @@ export const handleDnsRequest = async ({
       case "missing_instance": {
         const response = buildDnsResponse({
           request,
-          code: DNS_RCODE.FORMERR,
+          code: DnsResponseCode.FORMERR,
         });
 
         return encodeDnsResponse(transport, response);
@@ -229,7 +230,7 @@ export const handleDnsRequest = async ({
         if (!hostExists) {
           const response = buildDnsResponse({
             request,
-            code: DNS_RCODE.NXDOMAIN,
+            code: DnsResponseCode.NXDOMAIN,
           });
 
           return encodeDnsResponse(transport, response);
@@ -237,7 +238,7 @@ export const handleDnsRequest = async ({
 
         const response = buildDnsResponse({
           request,
-          code: DNS_RCODE.NOERROR,
+          code: DnsResponseCode.NOERROR,
           answers: buildDnsInstanceAnswers(question, config).answers,
         });
 
@@ -283,45 +284,12 @@ export const handleDnsRequest = async ({
   }
 };
 
-const waitForListening = async (
-  udpServer: UdpSocket,
-  tcpServer: TcpServer,
-  port: number,
-) => {
-  await Promise.all([
-    new Promise<void>((resolve, reject) => {
-      udpServer.once("listening", resolve);
-      udpServer.once("error", reject);
-      udpServer.bind(port, "0.0.0.0");
-    }),
-    new Promise<void>((resolve, reject) => {
-      tcpServer.once("listening", resolve);
-      tcpServer.once("error", reject);
-      tcpServer.listen(port, "0.0.0.0");
-    }),
-  ]);
-};
-
-const closeServer = async (server: TcpServer | UdpSocket): Promise<void> => {
-  await new Promise<void>((resolve, reject) => {
-    server.close((error?: Error) => {
-      if (error !== undefined) {
-        reject(error);
-        return;
-      }
-      resolve();
-    });
+const bindUdp = (server: UdpSocket, port: number): Promise<void> =>
+  new Promise((resolve, reject) => {
+    server.once("listening", resolve);
+    server.once("error", reject);
+    server.bind(port, "0.0.0.0");
   });
-};
-
-const getBoundPort = (server: TcpServer | UdpSocket): number => {
-  const addressInfo = server.address();
-  if (addressInfo === null || typeof addressInfo === "string") {
-    throw new Error("Failed to determine bound DNS port");
-  }
-
-  return addressInfo.port;
-};
 
 const createTcpServer = (
   config: DnsRuntimeConfig,
@@ -463,10 +431,13 @@ export const createDnsServer = async ({
   const udpServer = createUdpServer(runtimeConfig, deps);
   const tcpServer = createTcpServer(runtimeConfig, deps);
 
-  await waitForListening(udpServer, tcpServer, runtimeConfig.dnsPort);
+  await Promise.all([
+    bindUdp(udpServer, runtimeConfig.dnsPort),
+    listenTcp(tcpServer, runtimeConfig.dnsPort),
+  ]);
 
-  const udpPort = getBoundPort(udpServer);
-  const tcpPort = getBoundPort(tcpServer);
+  const udpPort = getBoundPort(udpServer, "DNS");
+  const tcpPort = getBoundPort(tcpServer, "DNS");
 
   console.log(
     `DNS server running on port ${udpPort} (UDP) and ${tcpPort} (TCP) for ${runtimeConfig.instancesDomain}`,
@@ -476,7 +447,10 @@ export const createDnsServer = async ({
     udpPort,
     tcpPort,
     stop: async () => {
-      await Promise.all([closeServer(udpServer), closeServer(tcpServer)]);
+      await Promise.all([
+        closeSocketServer(udpServer),
+        closeSocketServer(tcpServer),
+      ]);
     },
   };
 };

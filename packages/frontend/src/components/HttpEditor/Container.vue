@@ -8,7 +8,7 @@ import { basicSetup } from "codemirror";
 import { computed, onBeforeUnmount, onMounted, ref, toRefs, watch } from "vue";
 import { useThemeStore } from "@/stores/theme";
 import { getEditorLanguageExtension, type EditorSyntax } from "./language";
-import { httpEditorExtensions } from "./extensions";
+import { httpHintExtensions } from "./extensions/hints";
 import { disableGrammarlyExtension } from "./extensions/disableGrammarly";
 import { readonlyEditorExtensions } from "./extensions/readonly";
 import { createSaveKeymap } from "./extensions/saveKeymap";
@@ -72,7 +72,7 @@ const extensions = computed(() => {
   if (readonly.value) {
     exts.push(...readonlyEditorExtensions);
   } else {
-    exts.push(...httpEditorExtensions, saveKeymap);
+    exts.push(...httpHintExtensions, saveKeymap);
   }
   return exts;
 });

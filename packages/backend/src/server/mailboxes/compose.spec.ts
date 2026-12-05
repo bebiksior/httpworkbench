@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { composeMessage } from "./compose";
+import { composeMessage, type ComposeInput } from "./compose";
 import {
   buildPreview,
   extractCode,
@@ -129,7 +129,7 @@ describe("composeMessage attachments", () => {
 });
 
 describe("composeMessage header limits", () => {
-  const compose = (overrides: Partial<Parameters<typeof composeMessage>[0]>) =>
+  const compose = (overrides: Partial<ComposeInput>) =>
     composeMessage({
       from: "inbox@abc.instances.example.com",
       to: ["a@example.org"],

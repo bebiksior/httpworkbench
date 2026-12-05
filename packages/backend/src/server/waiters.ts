@@ -10,7 +10,7 @@ export const createKeyedWaiters = () => {
 
     let settled = false;
     const { promise, resolve } = Promise.withResolvers<void>();
-    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let timeout: globalThis.Timer | undefined;
 
     const settle = () => {
       if (settled) {

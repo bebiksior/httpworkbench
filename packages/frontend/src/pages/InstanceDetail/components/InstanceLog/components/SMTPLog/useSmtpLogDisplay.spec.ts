@@ -2,11 +2,8 @@ import { setSSRHandler } from "@vueuse/core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { nextTick, ref } from "vue";
 
-let useSmtpLogDisplay: typeof import("./useSmtpLogDisplay").useSmtpLogDisplay;
-
-beforeEach(async () => {
+beforeEach(() => {
   vi.resetModules();
-  ({ useSmtpLogDisplay } = await import("./useSmtpLogDisplay"));
 });
 
 afterEach(() => {
@@ -27,7 +24,8 @@ const qp = (body: string) =>
   `CLIENT: 198.51.100.10\n\nContent-Transfer-Encoding: quoted-printable\r\n\r\n${body}`;
 
 describe("useSmtpLogDisplay", () => {
-  test("keeps the original source in HTML and Raw modes and decodes it in Decoded mode", () => {
+  test("keeps the original source in HTML and Raw modes and decodes it in Decoded mode", async () => {
+    const { useSmtpLogDisplay } = await import("./useSmtpLogDisplay");
     const raw = qp("hello=20world");
     const display = useSmtpLogDisplay(ref(raw));
 
@@ -42,7 +40,8 @@ describe("useSmtpLogDisplay", () => {
     expect(display.displayedRaw.value).toBe(raw);
   });
 
-  test("shares the chosen mode across log rows", () => {
+  test("shares the chosen mode across log rows", async () => {
+    const { useSmtpLogDisplay } = await import("./useSmtpLogDisplay");
     const first = useSmtpLogDisplay(ref(qp("first")));
     const second = useSmtpLogDisplay(ref(qp("second")));
 
@@ -52,7 +51,6 @@ describe("useSmtpLogDisplay", () => {
   });
 
   test("reads the stored preference once for all log rows", async () => {
-    vi.resetModules();
     const { getItem } = useStorage("decoded");
     const display = await import("./useSmtpLogDisplay");
     await nextTick();
@@ -70,7 +68,6 @@ describe("useSmtpLogDisplay", () => {
   });
 
   test("falls back to HTML for an unknown stored preference", async () => {
-    vi.resetModules();
     useStorage("pdf");
     const display = await import("./useSmtpLogDisplay");
 
@@ -80,7 +77,6 @@ describe("useSmtpLogDisplay", () => {
   });
 
   test("stores the chosen mode", async () => {
-    vi.resetModules();
     const { setItem } = useStorage(null);
     const display = await import("./useSmtpLogDisplay");
 
@@ -93,7 +89,8 @@ describe("useSmtpLogDisplay", () => {
     );
   });
 
-  test("updates displayed content when the log changes", () => {
+  test("updates displayed content when the log changes", async () => {
+    const { useSmtpLogDisplay } = await import("./useSmtpLogDisplay");
     const raw = ref(qp("hello=20world"));
     const display = useSmtpLogDisplay(raw);
 
@@ -104,7 +101,6 @@ describe("useSmtpLogDisplay", () => {
   });
 
   test("loads cleanly when browser localStorage access throws", async () => {
-    vi.resetModules();
     setSSRHandler("getDefaultStorage", () => {
       throw new Error("SecurityError: storage blocked");
     });

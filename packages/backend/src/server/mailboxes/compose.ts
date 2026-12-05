@@ -1,3 +1,5 @@
+import type { MailAttachmentInput } from "shared";
+
 const encoder = new TextEncoder();
 const maxEncodedWordBytes = 45;
 const maxHeaderLineBytes = 998;
@@ -135,13 +137,7 @@ const filenameParameters = (filename: string) => {
       };
 };
 
-type ComposeAttachment = {
-  filename: string;
-  contentType?: string;
-  content: string;
-};
-
-const attachmentPart = (attachment: ComposeAttachment) => {
+const attachmentPart = (attachment: MailAttachmentInput) => {
   const { name, filename } = filenameParameters(attachment.filename);
   return [
     header(
@@ -172,7 +168,7 @@ export type ComposeInput = {
   subject: string;
   text: string;
   html?: string;
-  attachments?: ComposeAttachment[];
+  attachments?: MailAttachmentInput[];
   messageId: string;
   date: Date;
   inReplyTo?: string;

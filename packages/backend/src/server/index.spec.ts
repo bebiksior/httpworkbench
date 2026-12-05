@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { AnyElysia } from "elysia";
 import { INSTANCE_RAW_LIMIT_BYTES } from "shared";
 import { addUser, closeDb, initDb } from "../storage";
 
@@ -14,7 +15,7 @@ const { issueAuthToken } = await import("./auth");
 const { buildApiServer } = await import("./index");
 
 let dataDir = "";
-let apiServer: ReturnType<typeof buildApiServer> | undefined;
+let apiServer: AnyElysia | undefined;
 
 describe("API server transport limits", () => {
   beforeEach(() => {

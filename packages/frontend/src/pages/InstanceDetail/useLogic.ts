@@ -10,7 +10,7 @@ import { useAuthStore } from "@/stores/auth";
 import { useGuestInstancesStore } from "@/stores/guestInstances";
 import { useInstanceDetailPreferencesStore } from "@/stores/instanceDetailPreferences";
 import { isPresent } from "@/utils/types";
-import { useInstanceLogStream } from "./useInstanceLogStream";
+import { useInstanceLogStream } from "./logStream/useInstanceLogStream";
 
 const OLDER_LOGS_PAGE_SIZE = 100;
 

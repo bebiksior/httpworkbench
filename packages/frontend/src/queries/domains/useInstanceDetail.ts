@@ -9,7 +9,7 @@ import type { Instance, InstanceDetailResponse, InstanceSummary } from "shared";
 import { guestInstancesApi } from "@/api/domains/guestInstances";
 import { instancesApi } from "@/api/domains/instances";
 import { NotFoundError } from "@/api/errors";
-import { queryKeys } from "@/queries/keys";
+import { instanceListQueries, queryKeys } from "@/queries/keys";
 import { useAuthStore } from "@/stores/auth";
 import { useGuestInstancesStore } from "@/stores/guestInstances";
 
@@ -19,9 +19,7 @@ const INSTANCE_DETAIL_STALE_TIME_MS = 10_000;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
-const isCacheInstance = (
-  value: unknown,
-): value is InstanceDetailResponse["instance"] => {
+const isCacheInstance = (value: unknown): value is Instance => {
   return (
     isRecord(value) &&
     typeof value.id === "string" &&
@@ -40,10 +38,6 @@ const isInstanceDetailQueryKey = (queryKey: readonly unknown[], id: string) =>
   queryKey[0] === queryKeys.instances.all[0] &&
   queryKey[1] === id &&
   INSTANCE_QUERY_SCOPE.has(String(queryKey[2]));
-
-const isInstanceListQueryKey = (queryKey: readonly unknown[]) =>
-  queryKey[0] === queryKeys.instances.all[0] &&
-  (queryKey[1] === "guest" || queryKey[1] === "user");
 
 const getCachedInstanceDetail = (
   queryClient: QueryClient,
@@ -69,15 +63,11 @@ const getCachedInstanceSummary = (
   queryClient: QueryClient,
   id: string,
 ): InstanceSummary | undefined => {
-  const cachedQueries = queryClient.getQueriesData<InstanceSummary[]>({
-    queryKey: queryKeys.instances.all,
-  });
+  const cachedQueries =
+    queryClient.getQueriesData<InstanceSummary[]>(instanceListQueries);
 
-  for (const [queryKey, instances] of cachedQueries) {
-    if (!isInstanceListQueryKey(queryKey) || instances === undefined) {
-      continue;
-    }
-    const instance = instances.find((candidate) => candidate.id === id);
+  for (const [, instances] of cachedQueries) {
+    const instance = instances?.find((candidate) => candidate.id === id);
     if (instance !== undefined) {
       return instance;
     }

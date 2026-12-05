@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import type { ProviderPhone } from "./provider";
+import type { ProviderInstance } from "./registry";
 import type { PhoneProviderRecord } from "../../storage";
 
 process.env.JWT_SECRET = "phones-registry-test-secret";
@@ -7,7 +9,7 @@ process.env.CREDENTIALS_ENCRYPTION_KEY = Buffer.alloc(32, 9).toString("base64");
 const [
   { fetchPhones, cachedPhones, readCredentials, secretContext },
   { secretBox },
-] = await Promise.all([import("./registry"), import("../secretBox")]);
+] = await Promise.all([import("./registry"), import("./secretBox")]);
 
 const record: PhoneProviderRecord = {
   userId: "alice",
@@ -23,11 +25,9 @@ const phone = (id: string) => ({
   alwaysOn: true,
 });
 
-const instanceWith = (
-  listPhones: () => Promise<ReturnType<typeof phone>[]>,
-) => {
+const instanceWith = (listPhones: () => Promise<ProviderPhone[]>) => {
   let calls = 0;
-  const instance: Parameters<typeof fetchPhones>[1] = {
+  const instance: ProviderInstance = {
     sealed: "",
     provider: {
       capabilities: { wake: false },
@@ -44,7 +44,7 @@ const instanceWith = (
 
 describe("fetchPhones", () => {
   test("shares one upstream request between concurrent callers", async () => {
-    const upstream = Promise.withResolvers<ReturnType<typeof phone>[]>();
+    const upstream = Promise.withResolvers<ProviderPhone[]>();
     const { instance, calls } = instanceWith(() => upstream.promise);
 
     const first = fetchPhones(record, instance);
@@ -60,7 +60,7 @@ describe("fetchPhones", () => {
   });
 
   test("stops only the waiting caller that aborts", async () => {
-    const upstream = Promise.withResolvers<ReturnType<typeof phone>[]>();
+    const upstream = Promise.withResolvers<ProviderPhone[]>();
     const { instance } = instanceWith(() => upstream.promise);
     const controller = new AbortController();
 
@@ -75,7 +75,7 @@ describe("fetchPhones", () => {
 
   test("rejects at once for a caller whose signal already aborted", async () => {
     const { instance } = instanceWith(
-      () => new Promise<ReturnType<typeof phone>[]>(() => undefined),
+      () => new Promise<ProviderPhone[]>(() => undefined),
     );
 
     await expect(

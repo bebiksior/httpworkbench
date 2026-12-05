@@ -11,12 +11,13 @@ import {
   setPhoneProvider,
   type PhoneProviderRecord,
 } from "../../storage";
-import { credentialsKeyEnv, secretBox } from "../secretBox";
+import { credentialsKeyEnv, secretBox } from "./secretBox";
 import { fail, type ServiceResult } from "../serviceResult";
-import { attempt, PhoneProviderError } from "./provider";
+import { attempt } from "./provider";
 import {
   cacheInstance,
   createProvider,
+  createStoredProvider,
   findRecord,
   forgetInstance,
   readCredentials,
@@ -112,14 +113,7 @@ export const testPhoneProvider = async (
     return fail("Phone provider not configured", 404);
   }
   return attempt(async () => {
-    const credentials = readCredentials(record);
-    if (credentials === undefined) {
-      throw new PhoneProviderError(
-        `Stored ${phoneProviders[record.provider].name} credentials can no longer be decrypted. Save them again in Settings → Phones.`,
-        409,
-      );
-    }
-    const provider = createProvider[record.provider](credentials);
+    const provider = createStoredProvider(record);
     const phones = (await provider.listPhones()).map((phone) => ({
       ...phone,
       provider: record.provider,

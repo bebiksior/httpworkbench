@@ -1,14 +1,15 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { LogTypeSchema, type LogType } from "shared";
 import * as z from "zod/v4";
 import { clearLogsForInstance, getLogsForInstancePage } from "../../storage";
-import type { ApiKeyAuthContext } from "../apiKeyAuth";
+import type { ApiKeyAuthContext } from "../auth/apiKeys";
 import { waitForInstanceLog } from "../instances/logStream";
 import {
   clampLogLimit,
   decodeLogsCursor,
   encodeLogsCursor,
   MAX_LOG_LIMIT,
-} from "../utils";
+} from "../pagination/logPagination";
 import {
   getAuthContext,
   jsonToolResult,
@@ -23,7 +24,7 @@ const readLogsPage = (input: {
   instanceId: string;
   limit?: number;
   cursor?: string;
-  type?: "http" | "dns" | "smtp";
+  type?: LogType;
   sinceTimestamp?: number;
 }) => {
   requireOwnedInstance(input.instanceId, input.auth);
@@ -57,7 +58,7 @@ const logsInputSchema = z.object({
   instanceId: z.string().min(1),
   limit: z.number().int().min(1).max(MAX_LOG_LIMIT).optional(),
   cursor: z.string().optional(),
-  type: z.enum(["http", "dns", "smtp"]).optional(),
+  type: LogTypeSchema.optional(),
   sinceTimestamp: z.number().optional(),
 });
 

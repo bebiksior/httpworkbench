@@ -1,7 +1,7 @@
-import type { Log } from "shared";
+import type { Log, LogType } from "shared";
 import { LogSchema } from "shared";
 import { and, asc, desc, eq, gt, gte, lt, sql } from "drizzle-orm";
-import { getDb, preparedStatement } from "../db";
+import { getDb, preparedStatement, type DbTransaction } from "../db";
 import {
   flushDiscordNotificationQueue,
   queueDiscordNotification,
@@ -56,11 +56,7 @@ const insertLogStatement = preparedStatement((db) =>
     .prepare(),
 );
 
-type LogTransaction = Parameters<
-  typeof recordRequestAndMaybeTombstoneInTransaction
->[0];
-
-const recordLogInTransaction = (tx: LogTransaction, log: Log): boolean => {
+const recordLogInTransaction = (tx: DbTransaction, log: Log): boolean => {
   const outcome = recordRequestAndMaybeTombstoneInTransaction(
     tx,
     log.instanceId,
@@ -144,17 +140,19 @@ export async function flushPendingWebhookNotifications(): Promise<void> {
   await flushDiscordNotificationQueue();
 }
 
+const logColumns = {
+  id: logs.id,
+  instanceId: logs.instanceId,
+  type: logs.type,
+  timestamp: logs.timestamp,
+  address: logs.address,
+  raw: logs.raw,
+  route: logs.route,
+};
+
 export function getLogsForInstance(instanceId: string): Log[] {
   return getDb()
-    .select({
-      id: logs.id,
-      instanceId: logs.instanceId,
-      type: logs.type,
-      timestamp: logs.timestamp,
-      address: logs.address,
-      raw: logs.raw,
-      route: logs.route,
-    })
+    .select(logColumns)
     .from(logs)
     .where(eq(logs.instanceId, instanceId))
     .orderBy(asc(logs.seq))
@@ -173,7 +171,7 @@ type GetRecentLogsPageInput = {
   instanceId: string;
   limit: number;
   before?: LogsPageCursor;
-  type?: Log["type"];
+  type?: LogType;
 };
 
 type RecentLogsPage = {
@@ -192,16 +190,7 @@ export function getRecentLogsForInstancePage(
     filters.push(eq(logs.type, input.type));
   }
   const rows = getDb()
-    .select({
-      seq: logs.seq,
-      id: logs.id,
-      instanceId: logs.instanceId,
-      type: logs.type,
-      timestamp: logs.timestamp,
-      address: logs.address,
-      raw: logs.raw,
-      route: logs.route,
-    })
+    .select({ seq: logs.seq, ...logColumns })
     .from(logs)
     .where(and(...filters))
     .orderBy(desc(logs.seq))
@@ -227,7 +216,7 @@ type GetLogsPageInput = {
   instanceId: string;
   limit: number;
   cursor?: LogsPageCursor;
-  type?: Log["type"];
+  type?: LogType;
   sinceTimestamp?: number;
 };
 
@@ -250,16 +239,7 @@ export function getLogsForInstancePage(input: GetLogsPageInput): LogsPage {
   }
 
   const rows = getDb()
-    .select({
-      seq: logs.seq,
-      id: logs.id,
-      instanceId: logs.instanceId,
-      type: logs.type,
-      timestamp: logs.timestamp,
-      address: logs.address,
-      raw: logs.raw,
-      route: logs.route,
-    })
+    .select({ seq: logs.seq, ...logColumns })
     .from(logs)
     .where(and(...filters))
     .orderBy(asc(logs.seq))
