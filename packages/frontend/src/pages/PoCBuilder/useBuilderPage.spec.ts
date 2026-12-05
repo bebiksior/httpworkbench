@@ -74,7 +74,7 @@ describe("useBuilderPage", () => {
     scope.run(() => useBuilderPage(ref(instance.value.id)));
     const builder = useBuilderStore();
 
-    builder.setEditorContent("<h1>edited</h1>", "user");
+    builder.setEditorContent("<h1>edited</h1>");
     await vi.advanceTimersByTimeAsync(499);
     expect(mocks.updateInstance).not.toHaveBeenCalled();
 
@@ -105,11 +105,11 @@ describe("useBuilderPage", () => {
     scope.run(() => useBuilderPage(ref(instance.value.id)));
     const builder = useBuilderStore();
 
-    builder.setEditorContent("first", "user");
+    builder.setEditorContent("first");
     await vi.advanceTimersByTimeAsync(500);
     expect(mocks.updateInstance).toHaveBeenCalledTimes(1);
 
-    builder.setEditorContent("second", "user");
+    builder.setEditorContent("second");
     await vi.advanceTimersByTimeAsync(500);
     expect(mocks.updateInstance).toHaveBeenCalledTimes(1);
     expect(builder.isDirty).toBe(true);

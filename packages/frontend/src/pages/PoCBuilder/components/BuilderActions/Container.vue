@@ -5,17 +5,11 @@ import { computed } from "vue";
 import { useBuilderPageContext } from "@/pages/PoCBuilder/useBuilderPage";
 import { useBuilderStore } from "@/stores";
 
-withDefaults(
-  defineProps<{
-    showPreviewToggle?: boolean;
-  }>(),
-  { showPreviewToggle: false },
-);
+defineProps<{ showPreviewToggle: boolean }>();
 
 const builderStore = useBuilderStore();
 const { showPreview, isDirty } = storeToRefs(builderStore);
-const { isSaving, isAiEnabled, showAssistant, handleBack } =
-  useBuilderPageContext();
+const { isSaving, handleBack } = useBuilderPageContext();
 const saveStatus = computed(() =>
   isSaving.value || isDirty.value ? "Saving..." : "Saved",
 );
@@ -44,26 +38,6 @@ const saveStatus = computed(() =>
       :aria-label="showPreview ? 'Hide preview' : 'Show preview'"
       @click="showPreview = !showPreview"
       v-tooltip.top="showPreview ? 'Hide preview' : 'Show preview'"
-    />
-    <Button
-      v-if="isAiEnabled"
-      icon="pi pi-sparkles"
-      severity="secondary"
-      text
-      size="small"
-      class="p-0! w-8! h-8!"
-      :class="
-        showAssistant
-          ? 'bg-surface-100! dark:bg-surface-800! text-primary!'
-          : ''
-      "
-      :aria-pressed="showAssistant"
-      :aria-label="showAssistant ? 'Hide assistant' : 'Show assistant'"
-      aria-keyshortcuts="Meta+I Control+I"
-      @click="builderStore.toggleAssistant()"
-      v-tooltip.top="
-        showAssistant ? 'Hide assistant (⌘I)' : 'Show assistant (⌘I)'
-      "
     />
     <Button
       icon="pi pi-times"

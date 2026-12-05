@@ -14,13 +14,7 @@ import { useNotify } from "@/composables";
 import { config } from "@/config";
 import { useInstanceDetail } from "@/queries/domains/useInstanceDetail";
 import { useUpdateInstance } from "@/queries/domains/useInstances";
-import {
-  useBuilderStore,
-  useResponseEditorStore,
-  DEFAULT_TEMPLATE,
-  formatResponse,
-} from "@/stores";
-import { useAiSettings } from "@/utils/ai";
+import { useBuilderStore, formatResponse } from "@/stores";
 import { isAbsent } from "@/utils/types";
 import { buildExitRoute } from "./exitBuilder";
 
@@ -28,8 +22,6 @@ type BuilderPageContext = {
   instance: ComputedRef<Instance | undefined>;
   isLoading: Ref<boolean>;
   isSaving: Ref<boolean>;
-  isAiEnabled: ComputedRef<boolean>;
-  showAssistant: ComputedRef<boolean>;
   previewUrl: ComputedRef<string | undefined>;
   handleSave: () => Promise<void>;
   handleBack: () => void;
@@ -44,17 +36,12 @@ export const useBuilderPage = (instanceIdRef: Ref<string>) => {
   const notify = useNotify();
   const router = useRouter();
   const builderStore = useBuilderStore();
-  const responseEditorStore = useResponseEditorStore();
-  const { isEnabled: isAiEnabled } = useAiSettings();
 
   const { data, isLoading, error } = useInstanceDetail(instanceIdRef);
   const { mutateAsync: updateInstanceMutation, isPending: isSaving } =
     useUpdateInstance();
 
   const instance = computed(() => data.value?.instance);
-  const showAssistant = computed(
-    () => isAiEnabled.value && builderStore.showAssistant,
-  );
 
   const previewUrl = computed(() => {
     const inst = instance.value;
@@ -63,8 +50,6 @@ export const useBuilderPage = (instanceIdRef: Ref<string>) => {
     }
     return config.getInstanceUrl(inst.id);
   });
-
-  responseEditorStore.setContent(DEFAULT_TEMPLATE, "hydrate");
 
   watch(
     error,
@@ -165,8 +150,6 @@ export const useBuilderPage = (instanceIdRef: Ref<string>) => {
     instance,
     isLoading,
     isSaving,
-    isAiEnabled,
-    showAssistant,
     previewUrl,
     handleSave,
     handleBack,

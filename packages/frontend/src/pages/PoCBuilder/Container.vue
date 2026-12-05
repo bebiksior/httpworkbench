@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onUnmounted } from "vue";
-import { useRoute, onBeforeRouteLeave } from "vue-router";
-import { useRouter } from "vue-router";
-import { useMagicKeys } from "@vueuse/core";
+import { computed, watch, onUnmounted } from "vue";
+import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
+import { useMagicKeys, useMediaQuery } from "@vueuse/core";
 import { useConfirmDanger } from "@/composables";
 import { storeToRefs } from "pinia";
 import { useBuilderStore } from "@/stores";
-import { ThreePanelLayout, TwoPanelLayout, MobileLayout } from "./layouts";
 import { createLeaveGuard } from "@/composables/leaveGuard";
+import { BuilderEditor } from "./components/BuilderEditor";
+import { PreviewLayout } from "./layouts/PreviewLayout";
 import { provideBuilderPage, useBuilderPage } from "./useBuilderPage";
 
 const route = useRoute();
@@ -20,14 +20,9 @@ const { showPreview } = storeToRefs(builderStore);
 
 const builderPage = useBuilderPage(instanceId);
 provideBuilderPage(builderPage);
-const { instance, isLoading, isAiEnabled, handleSave } = builderPage;
+const { instance, isLoading, handleSave } = builderPage;
 
-const isLargeScreen = ref(false);
-const mediaQuery = window.matchMedia("(min-width: 1024px)");
-
-const updateScreenSize = () => {
-  isLargeScreen.value = mediaQuery.matches;
-};
+const isLargeScreen = useMediaQuery("(min-width: 1024px)");
 
 const keys = useMagicKeys({
   passive: false,
@@ -36,25 +31,13 @@ const keys = useMagicKeys({
       e.type !== "keydown" ||
       (!e.metaKey && !e.ctrlKey) ||
       e.altKey ||
-      e.shiftKey
+      e.shiftKey ||
+      e.key.toLowerCase() !== "s"
     ) {
       return;
     }
 
-    const key = e.key.toLowerCase();
-
-    if (key === "s") {
-      e.preventDefault();
-      return;
-    }
-
-    if (key === "i" && isAiEnabled.value) {
-      e.preventDefault();
-
-      if (!e.repeat) {
-        builderStore.toggleAssistant();
-      }
-    }
+    e.preventDefault();
   },
 });
 const cmdS = keys["Meta+s"];
@@ -66,13 +49,7 @@ watch([cmdS, ctrlS], ([meta, ctrl]) => {
   }
 });
 
-onMounted(() => {
-  updateScreenSize();
-  mediaQuery.addEventListener("change", updateScreenSize);
-});
-
 onUnmounted(() => {
-  mediaQuery.removeEventListener("change", updateScreenSize);
   builderStore.reset();
 });
 
@@ -118,11 +95,14 @@ onBeforeRouteLeave((to, _from, next) => {
     </div>
 
     <template v-else-if="instance">
-      <ThreePanelLayout v-if="isLargeScreen && showPreview" />
-
-      <TwoPanelLayout v-else-if="isLargeScreen" />
-
-      <MobileLayout v-else />
+      <PreviewLayout v-if="isLargeScreen && showPreview" />
+      <BuilderEditor
+        v-else
+        :show-preview-toggle="isLargeScreen"
+        :class="{
+          'border border-surface-200 dark:border-surface-700': !isLargeScreen,
+        }"
+      />
     </template>
   </div>
 </template>

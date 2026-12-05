@@ -12,6 +12,22 @@ import Tooltip from "primevue/tooltip";
 import App from "./App.vue";
 import router from "./router";
 
+try {
+  const storage = window.localStorage;
+  for (const key of [
+    "httpworkbench_openrouter_key",
+    "httpworkbench.ai.enabled",
+    "httpworkbench.ai.openai_key",
+    "httpworkbench.ai.anthropic_key",
+    "httpworkbench.ai.chatgpt_subscription",
+    "httpworkbench.ai.xai_subscription",
+  ]) {
+    storage.removeItem(key);
+  }
+} catch {
+  // The app can start when browser storage is unavailable.
+}
+
 const Noir = definePreset(Aura, {
   semantic: {
     primary: {

@@ -10,7 +10,6 @@ import {
 } from "../storage";
 import { dnsConfig, mailSendingConfig, smtpConfig } from "../config";
 import {
-  aiRoutes,
   apiKeysRoutes,
   guestInstancesRoutes,
   instanceLogStreamRoutes,
@@ -67,7 +66,6 @@ export const buildApiServer = (port: number) => {
     .get("/api/health", () => ({ status: "ok" }), { detail: { hide: true } })
     .get("/api/version", () => ({ version }), { detail: { hide: true } })
     .use(oauthRoutes)
-    .use(aiRoutes)
     .use(userRoutes)
     .use(instancesRoutes)
     .use(instanceLogsRoutes)

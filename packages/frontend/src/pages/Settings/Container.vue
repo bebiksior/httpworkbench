@@ -16,9 +16,6 @@ const WebhookList = defineAsyncComponent(() =>
 const WebhookForm = defineAsyncComponent(() =>
   import("./WebhookForm").then((module) => module.WebhookForm),
 );
-const Ai = defineAsyncComponent(() =>
-  import("./Ai").then((module) => module.Ai),
-);
 const UpdateCheck = defineAsyncComponent(() =>
   import("./UpdateCheck").then((module) => module.UpdateCheck),
 );
@@ -40,7 +37,6 @@ const showEditDialog = ref(false);
 const editingWebhook = ref<Webhook | undefined>(undefined);
 const showDesktopDivider = useMediaQuery("(min-width: 640px)");
 const sections = [
-  { id: "ai", label: "AI", icon: "pi pi-sparkles" },
   { id: "api-keys", label: "API Keys", icon: "pi pi-key" },
   { id: "mcp", label: "MCP", icon: "pi pi-bolt" },
   { id: "phones", label: "Phones", icon: "pi pi-phone" },
@@ -52,7 +48,7 @@ const route = useRoute();
 const isSectionId = (value: unknown): value is SettingsSectionId =>
   sections.some((section) => section.id === value);
 const activeSection = ref<SettingsSectionId>(
-  isSectionId(route.query.section) ? route.query.section : "ai",
+  isSectionId(route.query.section) ? route.query.section : sections[0].id,
 );
 if (activeSection.value === "webhooks" && route.query.create === "1") {
   showCreateDialog.value = true;
@@ -168,8 +164,8 @@ useEventListener(window, "keydown", (event) => {
           <p
             class="max-w-3xl text-sm text-surface-600 dark:text-surface-300 sm:text-base"
           >
-            Manage AI providers, API keys, MCP clients, phone providers,
-            webhooks, and version checks.
+            Manage API keys, MCP clients, phone providers, webhooks, and version
+            checks.
           </p>
         </div>
         <Button
@@ -215,10 +211,6 @@ useEventListener(window, "keydown", (event) => {
       <main class="settings-content min-w-0 max-w-full py-1 sm:py-2">
         <section v-if="activeSection === 'version'">
           <UpdateCheck />
-        </section>
-
-        <section v-else-if="activeSection === 'ai'">
-          <Ai />
         </section>
 
         <section v-else-if="activeSection === 'api-keys'">
