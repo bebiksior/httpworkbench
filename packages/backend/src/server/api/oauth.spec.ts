@@ -162,6 +162,25 @@ describe("password sign-in", () => {
     }
   });
 
+  test("rate limits API key sign-in attempts per client", async () => {
+    const attempt = (ip: string) =>
+      call("/api/auth/api-key", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-internal-real-ip": ip,
+        },
+        body: JSON.stringify({ apiKey: "hwb_not-a-real-key" }),
+      });
+    const statuses = [];
+    for (let i = 0; i < 31; i += 1) {
+      statuses.push((await attempt("9.9.9.9")).status);
+    }
+    expect(statuses.slice(0, 30).every((status) => status === 401)).toBe(true);
+    expect(statuses[30]).toBe(429);
+    expect((await attempt("9.9.9.10")).status).toBe(401);
+  });
+
   test("rejects API key sign-in from another origin", async () => {
     const credentials = getLocalCredentialsByUsername("admin");
     if (credentials === undefined) {

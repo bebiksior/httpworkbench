@@ -10,16 +10,16 @@ import {
   shouldRestartAtCollectConfig,
   stepOrder,
 } from "./flow";
-import { clearState, loadState, saveState } from "./state";
 import {
-  collectConfig,
   runDnsRecordsVerification,
   runDnsServiceVerification,
   runHttpVerification,
-  runPreflight,
   showOauthInstructions,
   startStack,
-} from "./steps";
+} from "./deploy";
+import { runPreflight } from "./preflight";
+import { collectConfig } from "./prompts";
+import { clearState, loadState, saveState } from "./state";
 import { intro, log, outro, promptSelect } from "./ui";
 import type { SetupConfig } from "./types";
 

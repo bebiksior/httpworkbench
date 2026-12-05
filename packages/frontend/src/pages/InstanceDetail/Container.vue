@@ -32,6 +32,7 @@ const {
 } = useSidePanel();
 const {
   searchQuery,
+  debouncedSearchQuery,
   filteredLogs,
   newLogCount,
   eventsLabel,
@@ -40,10 +41,8 @@ const {
   clearFilters,
   isTypeSelected,
   toggleType,
-  getFilterButtonClass,
 } = useLogsPanelControls(logs, heldLogs, setSidePanelHidden);
 
-// Side by side each panel scrolls; stacked, the page scrolls as one.
 const isSideBySide = useMediaQuery("(min-width: 1024px)");
 const page = useTemplateRef<HTMLElement>("page");
 const pageScroller = computed(() =>
@@ -68,7 +67,7 @@ const showResponse = (label: string) => {
 const logListResetKey = computed(() =>
   [
     instanceId.value,
-    searchQuery.value,
+    debouncedSearchQuery.value,
     isTypeSelected("http"),
     isTypeSelected("dns"),
     isTypeSelected("smtp"),
@@ -123,7 +122,6 @@ const logListResetKey = computed(() =>
           :has-older-logs="hasOlderLogs"
           :is-loading-older="isLoadingOlder"
           :is-type-selected="isTypeSelected"
-          :get-filter-button-class="getFilterButtonClass"
           @show-panel="setSidePanelHidden(false)"
           @load-older="loadOlderLogs"
           @toggle-type="toggleType"

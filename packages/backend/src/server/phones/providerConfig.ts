@@ -13,14 +13,12 @@ import {
 } from "../../storage";
 import { credentialsKeyEnv, secretBox } from "../secretBox";
 import { fail, type ServiceResult } from "../serviceResult";
-import { attempt } from "./provider";
+import { attempt, PhoneProviderError } from "./provider";
 import {
   cacheInstance,
   createProvider,
-  fetchPhones,
   findRecord,
   forgetInstance,
-  instanceFor,
   readCredentials,
   secretContext,
 } from "./registry";
@@ -29,7 +27,15 @@ const maskValue = (value: string) =>
   value.length > 4 ? `••••${value.slice(-4)}` : "••••";
 
 const toConfig = (record: PhoneProviderRecord): PhoneProviderConfig => {
-  const credentials = readCredentials(record) ?? {};
+  const credentials = readCredentials(record);
+  if (credentials === undefined) {
+    return {
+      provider: record.provider,
+      credentials: {},
+      unreadable: true,
+      createdAt: record.createdAt,
+    };
+  }
   return {
     provider: record.provider,
     credentials: Object.fromEntries(
@@ -105,10 +111,29 @@ export const testPhoneProvider = async (
   if (record === undefined) {
     return fail("Phone provider not configured", 404);
   }
-  forgetInstance(userId, providerId);
-  return attempt(async () => ({
-    phoneCount: (await fetchPhones(record, instanceFor(record))).length,
-  }));
+  return attempt(async () => {
+    const credentials = readCredentials(record);
+    if (credentials === undefined) {
+      throw new PhoneProviderError(
+        `Stored ${phoneProviders[record.provider].name} credentials can no longer be decrypted. Save them again in Settings → Phones.`,
+        409,
+      );
+    }
+    const provider = createProvider[record.provider](credentials);
+    const phones = (await provider.listPhones()).map((phone) => ({
+      ...phone,
+      provider: record.provider,
+    }));
+    const current = findRecord(userId, providerId);
+    if (current?.credentialsCiphertext === record.credentialsCiphertext) {
+      cacheInstance(current, {
+        sealed: current.credentialsCiphertext,
+        provider,
+        phones: { at: Date.now(), values: phones },
+      });
+    }
+    return { phoneCount: phones.length };
+  });
 };
 
 export const removePhoneProvider = (

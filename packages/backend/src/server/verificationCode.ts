@@ -34,7 +34,6 @@ const alphanumericCode = new RegExp(
   "gu",
 );
 
-// Words that name the code itself anchor a number on either side.
 const codeWords =
   /(?<!(?:promo|coupon|discount|voucher|gift|referral|zip|postal|post|area|country|bar|qr)[\s-]?)(?:code|c[oó]dig|codice|\botp\b|\bpin\b|pass ?code|(?:one[- ]?time|temporary)\s+password|\b[mp]?tan\b|kod|код|验证码|驗證碼|認証|コード|인증)/giu;
 
@@ -43,7 +42,6 @@ const codeWords =
 const actionWords =
   /v[eé]rif|\blog(?:ging)?[- ]?in|\bsign(?:ing)?[- ]?(?:in|up)|\bone[- ]?time|\b2fa\b|authenticat/giu;
 
-// Links, email addresses and dates: any word holding a slash or an @.
 const linksAndAddresses = /(?<!\S)\S*[/@]\S*/gu;
 
 const sentenceEnd = /[.!?。！？]+(?=\s|$)/gu;
@@ -56,7 +54,6 @@ const notForAlphanumeric =
 
 const looksLikeYear = /^(?:19|20)\d\d$/;
 
-// Mail subjects can be any length, and codes come first in real messages.
 const maxTextLength = 2_000;
 const maxGap = 40;
 const attachedGap = 6;

@@ -1,4 +1,5 @@
-import { computed, readonly, ref, toValue, type MaybeRefOrGetter } from "vue";
+import { useStorage } from "@vueuse/core";
+import { computed, readonly, toValue, type MaybeRefOrGetter } from "vue";
 import { decodeSmtpLog } from "./decodeMime";
 
 export type SmtpLogDisplayMode = "raw" | "decoded" | "html";
@@ -17,43 +18,26 @@ export const smtpLogDisplayModes: {
   { id: "html", label: "HTML", title: "Rendered like the mailbox" },
 ];
 
-const smtpDisplayModePreferenceKey = "httpworkbench.smtp.displayMode";
-const defaultDisplayMode: SmtpLogDisplayMode = "html";
-
-const isSmtpLogDisplayMode = (
-  value: string | null,
-): value is SmtpLogDisplayMode =>
+const isSmtpLogDisplayMode = (value: string): value is SmtpLogDisplayMode =>
   smtpLogDisplayModes.some((mode) => mode.id === value);
 
-const getStorage = (): Storage | undefined => {
-  if (typeof window === "undefined") {
-    return undefined;
-  }
-
-  try {
-    return window.localStorage;
-  } catch {
-    return undefined;
-  }
-};
-
-const readDisplayModePreference = (): SmtpLogDisplayMode => {
-  const stored = getStorage()?.getItem(smtpDisplayModePreferenceKey) ?? null;
-  return isSmtpLogDisplayMode(stored) ? stored : defaultDisplayMode;
-};
-
-const writeDisplayModePreference = (mode: SmtpLogDisplayMode): void => {
-  try {
-    getStorage()?.setItem(smtpDisplayModePreferenceKey, mode);
-  } catch {}
-};
-
-const displayMode = ref<SmtpLogDisplayMode>(readDisplayModePreference());
+const displayMode = useStorage<SmtpLogDisplayMode>(
+  "httpworkbench.smtp.displayMode",
+  "html",
+  undefined,
+  {
+    writeDefaults: false,
+    onError: () => undefined,
+    serializer: {
+      read: (value) => (isSmtpLogDisplayMode(value) ? value : "html"),
+      write: (value) => value,
+    },
+  },
+);
 const sharedDisplayMode = readonly(displayMode);
 
 const setDisplayMode = (mode: SmtpLogDisplayMode) => {
   displayMode.value = mode;
-  writeDisplayModePreference(mode);
 };
 
 export const useSmtpLogDisplay = (raw: MaybeRefOrGetter<string>) => {

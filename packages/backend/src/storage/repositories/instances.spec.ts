@@ -10,7 +10,9 @@ import { instances } from "../schema";
 import {
   addInstance,
   deleteInstance,
+  getInstanceById,
   getServableInstanceById,
+  mutateInstance,
   updateInstance,
 } from "./instances";
 
@@ -92,5 +94,49 @@ describe("getServableInstanceById", () => {
     expect(getServableInstanceById("inst-1")?.raw).toBe(
       "HTTP/1.1 200 OK\r\n\r\nreset",
     );
+  });
+});
+
+describe("updateInstance", () => {
+  test("writes updates inside a transaction and refreshes the servable cache", () => {
+    addInstance(createInstance());
+    expect(getServableInstanceById("inst-1")?.raw).toContain("first");
+
+    const saved = updateInstance("inst-1", (instance) => ({
+      ...instance,
+      label: "renamed",
+      routes: [],
+    }));
+
+    expect(saved?.label).toBe("renamed");
+    expect(getInstanceById("inst-1")?.label).toBe("renamed");
+    expect(getServableInstanceById("inst-1")?.routes).toEqual([]);
+  });
+
+  test("does not write instances that expired or were deleted", () => {
+    addInstance(createInstance({ expiresAt: Date.now() + 60_000 }));
+    getDb()
+      .update(instances)
+      .set({ expiresAt: Date.now() - 1 })
+      .where(eq(instances.id, "inst-1"))
+      .run();
+
+    expect(
+      updateInstance("inst-1", (instance) => ({ ...instance, label: "late" })),
+    ).toBeUndefined();
+    deleteInstance("inst-1");
+    expect(
+      updateInstance("inst-1", (instance) => ({ ...instance, label: "gone" })),
+    ).toBeUndefined();
+    expect(getDb().select().from(instances).all()).toEqual([]);
+  });
+
+  test("returns decision result without writing when mutateInstance declines", () => {
+    addInstance(createInstance());
+    const outcome = mutateInstance("inst-1", (current) => ({
+      result: current?.ownerId,
+    }));
+    expect(outcome).toBe("user-1");
+    expect(getInstanceById("inst-1")?.raw).toContain("first");
   });
 });

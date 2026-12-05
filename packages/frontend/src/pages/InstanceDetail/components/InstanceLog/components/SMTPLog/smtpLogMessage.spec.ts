@@ -1,5 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { parseSmtpLogPreview, splitSmtpLog } from "./smtpLogMessage";
+import {
+  inlineCidImages,
+  isByteStringLog,
+  parseSmtpLogPreview,
+  splitSmtpLog,
+} from "./smtpLogMessage";
 
 const envelope = [
   "CLIENT: 198.51.100.10",
@@ -99,5 +104,124 @@ describe("parseSmtpLogPreview", () => {
       subject: undefined,
       attachments: [],
     });
+  });
+
+  test("falls back to every envelope recipient", async () => {
+    const preview = await parseSmtpLogPreview(
+      `${envelope.replace(
+        "RCPT TO: <b@abc.instances.example.test>",
+        "RCPT TO: <b@abc.instances.example.test>\nRCPT TO: <c@x.abc.instances.example.test>",
+      )}\n\nprobe\r\n`,
+    );
+
+    expect(preview.to).toEqual([
+      "b@abc.instances.example.test",
+      "c@x.abc.instances.example.test",
+    ]);
+  });
+
+  test("reconstructs original bytes for latin1-encoded 8BITMIME logs", async () => {
+    const latin1Envelope = `${envelope}\nENCODING: latin1`;
+    const latin1Message = [
+      "Subject: caf\u00e9",
+      'Content-Type: text/plain; charset="iso-8859-1"',
+      "Content-Transfer-Encoding: 8bit",
+      "",
+      "Enjoy caf\u00e9\r\n",
+    ].join("\r\n");
+
+    const preview = await parseSmtpLogPreview(
+      `${latin1Envelope}\n\n${latin1Message}`,
+    );
+
+    expect(preview.text).toContain("Enjoy café");
+    expect(preview.text).not.toContain("Ã©");
+  });
+});
+
+describe("isByteStringLog", () => {
+  test("detects the latin1 envelope marker", () => {
+    expect(isByteStringLog("CLIENT: x\nENCODING: latin1\n\n")).toBe(true);
+    expect(isByteStringLog("CLIENT: x\n\n")).toBe(false);
+  });
+});
+
+describe("inlineCidImages", () => {
+  const image = (
+    contentId: string | undefined,
+    mimeType: string,
+    bytes: number[],
+  ) => ({ contentId, mimeType, content: new Uint8Array(bytes).buffer });
+
+  test("replaces cid references with data URLs of matching images", () => {
+    expect(
+      inlineCidImages(
+        "<img src=\"cid:Logo%40Mail\"><img src='cid:logo@mail'>",
+        [image("<logo@mail>", "image/PNG", [1, 2, 3])],
+      ),
+    ).toBe(
+      "<img src=\"data:image/png;base64,AQID\"><img src='data:image/png;base64,AQID'>",
+    );
+  });
+
+  test("leaves unknown ids, SVG images, prose text, and non-image parts untouched", () => {
+    const html = '<img src="cid:doc"><img src="cid:missing">';
+    expect(inlineCidImages(html, [image("doc", "text/html", [60])])).toBe(html);
+    expect(
+      inlineCidImages('<img src="cid:svg">', [
+        image("svg", "image/svg+xml", [60, 115, 118, 103, 62]),
+      ]),
+    ).toBe('<img src="cid:svg">');
+    expect(
+      inlineCidImages('<p>See cid:logo@mail</p><img src="cid:logo@mail">', [
+        image("<logo@mail>", "image/png", [1, 2, 3]),
+      ]),
+    ).toBe('<p>See cid:logo@mail</p><img src="data:image/png;base64,AQID">');
+    expect(
+      inlineCidImages(
+        '<div style="background:url(cid:logo@mail)"></div><img srcset="cid:logo@mail 1x">',
+        [image("<logo@mail>", "image/png", [1, 2, 3])],
+      ),
+    ).toBe(
+      '<div style="background:url(data:image/png;base64,AQID)"></div><img srcset="data:image/png;base64,AQID 1x">',
+    );
+    expect(
+      inlineCidImages('<img src="cid:x">', [
+        image("x", 'image/png" onerror="alert(1)', [1]),
+      ]),
+    ).toBe('<img src="cid:x">');
+  });
+
+  test("stops inlining once the size cap is reached", () => {
+    const large = new Array(3 * 1024 * 1024).fill(0);
+    const result = inlineCidImages('<img src="cid:a"><img src="cid:b">', [
+      image("a", "image/png", large),
+      image("b", "image/png", large),
+    ]);
+    expect(result.startsWith('<img src="data:image/png;base64,')).toBe(true);
+    expect(result.endsWith('<img src="cid:b">')).toBe(true);
+  });
+
+  test("inlines cid images when parsing a message", async () => {
+    const message = [
+      'Content-Type: multipart/related; boundary="r"',
+      "",
+      "--r",
+      "Content-Type: text/html",
+      "",
+      '<img src="cid:pixel@test">',
+      "--r",
+      "Content-Type: image/gif",
+      "Content-ID: <pixel@test>",
+      "Content-Transfer-Encoding: base64",
+      "",
+      "R0lG",
+      "--r--",
+      "",
+    ].join("\r\n");
+
+    const preview = await parseSmtpLogPreview(`${envelope}\n\n${message}`);
+
+    expect(preview.html).toContain('src="data:image/gif;base64,R0lG"');
   });
 });

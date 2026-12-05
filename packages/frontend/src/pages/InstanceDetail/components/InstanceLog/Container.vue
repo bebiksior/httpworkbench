@@ -150,6 +150,7 @@ const handleMouseLeave = (event: MouseEvent) => {
       <DNSLog v-else-if="log.type === 'dns'" :log="log" />
       <SMTPLog
         v-else-if="log.type === 'smtp'"
+        :log-id="log.id"
         :raw="log.raw"
         :displayed-raw="smtpDisplayedRaw"
         :mode="smtpDisplayMode"

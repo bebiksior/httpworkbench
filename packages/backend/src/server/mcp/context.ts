@@ -7,6 +7,7 @@ import {
 } from "shared";
 import type { ApiKeyAuthContext } from "../apiKeyAuth";
 import type { InstanceServiceResult } from "../instances/validation";
+import type { ServiceResult } from "../serviceResult";
 import { dnsConfig } from "../../config";
 import { hasApiKeyScope } from "../apiKeyAuth";
 import { getOwnedInstanceAccess } from "../instances/service";
@@ -21,6 +22,14 @@ export const toolError = (message: string) => ({
   content: [{ type: "text" as const, text: message }],
   isError: true,
 });
+
+export const serviceToolResult = <T>(
+  result: ServiceResult<T>,
+  wrap: (value: T) => Record<string, unknown>,
+) =>
+  result.ok
+    ? jsonToolResult(wrap(result.value))
+    : toolError(result.error.message);
 
 export const getAuthContext = (extra: Pick<ServerContext, "http">) => {
   const context = extra.http?.authInfo?.extra?.httpworkbenchAuth;

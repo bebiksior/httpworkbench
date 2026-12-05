@@ -15,6 +15,21 @@ export type UserNoticesListResponse = z.infer<
   typeof UserNoticesListResponseSchema
 >;
 
+export const MAX_USER_NOTICE_ACK_IDS = 1000;
+
+export const AcknowledgeUserNoticesSchema = z
+  .object({
+    ids: z
+      .array(z.string().min(1).max(128))
+      .max(MAX_USER_NOTICE_ACK_IDS)
+      .optional(),
+  })
+  .strict();
+
+export type AcknowledgeUserNoticesInput = z.infer<
+  typeof AcknowledgeUserNoticesSchema
+>;
+
 export const UsernameSchema = z
   .string()
   .trim()

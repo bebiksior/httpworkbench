@@ -11,7 +11,6 @@ import { MessageHeader } from "./MessageHeader";
 import { useMessageView } from "./useMessageView";
 
 const sourcePlaceholder = () => h(Skeleton, { width: "100%", height: "12rem" });
-// The editor chunk is large and only the Source view needs it.
 const HttpEditor = defineAsyncComponent({
   loader: () =>
     import("@/components/HttpEditor").then((module) => module.HttpEditor),
@@ -29,7 +28,7 @@ const { mailboxId, messageId } = toRefs(props);
 const emit = defineEmits<{
   back: [];
   reply: [draft: ComposeDraft];
-  deleted: [];
+  deleted: [target: { mailboxId: string; messageId: string }];
 }>();
 
 const {
@@ -42,12 +41,13 @@ const {
   source,
   isLoadingSource,
   sanitizedHtml,
+  sanitizeFailed,
   showRemoteNotice,
   textSegments,
 } = useMessageView(mailboxId, messageId);
 
 const notify = useNotify();
-const deleteMutation = useDeleteMessage(mailboxId);
+const deleteMutation = useDeleteMessage();
 
 const reply = () => {
   if (message.value !== undefined) {
@@ -56,10 +56,14 @@ const reply = () => {
 };
 
 const remove = () => {
-  deleteMutation.mutate(messageId.value, {
-    onSuccess: () => emit("deleted"),
-    onError: (err) => notify.error("Failed to delete message", err),
-  });
+  const target = {
+    mailboxId: mailboxId.value,
+    messageId: messageId.value,
+  };
+  void deleteMutation
+    .mutateAsync(target)
+    .then(() => emit("deleted", target))
+    .catch((err) => notify.error("Failed to delete message", err));
 };
 </script>
 
@@ -85,7 +89,11 @@ const remove = () => {
         :message="message"
         :is-loading="isLoading"
         :is-owner="isOwner"
-        :is-deleting="deleteMutation.isPending.value"
+        :is-deleting="
+          deleteMutation.isPending.value &&
+          deleteMutation.variables.value?.mailboxId === mailboxId &&
+          deleteMutation.variables.value?.messageId === messageId
+        "
         :modes="modes"
         @reply="reply"
         @delete="remove"
@@ -98,8 +106,14 @@ const remove = () => {
       />
 
       <div class="relative min-h-0 flex-1 overflow-auto">
+        <p
+          v-if="!isLoading && mode === 'html' && sanitizeFailed"
+          class="px-6 py-5 text-sm text-surface-500 dark:text-surface-400"
+        >
+          Could not render this message
+        </p>
         <div
-          v-if="isLoading || (mode === 'html' && !sanitizedHtml)"
+          v-else-if="isLoading || (mode === 'html' && !sanitizedHtml)"
           class="space-y-2 px-6 py-5"
         >
           <Skeleton width="90%" height="0.8rem" />

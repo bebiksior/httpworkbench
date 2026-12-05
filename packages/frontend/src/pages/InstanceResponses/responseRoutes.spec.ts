@@ -90,6 +90,19 @@ describe("responseRoutes", () => {
     ]);
   });
 
+  test("orders untrimmed paths like their trimmed routes", () => {
+    const drafts = toRouteDrafts([
+      { path: " /*", raw: "" },
+      { path: "/b ", raw: "" },
+      { path: "  /a", raw: "" },
+    ]);
+    expect(
+      priorityOrder(drafts).map(
+        (key) => drafts.find((draft) => draft.key === key)?.path,
+      ),
+    ).toEqual(["  /a", "/b ", " /*"]);
+  });
+
   test("keeps a frozen order and appends drafts it does not know", () => {
     const drafts = toRouteDrafts([
       { path: "/b", raw: "" },

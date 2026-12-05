@@ -1,10 +1,15 @@
 import { phoneProviders, type Phone, type PhoneProviderId } from "shared";
+import { z } from "zod";
 import {
   getPhoneProvidersByUser,
   type PhoneProviderRecord,
 } from "../../storage";
 import { secretBox } from "../secretBox";
-import { PhoneProviderError, type PhoneProvider } from "./provider";
+import {
+  PhoneProviderError,
+  untilAborted,
+  type PhoneProvider,
+} from "./provider";
 import { createTextverifiedProvider } from "./textverified";
 
 const phonesTtlMs = 30_000;
@@ -24,13 +29,16 @@ export const createProvider: Record<
 export const secretContext = (userId: string, provider: PhoneProviderId) =>
   `phone-provider:${userId}:${provider}`;
 
-type PhoneCache = { at: number; values?: Phone[] };
+type PhoneCache = { at: number; values: Phone[] };
 
 export type ProviderInstance = {
   sealed: string;
   provider: PhoneProvider;
   phones?: PhoneCache;
+  refreshing?: Promise<Phone[]>;
 };
+
+const CredentialsSchema = z.record(z.string(), z.string());
 
 const providerInstances = new Map<string, ProviderInstance>();
 
@@ -54,14 +62,21 @@ export const forgetInstance = (userId: string, provider: PhoneProviderId) => {
   providerInstances.delete(instanceKey(userId, provider));
 };
 
+const parseCredentials = (plaintext: string) => {
+  try {
+    const parsed = CredentialsSchema.safeParse(JSON.parse(plaintext));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 export const readCredentials = (record: PhoneProviderRecord) => {
   const opened = secretBox.open(
     record.credentialsCiphertext,
     secretContext(record.userId, record.provider),
   );
-  return opened === undefined
-    ? undefined
-    : (JSON.parse(opened.plaintext) as Record<string, string>);
+  return opened === undefined ? undefined : parseCredentials(opened.plaintext);
 };
 
 export const instanceFor = (record: PhoneProviderRecord): ProviderInstance => {
@@ -109,17 +124,28 @@ export const cachedPhones = (instance: ProviderInstance) => {
     : undefined;
 };
 
-export const fetchPhones = async (
+export const fetchPhones = (
   record: PhoneProviderRecord,
   instance: ProviderInstance,
   signal?: AbortSignal,
-) => {
-  const cache: PhoneCache = { at: Date.now() };
-  instance.phones = cache;
-  const phones = await instance.provider.listPhones(signal);
-  cache.values = phones.map((phone) => ({
-    ...phone,
-    provider: record.provider,
-  }));
-  return cache.values;
+): Promise<Phone[]> => {
+  if (instance.refreshing === undefined) {
+    const refreshing = instance.provider
+      .listPhones()
+      .then((phones) => {
+        const values = phones.map((phone) => ({
+          ...phone,
+          provider: record.provider,
+        }));
+        instance.phones = { at: Date.now(), values };
+        return values;
+      })
+      .finally(() => {
+        if (instance.refreshing === refreshing) {
+          instance.refreshing = undefined;
+        }
+      });
+    instance.refreshing = refreshing;
+  }
+  return untilAborted(instance.refreshing, signal);
 };

@@ -48,7 +48,9 @@ export const useMessageView = (
     () => mode.value === "source" && message.value?.id === messageId.value,
   );
 
-  const sanitizedHtml = useSanitizedEmail(() => message.value?.html);
+  const { email: sanitizedHtml, failed: sanitizeFailed } = useSanitizedEmail(
+    () => message.value?.html,
+  );
 
   const showRemoteNotice = computed(
     () =>
@@ -69,6 +71,7 @@ export const useMessageView = (
     source,
     isLoadingSource,
     sanitizedHtml,
+    sanitizeFailed,
     showRemoteNotice,
     textSegments,
   };

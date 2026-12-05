@@ -30,8 +30,11 @@ const parseKey = (value: string, name: string): SealingKey => {
   };
 };
 
+const ivLength = 12;
+const authTagLength = 16;
+
 const encrypt = (key: Buffer, plaintext: string, context: string) => {
-  const iv = randomBytes(12);
+  const iv = randomBytes(ivLength);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(Buffer.from(context, "utf8"));
   const ciphertext = Buffer.concat([
@@ -42,23 +45,35 @@ const encrypt = (key: Buffer, plaintext: string, context: string) => {
   return `${iv.toString("base64url")}.${ciphertext.toString("base64url")}`;
 };
 
+const decodeBase64Url = (value: string): Buffer | undefined => {
+  const bytes = Buffer.from(value, "base64url");
+  return bytes.toString("base64url") === value ? bytes : undefined;
+};
+
 const decrypt = (
   key: Buffer,
   ivText: string,
   payloadText: string,
   context: string,
 ) => {
+  const iv = decodeBase64Url(ivText);
+  const payload = decodeBase64Url(payloadText);
+  if (
+    iv === undefined ||
+    payload === undefined ||
+    iv.length !== ivLength ||
+    payload.length < authTagLength
+  ) {
+    return undefined;
+  }
   try {
-    const payload = Buffer.from(payloadText, "base64url");
-    const decipher = createDecipheriv(
-      "aes-256-gcm",
-      key,
-      Buffer.from(ivText, "base64url"),
-    );
+    const decipher = createDecipheriv("aes-256-gcm", key, iv, {
+      authTagLength,
+    });
     decipher.setAAD(Buffer.from(context, "utf8"));
-    decipher.setAuthTag(payload.subarray(payload.length - 16));
+    decipher.setAuthTag(payload.subarray(payload.length - authTagLength));
     return Buffer.concat([
-      decipher.update(payload.subarray(0, payload.length - 16)),
+      decipher.update(payload.subarray(0, payload.length - authTagLength)),
       decipher.final(),
     ]).toString("utf8");
   } catch {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { EmailAddress } from "shared";
-import { formatSize } from "@/pages/Mailbox/mail";
+import { formatSize } from "@/utils/format";
 import type { SmtpLogAttachment } from "../smtpLogMessage";
 
 defineProps<{

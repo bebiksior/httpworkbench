@@ -1,45 +1,23 @@
 <script setup lang="ts">
-import { ref, shallowRef, toRefs, watch } from "vue";
+import { toRefs } from "vue";
 import { EmailFrame, RemoteContentNotice } from "@/components/EmailFrame";
 import { HttpEditor } from "@/components/HttpEditor";
 import { MessageSummary } from "./MessageSummary";
-import { loadSmtpLogRender, type SmtpLogRender } from "./smtpLogRender";
 import type { SmtpLogDisplayMode } from "./useSmtpLogDisplay";
+import { useSmtpLogRender } from "./useSmtpLogRender";
 
 const props = defineProps<{
+  logId: string;
   raw: string;
   displayedRaw: string;
   mode: SmtpLogDisplayMode;
 }>();
-const { raw, mode } = toRefs(props);
+const { logId, raw, mode } = toRefs(props);
 
-const render = shallowRef<SmtpLogRender>();
-const renderFailed = ref(false);
-const allowRemote = ref(false);
-
-watch(
-  () => (mode.value === "html" ? raw.value : undefined),
-  async (value, _, onCleanup) => {
-    if (value === undefined) {
-      return;
-    }
-    let cancelled = false;
-    onCleanup(() => {
-      cancelled = true;
-    });
-    try {
-      const result = await loadSmtpLogRender(value);
-      if (!cancelled) {
-        render.value = result;
-        renderFailed.value = false;
-      }
-    } catch {
-      if (!cancelled) {
-        renderFailed.value = true;
-      }
-    }
-  },
-  { immediate: true },
+const { render, renderFailed, allowRemote } = useSmtpLogRender(
+  logId,
+  raw,
+  () => mode.value === "html",
 );
 </script>
 

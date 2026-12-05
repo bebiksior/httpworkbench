@@ -4,22 +4,23 @@ import Button from "primevue/button";
 import InputText from "primevue/inputtext";
 import Tag from "primevue/tag";
 import type { MailboxSummary } from "shared";
-import { computed, onBeforeUnmount, useTemplateRef } from "vue";
-import { useConfirmInline, useNotify } from "@/composables";
+import { computed, toRefs, useTemplateRef } from "vue";
+import { useConfirmInline, useNotify, useRemovalFocus } from "@/composables";
 import { useDeleteMailbox } from "@/queries/domains/useMailboxes";
 
 const props = defineProps<{ mailbox: MailboxSummary }>();
+const { mailbox } = toRefs(props);
 
 const notify = useNotify();
 const confirmInline = useConfirmInline();
 const deleteMutation = useDeleteMailbox();
 
 const displayName = computed(
-  () => props.mailbox.label ?? `Mailbox ${props.mailbox.id}`,
+  () => mailbox.value.label ?? `Mailbox ${mailbox.value.id}`,
 );
 
 const formattedDate = computed(() =>
-  new Date(props.mailbox.createdAt).toLocaleDateString("en-US", {
+  new Date(mailbox.value.createdAt).toLocaleDateString("en-US", {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -29,33 +30,18 @@ const formattedDate = computed(() =>
 );
 
 const { copy, copied } = useClipboard({ copiedDuring: 1200, legacy: true });
-const copyAddress = () => copy(props.mailbox.address);
+const copyAddress = () => copy(mailbox.value.address);
 
-const card = useTemplateRef<HTMLElement>("card");
-let isDeleting = false;
-// The delete button is disabled while pending, which drops focus to the body
-// before this card unmounts; hand it to a neighbouring card instead.
-onBeforeUnmount(() => {
-  const item = card.value?.closest("li");
-  const active = document.activeElement;
-  if (
-    !isDeleting ||
-    item === null ||
-    item === undefined ||
-    (active !== document.body && !item.contains(active))
-  ) {
-    return;
-  }
-  const neighbour = item.nextElementSibling ?? item.previousElementSibling;
-  neighbour?.querySelector<HTMLElement>("a[href]")?.focus();
-});
+const { markRemoving, cancelRemoving } = useRemovalFocus(
+  useTemplateRef<HTMLElement>("card"),
+);
 
 const deleteMailbox = (event: Event) => {
-  if (props.mailbox.locked) {
+  if (mailbox.value.locked) {
     notify.error("Mailbox is locked");
     return;
   }
-  const count = props.mailbox.messageCount;
+  const count = mailbox.value.messageCount;
   confirmInline(event, {
     message:
       count === 0
@@ -63,10 +49,10 @@ const deleteMailbox = (event: Event) => {
         : `Delete ${displayName.value} and its ${count} ${count === 1 ? "message" : "messages"}?`,
     acceptLabel: "Delete",
     accept: () => {
-      isDeleting = true;
-      deleteMutation.mutate(props.mailbox.id, {
+      markRemoving();
+      deleteMutation.mutate(mailbox.value.id, {
         onError: (err) => {
-          isDeleting = false;
+          cancelRemoving();
           notify.error("Failed to delete mailbox", err);
         },
       });
@@ -81,7 +67,7 @@ const deleteMailbox = (event: Event) => {
     class="relative select-none rounded-lg border border-surface-200 bg-white p-3 transition-colors hover:border-primary sm:p-5 dark:border-surface-700 dark:bg-surface-800"
   >
     <RouterLink
-      :to="`/mail/${mailbox.id}`"
+      :to="{ name: 'mailbox', params: { id: mailbox.id } }"
       draggable="false"
       class="absolute inset-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       :aria-label="`Open ${displayName}`"

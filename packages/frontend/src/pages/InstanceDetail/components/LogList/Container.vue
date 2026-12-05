@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useResizeObserver } from "@vueuse/core";
+import { useEventListener, useResizeObserver } from "@vueuse/core";
 import { useVirtualizer } from "@tanstack/vue-virtual";
 import Button from "primevue/button";
 import type { Log } from "shared";
@@ -7,6 +7,7 @@ import { computed, nextTick, onBeforeUnmount, ref, toRefs, watch } from "vue";
 import { InstanceLog } from "../InstanceLog";
 import NoMatches from "./NoMatches.vue";
 import { useLogArrivals } from "./useLogArrivals";
+import { verticalWheelScroll } from "./wheelScroll";
 
 const props = defineProps<{
   logs: Log[];
@@ -14,7 +15,6 @@ const props = defineProps<{
   isLoading: boolean;
   resetKey: string;
   canShowResponse: (label: string) => boolean;
-  // Set on narrow screens, where the list scrolls with the page instead of on its own.
   pageScroller?: HTMLElement;
   newLogCount: number;
   hasOlderLogs: boolean;
@@ -31,16 +31,21 @@ const isReading = defineModel<boolean>("isReading", { required: true });
 
 const { logs, filteredLogs, resetKey, pageScroller } = toRefs(props);
 
-const ownScroller = ref<HTMLElement | null>(null);
-const listRef = ref<HTMLElement | null>(null);
-const scrollElement = computed(
-  () => pageScroller.value ?? ownScroller.value ?? null,
-);
+const ownScroller = ref<HTMLElement>();
+const listRef = ref<HTMLElement>();
+const toElement = (el: unknown) => (el instanceof HTMLElement ? el : undefined);
+const setOwnScroller = (el: unknown) => {
+  ownScroller.value = toElement(el);
+};
+const setListRef = (el: unknown) => {
+  listRef.value = toElement(el);
+};
+const scrollElement = computed(() => pageScroller.value ?? ownScroller.value);
 
 const scrollMargin = ref(0);
 const measureScrollMargin = () => {
   const page = pageScroller.value;
-  if (page === undefined || listRef.value === null) {
+  if (page === undefined || listRef.value === undefined) {
     scrollMargin.value = 0;
     return;
   }
@@ -73,7 +78,7 @@ const estimateLogSize = (index: number) => {
 const rowVirtualizer = useVirtualizer(
   computed(() => ({
     count: filteredLogs.value.length,
-    getScrollElement: () => scrollElement.value,
+    getScrollElement: () => scrollElement.value ?? null,
     estimateSize: estimateLogSize,
     overscan: 4,
     scrollMargin: scrollMargin.value,
@@ -86,7 +91,7 @@ const totalSize = computed(() => rowVirtualizer.value.getTotalSize());
 
 const listTop = () => {
   const scroller = scrollElement.value;
-  if (scroller === null || listRef.value === null) {
+  if (scroller === undefined || listRef.value === undefined) {
     return undefined;
   }
   return (
@@ -100,22 +105,30 @@ const { freshIds, isAwayFromTop, updatePosition } = useLogArrivals(
   filteredLogs,
   listTop,
 );
+let releaseFrame: number | undefined;
+const cancelRelease = () => {
+  if (releaseFrame !== undefined) {
+    cancelAnimationFrame(releaseFrame);
+    releaseFrame = undefined;
+  }
+};
 watch(isAwayFromTop, (away) => {
+  cancelRelease();
   if (away) {
     isReading.value = true;
     return;
   }
-  // The virtualizer learns the new offset from the scroll event; releasing held
-  // logs before that makes its size corrections scroll back to the old offset.
-  requestAnimationFrame(() => {
+  releaseFrame = requestAnimationFrame(() => {
+    releaseFrame = undefined;
     isReading.value = isAwayFromTop.value;
   });
 });
+onBeforeUnmount(cancelRelease);
 
 const scrollToNewest = () => {
   const scroller = scrollElement.value;
   const top = listTop();
-  if (scroller !== null && top !== undefined && top < 0) {
+  if (scroller !== undefined && top !== undefined && top < 0) {
     scroller.scrollTop += top;
   }
   updatePosition();
@@ -125,18 +138,8 @@ watch(resetKey, async () => {
   await nextTick();
   scrollToNewest();
 });
-watch(
-  scrollElement,
-  (scroller, previous) => {
-    previous?.removeEventListener("scroll", updatePosition);
-    scroller?.addEventListener("scroll", updatePosition, { passive: true });
-    updatePosition();
-  },
-  { immediate: true },
-);
-onBeforeUnmount(() =>
-  scrollElement.value?.removeEventListener("scroll", updatePosition),
-);
+useEventListener(scrollElement, "scroll", updatePosition, { passive: true });
+watch(scrollElement, updatePosition, { immediate: true });
 
 const measureRow = (el: unknown) => {
   if (el instanceof Element) {
@@ -154,11 +157,14 @@ const redirectWheelToList = (event: WheelEvent) => {
     return;
   }
   const scroller = scrollElement.value;
-  if (scroller === null) {
+  if (scroller === undefined) {
     return;
   }
-  scroller.scrollTop +=
-    event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+  const delta = verticalWheelScroll(event, scroller.clientHeight);
+  if (delta === undefined) {
+    return;
+  }
+  scroller.scrollTop += delta;
   event.preventDefault();
 };
 
@@ -225,13 +231,13 @@ const exitLogOnEscape = (event: KeyboardEvent) => {
 
     <div
       v-else-if="filteredLogs.length > 0"
-      ref="ownScroller"
+      :ref="setOwnScroller"
       :class="{
         'min-h-0 flex-1 overflow-y-auto': pageScroller === undefined,
       }"
     >
       <div
-        ref="listRef"
+        :ref="setListRef"
         class="relative w-full"
         :style="{ height: `${totalSize}px` }"
       >

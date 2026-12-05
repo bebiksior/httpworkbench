@@ -27,8 +27,31 @@ export const parseSmtpCommand = (
   };
 };
 
-export const unstuffDataDot = (line: string): string => {
-  return line.startsWith(".") ? line.slice(1) : line;
+export type SmtpLine = {
+  bytes: Buffer;
+  crlf: boolean;
+};
+
+export const takeSmtpLine = (
+  pending: Buffer,
+): { line: SmtpLine; rest: Buffer } | undefined => {
+  const newlineIndex = pending.indexOf(0x0a);
+  if (newlineIndex === -1) {
+    return undefined;
+  }
+
+  const crlf = newlineIndex > 0 && pending[newlineIndex - 1] === 0x0d;
+  return {
+    line: {
+      bytes: pending.subarray(0, crlf ? newlineIndex - 1 : newlineIndex),
+      crlf,
+    },
+    rest: pending.subarray(newlineIndex + 1),
+  };
+};
+
+export const unstuffDataDot = (line: Buffer): Buffer => {
+  return line.length > 1 && line[0] === 0x2e ? line.subarray(1) : line;
 };
 
 export const parsePathAddress = (
@@ -82,19 +105,21 @@ export const formatSmtpLogRaw = (params: {
   clientAddress: string;
   ehloName: string | undefined;
   mailFrom: string;
-  rcptTo: string;
+  rcptTo: readonly string[];
   sizeBytes: number;
   truncated: boolean;
   instancesDomain: string;
   message: string;
+  rawEncoding?: "utf8" | "latin1";
 }): string => {
   const envelope = [
     `CLIENT: ${params.clientAddress}`,
     `EHLO: ${params.ehloName ?? ""}`,
     `MAIL FROM: <${params.mailFrom}>`,
-    `RCPT TO: <${params.rcptTo}>`,
+    ...params.rcptTo.map((address) => `RCPT TO: <${address}>`),
     `SIZE: ${params.sizeBytes} bytes`,
     `ZONE: ${normalizeHostname(params.instancesDomain)}`,
+    ...(params.rawEncoding === "latin1" ? ["ENCODING: latin1"] : []),
   ].join("\n");
 
   const message = params.truncated

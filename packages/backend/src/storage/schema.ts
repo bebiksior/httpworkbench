@@ -13,6 +13,7 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import type { RawMailEncoding } from "./rawMail";
 
 export const users = sqliteTable(
   "users",
@@ -237,6 +238,10 @@ export const mailMessages = sqliteTable(
       .notNull(),
     clientAddress: text("clientAddress"),
     raw: text("raw").notNull(),
+    rawEncoding: text("rawEncoding", { enum: ["utf8", "latin1"] })
+      .$type<RawMailEncoding>()
+      .notNull()
+      .default("utf8"),
   },
   (table) => [
     uniqueIndex("mailMessages_id_unique").on(table.id),

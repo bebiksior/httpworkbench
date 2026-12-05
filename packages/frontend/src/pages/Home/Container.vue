@@ -5,7 +5,7 @@ import InputIcon from "primevue/inputicon";
 import InputText from "primevue/inputtext";
 import Message from "primevue/message";
 import Skeleton from "primevue/skeleton";
-import { computed, useTemplateRef } from "vue";
+import { computed } from "vue";
 import { storeToRefs } from "pinia";
 import { CardSkeleton } from "@/components/CardSkeleton";
 import { EmptyCard } from "@/components/EmptyCard";
@@ -50,9 +50,6 @@ const { isGuest } = storeToRefs(authStore);
 
 const { page, pageCount, pageSlice, rangeText, showPager, goTo } =
   usePagination({
-    list: useTemplateRef<HTMLElement>("list"),
-    cards: useTemplateRef<HTMLElement>("cards"),
-    scroller: useTemplateRef<HTMLElement>("scroller"),
     items: filteredInstances,
     isReady: () => !isLoading.value && instances.value !== undefined,
     resetOn: searchQuery,
@@ -61,7 +58,6 @@ const { page, pageCount, pageSlice, rangeText, showPager, goTo } =
 
 <template>
   <div
-    ref="scroller"
     class="flex h-full flex-col overflow-y-auto bg-surface-50 dark:bg-surface-900"
   >
     <PageHeader title="Instances" :subtitle="countText">
@@ -147,8 +143,8 @@ const { page, pageCount, pageSlice, rangeText, showPager, goTo } =
       </div>
 
       <template v-else-if="filteredInstances.length > 0">
-        <div ref="list" class="flex-1">
-          <ul ref="cards" class="space-y-3 sm:space-y-4" aria-label="Instances">
+        <div class="flex-1">
+          <ul class="space-y-3 sm:space-y-4" aria-label="Instances">
             <li v-for="instance in pageSlice" :key="instance.id">
               <InstanceItem :instance="instance" />
             </li>

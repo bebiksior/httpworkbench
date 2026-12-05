@@ -22,8 +22,15 @@ export const useLogsPanelControls = (
   const route = useRoute();
   const preferences = useInstanceDetailPreferencesStore();
   const { selectedLogTypes: selectedTypes } = storeToRefs(preferences);
-  const searchParam = route.query.search;
-  const searchQuery = ref(typeof searchParam === "string" ? searchParam : "");
+  const routeSearch = computed(() => {
+    const raw = route.query.search;
+    const value = Array.isArray(raw) ? raw[0] : raw;
+    return typeof value === "string" ? value : "";
+  });
+  const searchQuery = ref(routeSearch.value);
+  watch(routeSearch, (search) => {
+    searchQuery.value = search;
+  });
 
   const viewQuery = computed(() => {
     const raw = route.query.view;
@@ -33,10 +40,13 @@ export const useLogsPanelControls = (
     return raw;
   });
 
-  const normalizedSearchQuery = computed(() =>
-    searchQuery.value.trim().toLowerCase(),
+  const debouncedSearchQuery = refDebounced(
+    computed(() => searchQuery.value.trim()),
+    150,
   );
-  const debouncedSearchQuery = refDebounced(normalizedSearchQuery, 150);
+  const normalizedSearchQuery = computed(() =>
+    debouncedSearchQuery.value.toLowerCase(),
+  );
   const searchableTextCache = new WeakMap<Log, string>();
 
   const getSearchableText = (log: Log) => {
@@ -54,7 +64,7 @@ export const useLogsPanelControls = (
     if (!selectedTypes.value.includes(log.type)) {
       return false;
     }
-    const query = debouncedSearchQuery.value;
+    const query = normalizedSearchQuery.value;
     return query === "" || getSearchableText(log).includes(query);
   };
 
@@ -89,7 +99,7 @@ export const useLogsPanelControls = (
     const search = debouncedSearchQuery.value;
     return [
       `No ${types === "" ? "" : `${types} `}logs`,
-      search === "" ? "" : ` match “${searchQuery.value.trim()}”`,
+      search === "" ? "" : ` match “${search}”`,
     ].join("");
   });
 
@@ -111,17 +121,6 @@ export const useLogsPanelControls = (
     selectedTypes.value = [...selectedTypes.value, type];
   };
 
-  const getFilterButtonClass = (active: boolean) =>
-    [
-      "inline-flex h-9 cursor-pointer items-center rounded-lg border px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
-      active
-        ? "border-primary bg-primary/10 text-primary shadow-sm hover:border-primary hover:bg-primary/15 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-50 dark:hover:border-surface-500 dark:hover:bg-surface-700"
-        : "",
-      !active
-        ? "border-surface-300 bg-white text-surface-600 hover:border-surface-400 hover:bg-surface-50 hover:text-surface-800 dark:border-surface-800 dark:bg-transparent dark:text-surface-400 dark:hover:border-surface-600 dark:hover:bg-surface-900/70 dark:hover:text-surface-200"
-        : "",
-    ].join(" ");
-
   watch(
     viewQuery,
     (view) => {
@@ -134,6 +133,7 @@ export const useLogsPanelControls = (
 
   return {
     searchQuery,
+    debouncedSearchQuery,
     filteredLogs,
     newLogCount,
     eventsLabel,
@@ -142,6 +142,5 @@ export const useLogsPanelControls = (
     clearFilters,
     isTypeSelected,
     toggleType,
-    getFilterButtonClass,
   };
 };

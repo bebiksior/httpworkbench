@@ -1,4 +1,5 @@
 import {
+  compareRouteDisplayOrder,
   MAX_INSTANCE_ROUTES,
   type Log,
   RoutePathSchema,
@@ -7,6 +8,7 @@ import {
   type InstanceRoute,
   type RouteMethod,
 } from "shared";
+import { normalizeLineEndings } from "@/utils/httpResponse";
 
 export type RouteDraft = {
   key: string;
@@ -18,8 +20,6 @@ export type RouteDraft = {
 
 let nextDraftKey = 0;
 const createDraftKey = () => `route-${(nextDraftKey += 1)}`;
-
-const normalizeLineEndings = (value: string) => value.replace(/\r\n/g, "\n");
 
 export const toRouteDrafts = (routes: readonly InstanceRoute[]): RouteDraft[] =>
   routes.map((route) => ({ ...route, key: createDraftKey(), saved: route }));
@@ -91,29 +91,17 @@ export const routeLabel = (route: Pick<RouteDraft, "method" | "path">) =>
 export const statusCode = (raw: string) =>
   /^HTTP\/\S+\s+(\d{3})\b/.exec(raw.trimStart())?.[1];
 
-type RoutePattern = Pick<RouteDraft, "method" | "path">;
-
-const literalLength = (path: string) => path.replaceAll("*", "").length;
-
-const compareRoutePriority = (a: RoutePattern, b: RoutePattern) => {
-  const pathA = a.path.trim();
-  const pathB = b.path.trim();
-  const wildA = pathA.includes("*");
-  const wildB = pathB.includes("*");
-  if (wildA !== wildB) return wildA ? 1 : -1;
-  if (wildA) {
-    const difference = literalLength(pathB) - literalLength(pathA);
-    if (difference !== 0) return difference;
-  }
-  return (
-    pathA.localeCompare(pathB) ||
-    Number(a.method === undefined) - Number(b.method === undefined) ||
-    (a.method ?? "").localeCompare(b.method ?? "")
-  );
-};
+const trimmedPattern = ({ method, path }: RouteDraft) => ({
+  method,
+  path: path.trim(),
+});
 
 export const priorityOrder = (drafts: readonly RouteDraft[]) =>
-  [...drafts].sort(compareRoutePriority).map((draft) => draft.key);
+  [...drafts]
+    .sort((a, b) =>
+      compareRouteDisplayOrder(trimmedPattern(a), trimmedPattern(b)),
+    )
+    .map((draft) => draft.key);
 
 export const arrangeByOrder = (
   drafts: readonly RouteDraft[],

@@ -1,4 +1,3 @@
-import { useConfirm } from "primevue/useconfirm";
 import { computed, onBeforeUnmount, ref } from "vue";
 import {
   aiApi,
@@ -6,7 +5,7 @@ import {
   type DeviceAuthorization,
   type DeviceAuthorizationPoll,
 } from "@/api/domains/ai";
-import { useNotify } from "@/composables";
+import { useConfirmDanger, useNotify } from "@/composables";
 import { getErrorMessage } from "@/utils/error";
 import {
   clearAiApiKey,
@@ -56,7 +55,7 @@ const toPollRequest = (
 
 export const useAi = () => {
   const { isEnabled, apiKeys, subscriptions } = useAiSettings();
-  const confirm = useConfirm();
+  const confirm = useConfirmDanger();
   const notify = useNotify();
   const connectionStates = ref<
     Record<AiSubscriptionProviderId, SubscriptionConnectionState>

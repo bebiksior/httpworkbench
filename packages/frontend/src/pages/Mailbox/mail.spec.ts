@@ -9,6 +9,7 @@ import {
   formatMailTime,
   linkifyText,
   parseRecipients,
+  recipientsError,
   replyDraft,
 } from "./mail";
 
@@ -108,5 +109,29 @@ describe("mail helpers", () => {
       { text: "https://a.example/v?t=1", href: "https://a.example/v?t=1" },
       { text: ". Thanks" },
     ]);
+  });
+});
+
+describe("recipientsError", () => {
+  test("accepts valid addresses", () => {
+    expect(recipientsError(["a@b.co", "admin+reset@x.example.com"])).toBe(
+      undefined,
+    );
+  });
+
+  test("names every invalid address", () => {
+    expect(recipientsError(["a@b.co", "nope"])).toBe("Invalid address: nope");
+    expect(recipientsError(["x@", "@y.com", "a b@c.com"])).toBe(
+      "Invalid addresses: x@, @y.com, a b@c.com",
+    );
+    expect(recipientsError([`${"a".repeat(64)}@${"b".repeat(190)}.com`])).toBe(
+      `Invalid address: ${"a".repeat(64)}@${"b".repeat(190)}.com`,
+    );
+  });
+
+  test("limits the number of recipients", () => {
+    const recipients = Array.from({ length: 11 }, (_, i) => `u${i}@x.com`);
+    expect(recipientsError(recipients)).toBe("Up to 10 recipients per message");
+    expect(recipientsError(recipients.slice(0, 10))).toBe(undefined);
   });
 });

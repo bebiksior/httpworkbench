@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import Button from "primevue/button";
-import { useConfirm } from "primevue/useconfirm";
+import { useConfirmDanger } from "@/composables";
 import type { Webhook } from "shared";
 import { toRefs } from "vue";
 import { useDeleteWebhook } from "@/queries/domains/useWebhooks";
@@ -17,7 +17,7 @@ const emit = defineEmits<{
 
 const { webhooks, isLoading } = toRefs(props);
 
-const confirm = useConfirm();
+const confirm = useConfirmDanger();
 const deleteWebhookMutation = useDeleteWebhook();
 
 const handleDelete = (webhook: Webhook) => {

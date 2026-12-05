@@ -19,9 +19,7 @@ const closeSocket = (
 ): void => {
   try {
     socket.close?.(code, reason);
-  } catch {
-    // The socket may already be closed.
-  }
+  } catch {}
 };
 
 export const waitForInstanceLog = logWaiters.wait;

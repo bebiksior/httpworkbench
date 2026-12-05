@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useClipboard } from "@vueuse/core";
 import Button from "primevue/button";
 import Checkbox from "primevue/checkbox";
 import Dialog from "primevue/dialog";
@@ -19,14 +20,22 @@ const selectedScopes = ref<ApiKeyScope[]>(
   scopeOptions.map((scope) => scope.value),
 );
 const createdApiKey = ref<CreatedApiKey | undefined>(undefined);
-const copied = ref(false);
+const copiedKeyId = ref<string | undefined>(undefined);
+const { copy, copied } = useClipboard({ legacy: true });
+
+const isCurrentKeyCopied = computed(
+  () =>
+    copied.value &&
+    createdApiKey.value !== undefined &&
+    copiedKeyId.value === createdApiKey.value.apiKey.id,
+);
 
 watch(visible, (isVisible) => {
   if (!isVisible) {
     name.value = "";
     selectedScopes.value = scopeOptions.map((scope) => scope.value);
     createdApiKey.value = undefined;
-    copied.value = false;
+    copiedKeyId.value = undefined;
     createApiKeyMutation.reset();
   }
 });
@@ -47,6 +56,7 @@ const createApiKey = () => {
     },
     {
       onSuccess: (created) => {
+        copiedKeyId.value = undefined;
         createdApiKey.value = created;
       },
     },
@@ -54,11 +64,14 @@ const createApiKey = () => {
 };
 
 const copyCreatedKey = async () => {
-  if (createdApiKey.value === undefined) {
+  const key = createdApiKey.value;
+  if (key === undefined) {
     return;
   }
-  await navigator.clipboard.writeText(createdApiKey.value.secret);
-  copied.value = true;
+  await copy(key.secret);
+  if (copied.value && createdApiKey.value?.apiKey.id === key.apiKey.id) {
+    copiedKeyId.value = key.apiKey.id;
+  }
 };
 </script>
 
@@ -87,8 +100,8 @@ const copyCreatedKey = async () => {
         />
         <div class="flex flex-col gap-2 sm:flex-row">
           <Button
-            :label="copied ? 'Copied' : 'Copy Key'"
-            :icon="copied ? 'pi pi-check' : 'pi pi-copy'"
+            :label="isCurrentKeyCopied ? 'Copied' : 'Copy Key'"
+            :icon="isCurrentKeyCopied ? 'pi pi-check' : 'pi pi-copy'"
             class="flex-1"
             @click="copyCreatedKey"
           />

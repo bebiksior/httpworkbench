@@ -71,7 +71,6 @@ export const matchInstanceZone = (
   });
 };
 
-// Aliases keep hosts handed out under earlier instances domains working.
 export const resolveInstanceNameInZones = (
   name: string,
   instancesDomain: string,

@@ -5,6 +5,7 @@ import { version } from "../../version";
 import { extractVerificationCode } from "../verificationCode";
 import {
   PhoneProviderError,
+  untilAborted,
   type PhoneProvider,
   type ProviderPhone,
 } from "./provider";
@@ -14,7 +15,9 @@ const baseUrl = "https://www.textverified.com";
 // without Content-Length, so every request names this client explicitly.
 const userAgent = `httpworkbench/${version}`;
 const tokenRefreshMarginMs = 60_000;
+const requestTimeoutMs = 15_000;
 const maxAttempts = 4;
+const maxPages = 100;
 const linkSchema = z.object({ href: z.string().nullish() });
 const rentalSchema = z.object({
   id: z.string(),
@@ -41,17 +44,32 @@ const wakeSchema = z.object({
   usageWindowEnd: z.string().nullish(),
 });
 
+const isTimeout = (error: unknown) =>
+  error instanceof Error &&
+  (error.name === "TimeoutError" || error.name === "AbortError");
+
+const timedOut = () => new PhoneProviderError("Textverified timed out", 504);
+
 const readJson = async <T>(
   response: Response,
   schema: z.ZodType<T>,
   signal?: AbortSignal,
 ) => {
+  let body: unknown;
   try {
-    return schema.parse(await response.json());
-  } catch {
+    body = await response.json();
+  } catch (error) {
     signal?.throwIfAborted();
+    if (isTimeout(error)) {
+      throw timedOut();
+    }
     throw new PhoneProviderError("Textverified returned an invalid response");
   }
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    throw new PhoneProviderError("Textverified returned an invalid response");
+  }
+  return parsed.data;
 };
 
 const providerUrl = (link: string, relativeTo = baseUrl) => {
@@ -135,17 +153,19 @@ export const createTextverifiedProvider = (
           },
           body: body === undefined ? undefined : JSON.stringify(body),
           signal: signal
-            ? AbortSignal.any([signal, AbortSignal.timeout(15_000)])
-            : AbortSignal.timeout(15_000),
+            ? AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)])
+            : AbortSignal.timeout(requestTimeoutMs),
           redirect: "manual",
         });
-      } catch {
+      } catch (error) {
         signal?.throwIfAborted();
         if (method === "GET" && attempt + 1 < maxAttempts) {
           await sleep(backoffMs(attempt), signal);
           continue;
         }
-        throw new PhoneProviderError("Textverified is unreachable");
+        throw isTimeout(error)
+          ? timedOut()
+          : new PhoneProviderError("Textverified is unreachable");
       }
       const retryable =
         method === "GET" && (response.status === 429 || response.status >= 500);
@@ -175,14 +195,12 @@ export const createTextverifiedProvider = (
       );
     }
     const body = await readJson(response, tokenSchema);
-    // expiresIn holds even when the local clock disagrees with Textverified's.
-    const expiries = [
-      toTimestamp(body.expiresAt),
-      body.expiresIn == null ? undefined : now() + body.expiresIn * 1000,
-    ].filter((at) => at !== undefined);
     token = {
       value: body.token,
-      expiresAt: expiries.length === 0 ? now() : Math.min(...expiries),
+      expiresAt:
+        body.expiresIn != null && body.expiresIn > 0
+          ? now() + body.expiresIn * 1000
+          : (toTimestamp(body.expiresAt) ?? now()),
     };
     return token.value;
   };
@@ -194,15 +212,7 @@ export const createTextverifiedProvider = (
     pendingToken ??= authenticate().finally(() => {
       pendingToken = undefined;
     });
-    if (signal === undefined) return pendingToken;
-    const aborted = Promise.withResolvers<never>();
-    const onAbort = () => aborted.reject(signal.reason);
-    signal.addEventListener("abort", onAbort, { once: true });
-    try {
-      return await Promise.race([pendingToken, aborted.promise]);
-    } finally {
-      signal.removeEventListener("abort", onAbort);
-    }
+    return untilAborted(pendingToken, signal);
   };
 
   const call = async (
@@ -259,6 +269,9 @@ export const createTextverifiedProvider = (
     for (;;) {
       if (visited.has(url)) {
         throw new PhoneProviderError("Textverified returned a repeated page");
+      }
+      if (visited.size >= maxPages) {
+        throw new PhoneProviderError("Textverified returned too many pages");
       }
       visited.add(url);
       const page = await readJson(

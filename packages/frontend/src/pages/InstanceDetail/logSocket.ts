@@ -37,6 +37,7 @@ export const createLogSocket = ({
   let generation = 0;
   let lastHeartbeatAt = 0;
   let lastPingSentAt: number | undefined;
+  let disposed = false;
 
   const isStale = (id: string, expectedGeneration: number, ws?: WebSocket) =>
     generation !== expectedGeneration ||
@@ -119,7 +120,7 @@ export const createLogSocket = ({
       }
     }, STREAM_OPEN_TIMEOUT_MS);
 
-    ws.onopen = async () => {
+    ws.onopen = () => {
       if (isStale(id, expectedGeneration, ws)) {
         ws.close();
         return;
@@ -128,7 +129,7 @@ export const createLogSocket = ({
       reconnectAttempt = 0;
       lastHeartbeatAt = Date.now();
       sendHeartbeat(ws, id, expectedGeneration);
-      await onOpen();
+      onOpen().catch(() => undefined);
     };
     ws.onmessage = (message) => {
       if (isStale(id, expectedGeneration, ws)) {
@@ -173,7 +174,7 @@ export const createLogSocket = ({
 
   const checkHealth = () => {
     const id = instanceId;
-    if (id === "") return;
+    if (id === "" || reconnectTimeout !== undefined) return;
     if (connection === undefined) {
       openStream(id);
       return;
@@ -204,6 +205,7 @@ export const createLogSocket = ({
   };
 
   const connect = (id: string) => {
+    if (disposed) return;
     generation += 1;
     reconnectAttempt = 0;
     closeConnection();
@@ -221,8 +223,13 @@ export const createLogSocket = ({
   };
 
   const dispose = () => {
+    disposed = true;
     generation += 1;
-    if (healthInterval !== undefined) clearInterval(healthInterval);
+    instanceId = "";
+    if (healthInterval !== undefined) {
+      clearInterval(healthInterval);
+      healthInterval = undefined;
+    }
     closeConnection();
   };
 

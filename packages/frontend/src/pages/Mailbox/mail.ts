@@ -1,7 +1,9 @@
 import dayjs from "dayjs";
 import {
+  MAIL_RECIPIENT_PATTERN,
   MAIL_SIZE_LIMIT_BYTES,
   MAX_MAIL_ATTACHMENTS,
+  MAX_MAIL_RECIPIENTS,
   type EmailAddress,
   type MailMessage,
   type MailMessageSummary,
@@ -61,16 +63,6 @@ export const formatExpiry = (
     : `Expires in ${Math.round(hours / 24)}d`;
 };
 
-export const formatSize = (bytes: number) => {
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  if (bytes < 1024 * 1024) {
-    return `${Math.round(bytes / 1024)} KB`;
-  }
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-};
-
 export const MAX_ATTACHMENT_BYTES =
   Math.floor((MAIL_SIZE_LIMIT_BYTES * 3) / 4) - 64 * 1024;
 
@@ -98,6 +90,20 @@ export const parseRecipients = (value: string) =>
     .split(/[\s,;]+/)
     .map((entry) => entry.trim())
     .filter((entry) => entry !== "");
+
+export const recipientsError = (recipients: string[]) => {
+  if (recipients.length > MAX_MAIL_RECIPIENTS) {
+    return `Up to ${MAX_MAIL_RECIPIENTS} recipients per message`;
+  }
+  const invalid = recipients.filter(
+    (recipient) =>
+      recipient.length > 254 || !MAIL_RECIPIENT_PATTERN.test(recipient),
+  );
+  if (invalid.length === 0) {
+    return undefined;
+  }
+  return `Invalid ${invalid.length === 1 ? "address" : "addresses"}: ${invalid.join(", ")}`;
+};
 
 export const replyDraft = (message: MailMessage): ComposeDraft => {
   const recipient = message.replyTo[0]?.address ?? message.from?.address ?? "";

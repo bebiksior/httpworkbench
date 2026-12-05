@@ -187,6 +187,55 @@ describe("mailbox routes", () => {
     expect((await request("/api/mailboxes/mbx00001")).status).toBe(404);
   });
 
+  test("serves the stored bytes of a message source", async () => {
+    const insert = (id: string, raw: string, rawEncoding: "utf8" | "latin1") =>
+      addMailMessage({
+        id,
+        mailboxId: "mbx00001",
+        direction: "inbound",
+        timestamp: Date.now(),
+        isRead: false,
+        fromName: null,
+        fromAddress: "a@example.com",
+        toJson: [],
+        subject: "",
+        preview: "",
+        attachmentCount: 0,
+        sizeBytes: raw.length,
+        messageId: null,
+        mailFrom: "a@example.com",
+        rcptToJson: [],
+        clientAddress: null,
+        raw,
+        rawEncoding,
+      });
+    insert("latin", "Subject: caf\u00e9\r\n\r\n\u00ff\r\n", "latin1");
+    insert("utf8", "Subject: Zażółć\r\n\r\n✓\r\n", "utf8");
+
+    const latin = await call(
+      "/api/mailboxes/mbx00001/messages/latin/raw",
+      "GET",
+    );
+    expect(Buffer.from(await latin.arrayBuffer())).toEqual(
+      Buffer.from([
+        ...Buffer.from("Subject: caf"),
+        0xe9,
+        0x0d,
+        0x0a,
+        0x0d,
+        0x0a,
+        0xff,
+        0x0d,
+        0x0a,
+      ]),
+    );
+    expect(latin.headers.get("content-type")).toBe("text/plain");
+
+    const utf8 = await call("/api/mailboxes/mbx00001/messages/utf8/raw", "GET");
+    expect(await utf8.text()).toBe("Subject: Zażółć\r\n\r\n✓\r\n");
+    expect(utf8.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+  });
+
   test("marks messages read and rejects unknown messages and cursors", async () => {
     addMailMessage({
       id: "msg-2",

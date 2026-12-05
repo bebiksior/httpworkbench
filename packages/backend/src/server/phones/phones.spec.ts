@@ -304,6 +304,23 @@ describe("phones", () => {
     });
   });
 
+  test("flags credentials it can no longer decrypt instead of masking them", async () => {
+    getDb()
+      .$client.prepare(
+        "INSERT INTO phoneProviders VALUES ('alice', 'textverified', 'v2.unknown.key', 1)",
+      )
+      .run();
+
+    expect(await (await call("alice", "/api/phone-providers")).json()).toEqual([
+      {
+        provider: "textverified",
+        credentials: {},
+        unreadable: true,
+        createdAt: 1,
+      },
+    ]);
+  });
+
   test("fully masks credentials shorter than the displayed suffix", async () => {
     accounts.set("abcd", bob);
     const saved = await saveTextverified("bob", bob.username, "abcd");
@@ -495,6 +512,52 @@ describe("phones", () => {
     expect(watch).toMatchObject({ ok: false, error: { status: 504 } });
   });
 
+  test("reports a cancelled watch instead of an empty or timed out one", async () => {
+    await saveTextverified("bob", bob.username, "bob-key-0002");
+    const controller = new AbortController();
+    const watching = watchPhoneSms("bob", "lr_bob", {
+      cursor: { at: 0, id: "" },
+      timeoutMs: 10_000,
+      signal: controller.signal,
+    });
+    await delay(50);
+    controller.abort();
+
+    expect(await watching).toEqual({
+      ok: false,
+      error: { message: "Watch cancelled", status: 499 },
+    });
+  });
+
+  test("ends a watch with no new SMS as an empty result when it times out", async () => {
+    await saveTextverified("bob", bob.username, "bob-key-0002");
+    const watch = await watchPhoneSms("bob", "lr_bob", {
+      cursor: { at: 0, id: "" },
+      timeoutMs: 50,
+      signal: new AbortController().signal,
+    });
+
+    expect(watch).toEqual({
+      ok: true,
+      value: { messages: [], cursor: { at: 0, id: "" } },
+    });
+  });
+
+  test("rejects a malformed watch_phone cursor as a tool error", async () => {
+    await saveTextverified("alice", "alice@example.com", "alice-key-0001");
+    const mcp = await connectMcp("alice");
+    try {
+      const result = await mcp.call("watch_phone", {
+        phoneId: "lr_alice",
+        cursor: Buffer.from('{"at":"x"}').toString("base64url"),
+      });
+      expect(result.isError).toBe(true);
+      expect(result.content?.[0]?.text).toBe("Invalid cursor");
+    } finally {
+      await mcp.client.close();
+    }
+  });
+
   test("tells agents when no provider is configured", async () => {
     const mcp = await connectMcp("alice");
     try {
@@ -544,6 +607,27 @@ describe("phones", () => {
         (await testProvider("https://workbench.example", authorization)).status,
       ).toBe(404);
     }
+  });
+
+  test("testing a provider preserves cached phone inventory when verification fails", async () => {
+    await saveTextverified("alice", "alice@example.com", "alice-key-0001");
+    const first = await call("alice", "/api/phones");
+    expect(first.status).toBe(200);
+    expect(await first.json()).toHaveLength(1);
+
+    alice.beforeListRentals = async () => {
+      throw new Error("temporary upstream outage");
+    };
+    const tested = await call(
+      "alice",
+      "/api/phone-providers/textverified/test",
+      "POST",
+    );
+    expect(tested.status).toBe(502);
+
+    const cached = await call("alice", "/api/phones");
+    expect(cached.status).toBe(200);
+    expect(await cached.json()).toHaveLength(1);
   });
 
   test("requires phone scopes", async () => {

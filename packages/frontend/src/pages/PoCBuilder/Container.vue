@@ -3,16 +3,16 @@ import { computed, ref, watch, onMounted, onUnmounted } from "vue";
 import { useRoute, onBeforeRouteLeave } from "vue-router";
 import { useRouter } from "vue-router";
 import { useMagicKeys } from "@vueuse/core";
-import { useConfirm } from "primevue/useconfirm";
+import { useConfirmDanger } from "@/composables";
 import { storeToRefs } from "pinia";
 import { useBuilderStore } from "@/stores";
 import { ThreePanelLayout, TwoPanelLayout, MobileLayout } from "./layouts";
-import { createLeaveGuard } from "./exitBuilder";
+import { createLeaveGuard } from "@/composables/leaveGuard";
 import { provideBuilderPage, useBuilderPage } from "./useBuilderPage";
 
 const route = useRoute();
 const router = useRouter();
-const confirm = useConfirm();
+const confirm = useConfirmDanger();
 const instanceId = computed(() => route.params.id as string);
 
 const builderStore = useBuilderStore();

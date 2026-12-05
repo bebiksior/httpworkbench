@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ROUTE_METHODS, type RouteMethod } from "shared";
-import { computed, ref } from "vue";
+import { computed, ref, toRefs } from "vue";
 
 const props = defineProps<{
   method?: RouteMethod;
@@ -12,8 +12,10 @@ const emit = defineEmits<{
   "update:path": [path: string];
 }>();
 
+const { method } = toRefs(props);
+
 const pathInput = ref<HTMLInputElement>();
-const methodWidth = computed(() => `${(props.method ?? "*").length + 4}ch`);
+const methodWidth = computed(() => `${(method.value ?? "*").length + 4}ch`);
 
 const onMethodChange = (event: Event) => {
   const value = (event.target as HTMLSelectElement).value;

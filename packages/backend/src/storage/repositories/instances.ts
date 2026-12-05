@@ -16,6 +16,7 @@ import {
   sql,
   type Placeholder,
 } from "drizzle-orm";
+import { createByteLruCache } from "../byteLruCache";
 import { getDb, preparedStatement } from "../db";
 import { toDomainInstance, toInstanceRow } from "../records";
 import { instances, instanceWebhooks } from "../schema";
@@ -23,24 +24,44 @@ import { instances, instanceWebhooks } from "../schema";
 export const activeInstanceCondition = (now: number | Placeholder) =>
   or(isNull(instances.expiresAt), gt(instances.expiresAt, now));
 
-type WebhookMutationStore = Pick<ReturnType<typeof getDb>, "delete" | "insert">;
+type InstanceDb = Pick<
+  ReturnType<typeof getDb>,
+  "select" | "insert" | "update" | "delete"
+>;
+
+const readWebhookIds = (database: InstanceDb, instanceId: string): string[] =>
+  database
+    .select({ webhookId: instanceWebhooks.webhookId })
+    .from(instanceWebhooks)
+    .where(eq(instanceWebhooks.instanceId, instanceId))
+    .orderBy(asc(instanceWebhooks.position))
+    .all()
+    .map(({ webhookId }) => webhookId);
 
 const getActiveInstanceById = (
+  database: InstanceDb,
   id: string,
   now: number,
 ): Instance | undefined => {
-  const row = getDb()
+  const row = database
     .select()
     .from(instances)
     .where(and(eq(instances.id, id), activeInstanceCondition(now)))
     .get();
   return row === undefined
     ? undefined
-    : toDomainInstance(row, getWebhookIdsForInstance(id));
+    : toDomainInstance(row, readWebhookIds(database, id));
 };
 
+const webhooksEqual = (
+  left: readonly string[],
+  right: readonly string[],
+): boolean =>
+  left.length === right.length &&
+  left.every((webhookId, index) => webhookId === right[index]);
+
 const replaceInstanceWebhooks = (
-  database: WebhookMutationStore,
+  database: InstanceDb,
   instanceId: string,
   webhookIds: string[],
 ) => {
@@ -65,18 +86,52 @@ export function addInstance(instance: InstanceInput): Instance {
     },
     { behavior: "immediate" },
   );
-  forgetServableInstance(parsed.id);
+  servableCache.delete(parsed.id);
   return parsed;
 }
 
-export function addGuestInstance(instance: InstanceInput): Instance {
-  const parsed = InstanceSchema.parse(instance);
-  if (parsed.ownerId !== GUEST_OWNER_ID || parsed.webhookIds.length !== 0) {
-    throw new Error("Invalid guest instance");
+export function reserveGuestInstance(input: {
+  createdAt: number;
+  expiresAt: number;
+  raw: string;
+  maxActive: number;
+  generateId: () => string;
+}): Instance | undefined {
+  const reserved = getDb().transaction(
+    (tx) => {
+      const activeCount =
+        tx
+          .select({ count: count() })
+          .from(instances)
+          .where(
+            and(
+              eq(instances.ownerId, GUEST_OWNER_ID),
+              activeInstanceCondition(Date.now()),
+            ),
+          )
+          .get()?.count ?? 0;
+      if (activeCount >= input.maxActive) {
+        return undefined;
+      }
+      const parsed = InstanceSchema.parse({
+        id: input.generateId(),
+        ownerId: GUEST_OWNER_ID,
+        createdAt: input.createdAt,
+        expiresAt: input.expiresAt,
+        webhookIds: [],
+        public: false,
+        locked: false,
+        raw: input.raw,
+      });
+      tx.insert(instances).values(toInstanceRow(parsed)).run();
+      return parsed;
+    },
+    { behavior: "immediate" },
+  );
+  if (reserved !== undefined) {
+    servableCache.delete(reserved.id);
   }
-  getDb().insert(instances).values(toInstanceRow(parsed)).run();
-  forgetServableInstance(parsed.id);
-  return parsed;
+  return reserved;
 }
 
 export function countActiveInstancesByOwner(ownerId: string): number {
@@ -95,7 +150,7 @@ export function countActiveInstancesByOwner(ownerId: string): number {
 }
 
 export function getInstanceById(id: string): Instance | undefined {
-  return getActiveInstanceById(id, Date.now());
+  return getActiveInstanceById(getDb(), id, Date.now());
 }
 
 export type ServableInstance = {
@@ -147,66 +202,57 @@ const instanceAccessMetadataStatement = preparedStatement((db) =>
     .prepare(),
 );
 
-const maxServableCacheBytes = 64 * 1024 * 1024;
-const servableCache = new Map<
-  string,
-  { instance: ServableInstance; size: number }
->();
-let servableCacheBytes = 0;
+const servableCache = createByteLruCache<string, ServableInstance>(
+  64 * 1024 * 1024,
+);
 let servableCacheDb: ReturnType<typeof getDb> | undefined;
 
-const forgetServableInstance = (id: string) => {
-  const entry = servableCache.get(id);
-  if (entry !== undefined) {
-    servableCache.delete(id);
-    servableCacheBytes -= entry.size;
-  }
-};
-
-const rememberServableInstance = (instance: ServableInstance) => {
-  const size =
-    (instance.raw.length +
-      instance.routes.reduce((total, route) => total + route.raw.length, 0)) *
-    2;
-  if (size > maxServableCacheBytes) {
-    return;
-  }
-  for (const [oldestId] of servableCache) {
-    if (servableCacheBytes + size <= maxServableCacheBytes) {
-      break;
-    }
-    forgetServableInstance(oldestId);
-  }
-  servableCache.set(instance.id, { instance, size });
-  servableCacheBytes += size;
-};
+const servableInstanceBytes = (instance: ServableInstance) =>
+  (instance.id.length +
+    instance.raw.length +
+    instance.routes.reduce(
+      (total, route) =>
+        total +
+        route.path.length +
+        (route.method?.length ?? 0) +
+        route.raw.length,
+      0,
+    )) *
+  2;
 
 // Every request checks the row is still active, so deletes and expiry need no
-// cache invalidation; content changes go through updateInstance, which forgets.
+// cache invalidation; content changes go through mutateInstance, which forgets.
 export function getServableInstanceById(
   id: string,
 ): ServableInstance | undefined {
   const db = getDb();
   if (servableCacheDb !== db) {
     servableCache.clear();
-    servableCacheBytes = 0;
     servableCacheDb = db;
   }
   if (activeInstanceIdStatement().get({ id, now: Date.now() }) === undefined) {
-    forgetServableInstance(id);
+    servableCache.delete(id);
     return undefined;
   }
   const cached = servableCache.get(id);
   if (cached !== undefined) {
-    servableCache.delete(id);
-    servableCache.set(id, cached);
-    return cached.instance;
+    return cached;
   }
   const instance = servableInstanceStatement().get({ id });
   if (instance !== undefined) {
-    rememberServableInstance(instance);
+    servableCache.set(id, instance, servableInstanceBytes(instance));
   }
   return instance;
+}
+
+export function instanceIdExists(id: string): boolean {
+  return (
+    getDb()
+      .select({ id: instances.id })
+      .from(instances)
+      .where(eq(instances.id, id))
+      .get() !== undefined
+  );
 }
 
 export function hasActiveInstance(id: string): boolean {
@@ -220,13 +266,7 @@ export function getInstanceAccessMetadata(
 }
 
 export function getWebhookIdsForInstance(instanceId: string): string[] {
-  return getDb()
-    .select({ webhookId: instanceWebhooks.webhookId })
-    .from(instanceWebhooks)
-    .where(eq(instanceWebhooks.instanceId, instanceId))
-    .orderBy(asc(instanceWebhooks.position))
-    .all()
-    .map(({ webhookId }) => webhookId);
+  return readWebhookIds(getDb(), instanceId);
 }
 
 const activeWebhookIdsStatement = preparedStatement((db) =>
@@ -253,29 +293,54 @@ export function getActiveWebhookIdsForInstance(
     .map(({ webhookId }) => webhookId);
 }
 
-export function updateInstance(
+export function mutateInstance<TResult>(
   id: string,
-  updater: (instance: Instance) => Instance,
-): Instance | undefined {
-  const current = getActiveInstanceById(id, Date.now());
-  if (current === undefined) {
-    return undefined;
-  }
-
-  const updated = updater(current);
-  const parsed = InstanceSchema.parse(updated);
-  getDb().transaction(
+  mutate: (current: Instance | undefined) => {
+    next?: Instance;
+    result: TResult;
+  },
+): TResult {
+  let invalidated = false;
+  const outcome = getDb().transaction(
     (tx) => {
+      const current = getActiveInstanceById(tx, id, Date.now());
+      const decision = mutate(current);
+      if (current === undefined || decision.next === undefined) {
+        return decision.result;
+      }
+      const parsed = InstanceSchema.parse(decision.next);
+      if (parsed.id !== id) {
+        throw new Error("Instance ID cannot change");
+      }
       tx.update(instances)
         .set(toInstanceRow(parsed))
         .where(eq(instances.id, id))
         .run();
-      replaceInstanceWebhooks(tx, id, parsed.webhookIds);
+      if (!webhooksEqual(current.webhookIds, parsed.webhookIds)) {
+        replaceInstanceWebhooks(tx, parsed.id, parsed.webhookIds);
+      }
+      invalidated = true;
+      return decision.result;
     },
     { behavior: "immediate" },
   );
-  forgetServableInstance(id);
-  return parsed;
+  if (invalidated) {
+    servableCache.delete(id);
+  }
+  return outcome;
+}
+
+export function updateInstance(
+  id: string,
+  updater: (instance: Instance) => Instance,
+): Instance | undefined {
+  return mutateInstance(id, (current) => {
+    if (current === undefined) {
+      return { result: undefined };
+    }
+    const next = InstanceSchema.parse(updater(current));
+    return { next, result: next };
+  });
 }
 
 export function deleteInstance(id: string): void {

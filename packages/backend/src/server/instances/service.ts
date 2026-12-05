@@ -4,12 +4,13 @@ import {
   addInstance,
   countActiveInstancesByOwner,
   deleteInstance,
+  deleteUnlockedInstancesMatching,
   getInstanceAccessMetadata,
   getInstanceById,
-  updateInstance,
+  mutateInstance,
   type InstanceAccessMetadata,
 } from "../../storage";
-import { generateInstanceID } from "../utils";
+import { generateUniqueEntityId } from "../utils";
 import { closeLogStreams } from "./logStream";
 import {
   fail,
@@ -19,7 +20,7 @@ import {
   type InstanceServiceResult,
 } from "./validation";
 
-const checkOwner = <T extends { ownerId: string }>(
+export const checkInstanceOwner = <T extends { ownerId: string }>(
   instance: T | undefined,
   ownerId: string,
 ): InstanceServiceResult<T> => {
@@ -36,14 +37,13 @@ export const getOwnedInstance = (
   instanceId: string,
   ownerId: string,
 ): InstanceServiceResult<Instance> =>
-  checkOwner(getInstanceById(instanceId), ownerId);
+  checkInstanceOwner(getInstanceById(instanceId), ownerId);
 
-// Ownership without loading responses and routes, which can total megabytes.
 export const getOwnedInstanceAccess = (
   instanceId: string,
   ownerId: string,
 ): InstanceServiceResult<InstanceAccessMetadata> =>
-  checkOwner(getInstanceAccessMetadata(instanceId), ownerId);
+  checkInstanceOwner(getInstanceAccessMetadata(instanceId), ownerId);
 
 type CreateInstanceInput = {
   ownerId: string;
@@ -91,7 +91,7 @@ export const createInstance = (
   return {
     ok: true,
     value: addInstance({
-      id: generateInstanceID(),
+      id: generateUniqueEntityId(),
       ownerId: input.ownerId,
       createdAt: now,
       expiresAt,
@@ -106,99 +106,104 @@ export const createInstance = (
   };
 };
 
-type UpdateInstanceInput = {
-  instanceId: string;
-  ownerId: string;
+const updateOwnedInstance = (
+  instanceId: string,
+  ownerId: string,
+  update: (instance: Instance) => InstanceServiceResult<Instance>,
+): InstanceServiceResult<Instance> =>
+  mutateInstance<InstanceServiceResult<Instance>>(instanceId, (current) => {
+    const owned = checkInstanceOwner(current, ownerId);
+    if (!owned.ok) {
+      return { result: owned };
+    }
+    const next = update(owned.value);
+    if (!next.ok) {
+      return { result: next };
+    }
+    return { next: next.value, result: next };
+  });
+
+const updated = (instance: Instance): InstanceServiceResult<Instance> => ({
+  ok: true,
+  value: instance,
+});
+
+type InstanceContentChanges = {
   raw?: string;
   routes?: InstanceRoute[];
   webhookIds?: string[];
 };
 
-export const replaceInstance = (
-  input: UpdateInstanceInput,
+const withContentChanges = (
+  instance: Instance,
+  changes: InstanceContentChanges,
 ): InstanceServiceResult<Instance> => {
-  const owned = getOwnedInstance(input.instanceId, input.ownerId);
-  if (!owned.ok) {
-    return owned;
-  }
-
-  const raw = validateRaw(input.raw ?? owned.value.raw);
+  const raw = validateRaw(changes.raw ?? instance.raw);
   if (!raw.ok) {
     return raw;
   }
 
-  const routes = validateRoutes(raw.value, input.routes ?? owned.value.routes);
+  const routes = validateRoutes(raw.value, changes.routes ?? instance.routes);
   if (!routes.ok) {
     return routes;
   }
 
   const webhookIds =
-    input.webhookIds === undefined
-      ? ({ ok: true, value: owned.value.webhookIds } as const)
-      : validateWebhookIds(input.ownerId, input.webhookIds);
+    changes.webhookIds === undefined
+      ? ({ ok: true, value: instance.webhookIds } as const)
+      : validateWebhookIds(instance.ownerId, changes.webhookIds);
   if (!webhookIds.ok) {
     return webhookIds;
   }
 
-  const updated = updateInstance(input.instanceId, (instance) => ({
+  return updated({
     ...instance,
     raw: raw.value,
     routes: routes.value,
     webhookIds: webhookIds.value,
-  }));
-
-  return updated === undefined
-    ? fail("not_found", "Not found", 404)
-    : { ok: true, value: updated };
+  });
 };
+
+export const replaceInstance = (
+  input: InstanceContentChanges & { instanceId: string; ownerId: string },
+): InstanceServiceResult<Instance> =>
+  updateOwnedInstance(input.instanceId, input.ownerId, (instance) =>
+    withContentChanges(instance, input),
+  );
 
 export const setInstanceRoute = (input: {
   instanceId: string;
   ownerId: string;
   route: InstanceRoute;
-}): InstanceServiceResult<Instance> => {
-  const owned = getOwnedInstance(input.instanceId, input.ownerId);
-  if (!owned.ok) {
-    return owned;
-  }
-  const key = routeKey(input.route);
-  const exists = owned.value.routes.some((route) => routeKey(route) === key);
-  const routes = exists
-    ? owned.value.routes.map((route) =>
-        routeKey(route) === key ? input.route : route,
-      )
-    : [...owned.value.routes, input.route];
-  return replaceInstance({
-    instanceId: input.instanceId,
-    ownerId: input.ownerId,
-    routes,
+}): InstanceServiceResult<Instance> =>
+  updateOwnedInstance(input.instanceId, input.ownerId, (instance) => {
+    const key = routeKey(input.route);
+    const exists = instance.routes.some((route) => routeKey(route) === key);
+    const routes = exists
+      ? instance.routes.map((route) =>
+          routeKey(route) === key ? input.route : route,
+        )
+      : [...instance.routes, input.route];
+    return withContentChanges(instance, { routes });
   });
-};
 
 export const deleteInstanceRoute = (input: {
   instanceId: string;
   ownerId: string;
   route: Pick<InstanceRoute, "method" | "path">;
-}): InstanceServiceResult<Instance> => {
-  const owned = getOwnedInstance(input.instanceId, input.ownerId);
-  if (!owned.ok) {
-    return owned;
-  }
-  const key = routeKey(input.route);
-  const routes = owned.value.routes.filter((route) => routeKey(route) !== key);
-  if (routes.length === owned.value.routes.length) {
-    return fail(
-      "not_found",
-      `No path response for ${key.replace(/^\* /, "")}`,
-      404,
-    );
-  }
-  return replaceInstance({
-    instanceId: input.instanceId,
-    ownerId: input.ownerId,
-    routes,
+}): InstanceServiceResult<Instance> =>
+  updateOwnedInstance(input.instanceId, input.ownerId, (instance) => {
+    const key = routeKey(input.route);
+    const routes = instance.routes.filter((route) => routeKey(route) !== key);
+    if (routes.length === instance.routes.length) {
+      return fail(
+        "not_found",
+        `No path response for ${key.replace(/^\* /, "")}`,
+        404,
+      );
+    }
+    return withContentChanges(instance, { routes });
   });
-};
 
 const extendedExpiration = (
   expiresAt: number | undefined,
@@ -213,46 +218,35 @@ const extendedExpiration = (
   );
 };
 
-const updateOwnedInstance = (
-  instanceId: string,
-  ownerId: string,
-  updater: (instance: Instance) => Instance,
-): InstanceServiceResult<Instance> => {
-  const owned = getOwnedInstance(instanceId, ownerId);
-  if (!owned.ok) {
-    return owned;
-  }
-  const updated = updateInstance(instanceId, updater);
-  return updated === undefined
-    ? fail("not_found", "Not found", 404)
-    : { ok: true, value: updated };
-};
-
 export const extendInstance = (input: {
   instanceId: string;
   ownerId: string;
   ttlMs?: number;
 }): InstanceServiceResult<Instance> =>
-  updateOwnedInstance(input.instanceId, input.ownerId, (instance) => ({
-    ...instance,
-    expiresAt: extendedExpiration(
-      instance.expiresAt,
-      input.ttlMs ?? instancePolicies.maxTtlMs,
-    ),
-  }));
+  updateOwnedInstance(input.instanceId, input.ownerId, (instance) =>
+    updated({
+      ...instance,
+      expiresAt: extendedExpiration(
+        instance.expiresAt,
+        input.ttlMs ?? instancePolicies.maxTtlMs,
+      ),
+    }),
+  );
 
 export const setInstanceLocked = (input: {
   instanceId: string;
   ownerId: string;
   locked: boolean;
 }): InstanceServiceResult<Instance> =>
-  updateOwnedInstance(input.instanceId, input.ownerId, (instance) => ({
-    ...instance,
-    locked: input.locked,
-    expiresAt: input.locked
-      ? extendedExpiration(instance.expiresAt, instancePolicies.maxTtlMs)
-      : instance.expiresAt,
-  }));
+  updateOwnedInstance(input.instanceId, input.ownerId, (instance) =>
+    updated({
+      ...instance,
+      locked: input.locked,
+      expiresAt: input.locked
+        ? extendedExpiration(instance.expiresAt, instancePolicies.maxTtlMs)
+        : instance.expiresAt,
+    }),
+  );
 
 export const setInstancePublic = (input: {
   instanceId: string;
@@ -262,7 +256,7 @@ export const setInstancePublic = (input: {
   const result = updateOwnedInstance(
     input.instanceId,
     input.ownerId,
-    (instance) => ({ ...instance, public: input.public }),
+    (instance) => updated({ ...instance, public: input.public }),
   );
   if (result.ok && !input.public) {
     closeLogStreams(input.instanceId);
@@ -275,10 +269,21 @@ export const renameInstance = (input: {
   ownerId: string;
   label?: string;
 }): InstanceServiceResult<Instance> =>
-  updateOwnedInstance(input.instanceId, input.ownerId, (instance) => ({
-    ...instance,
-    label: input.label,
-  }));
+  updateOwnedInstance(input.instanceId, input.ownerId, (instance) =>
+    updated({ ...instance, label: input.label }),
+  );
+
+export const deleteOwnedInstancesMatching = (
+  input: Parameters<typeof deleteUnlockedInstancesMatching>[0],
+): string[] => {
+  const ids = deleteUnlockedInstancesMatching(input);
+  if (input.dryRun !== true) {
+    for (const id of ids) {
+      closeLogStreams(id);
+    }
+  }
+  return ids;
+};
 
 export const deleteOwnedInstance = (input: {
   instanceId: string;

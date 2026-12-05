@@ -205,7 +205,10 @@ export const mailMessagesRoutes = new Elysia({ name: "routes/mailMessages" })
       return new Response(stored.raw, {
         headers: {
           ...untrustedContentHeaders,
-          "Content-Type": "text/plain; charset=utf-8",
+          "Content-Type":
+            stored.rawEncoding === "utf8"
+              ? "text/plain; charset=utf-8"
+              : "text/plain",
         },
       });
     },

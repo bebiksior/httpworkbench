@@ -1,11 +1,9 @@
 import type { Instance } from "shared";
 import { computed, ref, watch, type ComputedRef, type Ref } from "vue";
-import { useNotify } from "@/composables";
+import { useFileUpload, useNotify } from "@/composables";
 import { useUpdateInstance } from "@/queries/domains/useInstances";
+import { normalizeLineEndings } from "@/utils/httpResponse";
 import { isAbsent } from "@/utils/types";
-import { useFileUpload } from "./useFileUpload";
-
-const normalizeLineEndings = (value: string) => value.replace(/\r\n/g, "\n");
 
 export const useInstanceEditor = (
   instance: Ref<Instance>,

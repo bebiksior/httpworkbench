@@ -5,6 +5,7 @@ import { apiClient } from "@/api/client";
 import { ApiError, UnauthorizedError, ValidationError } from "@/api/errors";
 import { parseResponse } from "@/api/parseResponse";
 import { getErrorMessage } from "@/utils/error";
+import { clearListQueryMemory } from "@/utils/listQueryMemory";
 import { useGuestInstancesStore } from "./guestInstances";
 
 const GUEST_SESSION_KEY = "httpworkbench_guest_session";
@@ -48,10 +49,14 @@ export const useAuthStore = defineStore("auth", () => {
   const guestInstancesStore = useGuestInstancesStore();
 
   const setUser = (value: User | undefined) => {
+    if (value?.id !== user.value?.id) {
+      clearListQueryMemory();
+    }
     user.value = value;
   };
 
   const activateGuestSession = () => {
+    clearListQueryMemory();
     guestInstancesStore.cleanupExpired();
     guestSession.value = true;
     writeGuestSession(true);
@@ -168,6 +173,7 @@ export const useAuthStore = defineStore("auth", () => {
     clearError();
 
     if (guestSession.value) {
+      clearListQueryMemory();
       clearGuestSession();
       window.location.href = "/login";
       return;
@@ -176,6 +182,7 @@ export const useAuthStore = defineStore("auth", () => {
     try {
       await apiClient.post<void>("/api/auth/logout");
 
+      clearListQueryMemory();
       setUser(undefined);
       window.location.href = "/login";
     } catch (err) {

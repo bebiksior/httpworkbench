@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { clampPage, fittingPageSize, pageItems, parsePage } from "./pagination";
+import {
+  clampPage,
+  pageCountFor,
+  pageItems,
+  pageRangeText,
+  parsePage,
+} from "./pagination";
 
 describe("parsePage", () => {
   test("accepts positive integers and falls back to 1", () => {
@@ -21,17 +27,20 @@ describe("clampPage", () => {
   });
 });
 
-describe("fittingPageSize", () => {
-  test("fits as many cards with gaps as the space holds", () => {
-    expect(fittingPageSize(500, 100, 16)).toBe(4);
-    expect(fittingPageSize(564, 100, 16)).toBe(5);
-    expect(fittingPageSize(40, 100, 16)).toBe(1);
+describe("pageCountFor", () => {
+  test("always has at least one page", () => {
+    expect(pageCountFor(0, 20)).toBe(1);
+    expect(pageCountFor(20, 20)).toBe(1);
+    expect(pageCountFor(21, 20)).toBe(2);
+    expect(pageCountFor(100, 20)).toBe(5);
   });
+});
 
-  test("never goes below the minimum page size", () => {
-    expect(fittingPageSize(240, 116, 12, 5)).toBe(5);
-    expect(fittingPageSize(0, 116, 12, 5)).toBe(5);
-    expect(fittingPageSize(1200, 116, 12, 5)).toBe(9);
+describe("pageRangeText", () => {
+  test("describes the items on the page", () => {
+    expect(pageRangeText(1, 20, 0)).toBe("0–0 of 0");
+    expect(pageRangeText(1, 20, 45)).toBe("1–20 of 45");
+    expect(pageRangeText(3, 20, 45)).toBe("41–45 of 45");
   });
 });
 

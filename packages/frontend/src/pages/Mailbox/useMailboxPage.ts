@@ -1,8 +1,8 @@
-import { useMediaQuery } from "@vueuse/core";
 import { MailFolderSchema, type MailFolder } from "shared";
 import { computed, watch, type Ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { NotFoundError } from "@/api/errors";
+import { useMasterDetailRoute } from "@/composables";
 import {
   useMailbox,
   useMailboxes,
@@ -12,10 +12,6 @@ import {
 } from "@/queries/domains/useMailboxes";
 import { useAuthStore } from "@/stores/auth";
 
-const readQuery = (value: unknown) =>
-  typeof value === "string" && value !== "" ? value : undefined;
-
-// New mail already refreshes the list, so this only catches reads from other clients.
 const MAILBOX_LIST_REFETCH_INTERVAL_MS = 60_000;
 
 const routeQuery = (query: { folder?: MailFolder; message?: string }) => ({
@@ -33,7 +29,13 @@ export const useMailboxPage = (mailboxId: Ref<string>) => {
   const folder = computed<MailFolder>(
     () => MailFolderSchema.safeParse(route.query.folder).data ?? "inbox",
   );
-  const selectedId = computed(() => readQuery(route.query.message));
+  const {
+    isWide,
+    requestedId: selectedId,
+    select: selectMessage,
+  } = useMasterDetailRoute("message", (message) =>
+    routeQuery({ folder: folder.value, message }),
+  );
 
   const mailboxQuery = useMailbox(mailboxId);
   const isNotFound = computed(
@@ -44,7 +46,7 @@ export const useMailboxPage = (mailboxId: Ref<string>) => {
     folder,
     () => !isNotFound.value,
   );
-  const markRead = useMarkMessageRead(mailboxId);
+  const markRead = useMarkMessageRead();
   const isOwner = computed(
     () =>
       mailboxQuery.data.value !== undefined &&
@@ -84,32 +86,9 @@ export const useMailboxPage = (mailboxId: Ref<string>) => {
       messagesQuery.data.value?.pages.flatMap((page) => page.messages) ?? [],
   );
 
-  const isWide = useMediaQuery("(min-width: 1024px)");
-
-  // On the stacked phone layout an open message gets its own history entry so
-  // Back returns to the list; the two-pane layout replaces it to keep history short.
-  const selectMessage = (id: string | undefined) => {
-    const location = {
-      query: routeQuery({ folder: folder.value, message: id }),
-    };
-    if (isWide.value || selectedId.value === id) {
-      return router.replace(location);
-    }
-    if (id !== undefined) {
-      return selectedId.value === undefined
-        ? router.push(location)
-        : router.replace(location);
-    }
-    return router.options.history.state.back ===
-      router.resolve(location).fullPath
-      ? router.back()
-      : router.replace(location);
-  };
-
   const setFolder = (next: MailFolder) =>
     router.replace({ query: routeQuery({ folder: next }) });
 
-  // A linked message may be older than the loaded list pages.
   const selectedMessage = useMailMessage(mailboxId, selectedId);
   const markedRead = new Set<string>();
   watch(
@@ -123,9 +102,11 @@ export const useMailboxPage = (mailboxId: Ref<string>) => {
         !markedRead.has(message.id)
       ) {
         markedRead.add(message.id);
-        markRead.mutate(message.id, {
-          onError: () => markedRead.delete(message.id),
-        });
+        void markRead
+          .mutateAsync({ mailboxId: mailboxId.value, messageId: message.id })
+          .catch(() => {
+            markedRead.delete(message.id);
+          });
       }
     },
     { immediate: true },

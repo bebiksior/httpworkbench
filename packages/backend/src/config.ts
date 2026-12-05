@@ -43,12 +43,23 @@ export type DnsConfig = {
   publicIp?: string;
 };
 
-const parseIntegerEnv = (
+const isValidPort = (port: number) =>
+  Number.isInteger(port) && port >= 1 && port <= 65535;
+
+export const parsePortEnv = (
+  name: string,
   value: string | undefined,
   fallback: number,
 ): number => {
-  const parsed = Number.parseInt(value ?? "", 10);
-  return Number.isNaN(parsed) ? fallback : parsed;
+  const source = value?.trim() ?? "";
+  if (source === "") {
+    return fallback;
+  }
+  const port = /^\d+$/.test(source) ? Number(source) : Number.NaN;
+  if (!isValidPort(port)) {
+    throw new Error(`${name} must be a port number from 1 to 65535`);
+  }
+  return port;
 };
 
 const parseNameservers = (
@@ -87,8 +98,6 @@ export const parseInstancesDomainAliases = (
   ),
 ];
 
-// Every name under an instances domain is served as an instance, so the app,
-// the nameservers and the ACME alias target have to live outside all of them.
 export const assertInstancesDomainLayout = (params: {
   domain: string | undefined;
   instancesDomain: string;
@@ -128,8 +137,6 @@ export const assertInstancesDomainLayout = (params: {
   }
 };
 
-// Lets the zone carry records a mail provider needs to verify the domain,
-// such as SMTP2GO's return-path and DKIM CNAMEs.
 export const parseInstancesDnsCnames = (
   value: string | undefined,
   zones: readonly string[],
@@ -212,7 +219,7 @@ const buildDnsConfig = (
       runtimeEnv.INSTANCES_DNS_CNAMES,
       [instancesDomain, ...instancesDomainAliases],
     ),
-    dnsPort: parseIntegerEnv(runtimeEnv.DNS_PORT, defaultDnsPort),
+    dnsPort: parsePortEnv("DNS_PORT", runtimeEnv.DNS_PORT, defaultDnsPort),
     dnsNameservers,
     publicIp: runtimeEnv.PUBLIC_IP?.trim(),
   };
@@ -248,7 +255,7 @@ const buildSmtpConfig = (
     smtpEnabled: true,
     instancesDomain,
     instancesDomainAliases,
-    smtpPort: parseIntegerEnv(runtimeEnv.SMTP_PORT, defaultSmtpPort),
+    smtpPort: parsePortEnv("SMTP_PORT", runtimeEnv.SMTP_PORT, defaultSmtpPort),
   };
 };
 
@@ -276,12 +283,20 @@ export const parseSmtpRelayUrl = (value: string | undefined) => {
   if (url.protocol !== "smtp:" && url.protocol !== "smtps:") {
     throw new Error("SMTP_RELAY_URL must use smtp:// or smtps://");
   }
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  if (host === "") {
+    throw new Error("SMTP_RELAY_URL must include a host");
+  }
   const secure = url.protocol === "smtps:";
+  const port = url.port === "" ? (secure ? 465 : 587) : Number(url.port);
+  if (!isValidPort(port)) {
+    throw new Error("SMTP_RELAY_URL port must be from 1 to 65535");
+  }
   const user = decodeURIComponent(url.username);
   return {
-    name: url.hostname,
-    host: url.hostname,
-    port: url.port === "" ? (secure ? 465 : 587) : Number(url.port),
+    name: host,
+    host,
+    port,
     secure,
     auth:
       user === ""

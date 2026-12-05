@@ -6,6 +6,7 @@ import {
   parseSizeParam,
   parseSmtpCommand,
   resolveRcptInstance,
+  takeSmtpLine,
   unstuffDataDot,
 } from "./utils";
 
@@ -61,12 +62,60 @@ describe("parseSizeParam", () => {
 });
 
 describe("unstuffDataDot", () => {
+  const unstuff = (line: string) =>
+    unstuffDataDot(Buffer.from(line)).toString("utf8");
+
   test("removes a single leading dot", () => {
-    expect(unstuffDataDot("..leading")).toBe(".leading");
+    expect(unstuff("..leading")).toBe(".leading");
   });
 
   test("leaves non-dotted lines untouched", () => {
-    expect(unstuffDataDot("Subject: hi")).toBe("Subject: hi");
+    expect(unstuff("Subject: hi")).toBe("Subject: hi");
+  });
+
+  test("keeps a lone dot that did not end the data", () => {
+    expect(unstuff(".")).toBe(".");
+  });
+});
+
+describe("takeSmtpLine", () => {
+  const take = (input: string) => {
+    const next = takeSmtpLine(Buffer.from(input, "latin1"));
+    return next === undefined
+      ? undefined
+      : {
+          line: next.line.bytes.toString("latin1"),
+          crlf: next.line.crlf,
+          rest: next.rest.toString("latin1"),
+        };
+  };
+
+  test("splits a CRLF line", () => {
+    expect(take("HELO x\r\nMAIL")).toEqual({
+      line: "HELO x",
+      crlf: true,
+      rest: "MAIL",
+    });
+  });
+
+  test("marks a bare LF line", () => {
+    expect(take(".\nrest")).toEqual({ line: ".", crlf: false, rest: "rest" });
+  });
+
+  test("keeps a lone CR inside the line", () => {
+    expect(take("a\r.\rb\n")).toEqual({
+      line: "a\r.\rb",
+      crlf: false,
+      rest: "",
+    });
+  });
+
+  test("keeps bytes that are not UTF-8", () => {
+    expect(take("caf\u00e9\r\n")?.line).toBe("caf\u00e9");
+  });
+
+  test("waits for a line ending", () => {
+    expect(take("partial")).toBeUndefined();
   });
 });
 
@@ -128,7 +177,10 @@ describe("formatSmtpLogRaw", () => {
       clientAddress: "198.51.100.23",
       ehloName: "evil.test",
       mailFrom: "attacker@evil.test",
-      rcptTo: "poc@abc.instances.example.com",
+      rcptTo: [
+        "poc@abc.instances.example.com",
+        "second@abc.instances.example.com",
+      ],
       sizeBytes: 12,
       truncated: false,
       instancesDomain: "instances.example.com",
@@ -138,7 +190,9 @@ describe("formatSmtpLogRaw", () => {
     expect(raw).toContain("CLIENT: 198.51.100.23");
     expect(raw).toContain("EHLO: evil.test");
     expect(raw).toContain("MAIL FROM: <attacker@evil.test>");
-    expect(raw).toContain("RCPT TO: <poc@abc.instances.example.com>");
+    expect(raw).toContain(
+      "RCPT TO: <poc@abc.instances.example.com>\nRCPT TO: <second@abc.instances.example.com>\n",
+    );
     expect(raw).toContain("ZONE: instances.example.com");
     expect(raw).toContain("\n\nSubject: hi");
   });
@@ -148,7 +202,7 @@ describe("formatSmtpLogRaw", () => {
       clientAddress: "198.51.100.23",
       ehloName: undefined,
       mailFrom: "",
-      rcptTo: "poc@abc.instances.example.com",
+      rcptTo: ["poc@abc.instances.example.com"],
       sizeBytes: maxSmtpDataBytes,
       truncated: true,
       instancesDomain: "instances.example.com",

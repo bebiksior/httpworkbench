@@ -3,9 +3,28 @@ import {
   assertInstancesDomainLayout,
   parseInstancesDnsCnames,
   parseInstancesDomainAliases,
+  parsePortEnv,
   parseSmtpRelayUrl,
   resolveMailRelay,
 } from "./config";
+
+describe("parsePortEnv", () => {
+  test("falls back when unset and accepts ports in range", () => {
+    expect(parsePortEnv("DNS_PORT", undefined, 53)).toBe(53);
+    expect(parsePortEnv("DNS_PORT", " ", 53)).toBe(53);
+    expect(parsePortEnv("DNS_PORT", "5353", 53)).toBe(5353);
+    expect(parsePortEnv("DNS_PORT", "65535", 53)).toBe(65535);
+  });
+
+  test.each(["53abc", "0", "-1", "65536", "1.5", "0x35"])(
+    "rejects %s",
+    (value) => {
+      expect(() => parsePortEnv("DNS_PORT", value, 53)).toThrow(
+        "DNS_PORT must be a port number from 1 to 65535",
+      );
+    },
+  );
+});
 
 describe("parseSmtpRelayUrl", () => {
   test("parses STARTTLS and implicit TLS relays", () => {
@@ -25,11 +44,31 @@ describe("parseSmtpRelayUrl", () => {
       secure: true,
       auth: undefined,
     });
+    expect(parseSmtpRelayUrl("smtp://[::1]:2525")).toEqual({
+      name: "::1",
+      host: "::1",
+      port: 2525,
+      secure: false,
+      auth: undefined,
+    });
   });
 
   test("ignores blank values and rejects other schemes", () => {
     expect(parseSmtpRelayUrl(" ")).toBeUndefined();
     expect(() => parseSmtpRelayUrl("https://smtp.example.com")).toThrow();
+  });
+
+  test("rejects relays without a host or with an unusable port", () => {
+    for (const value of [
+      "smtp://",
+      "smtp:relay.example.com",
+      "smtp://user:pass@:587",
+      "smtp://relay.example.com:0",
+      "smtp://relay.example.com:65536",
+      "smtp://relay.example.com:25x",
+    ]) {
+      expect(() => parseSmtpRelayUrl(value)).toThrow();
+    }
   });
 });
 

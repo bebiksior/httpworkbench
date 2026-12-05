@@ -9,10 +9,7 @@ export const createKeyedWaiters = () => {
     }
 
     let settled = false;
-    let resolvePromise: () => void = () => undefined;
-    const promise = new Promise<void>((resolve) => {
-      resolvePromise = resolve;
-    });
+    const { promise, resolve } = Promise.withResolvers<void>();
     let timeout: ReturnType<typeof setTimeout> | undefined;
 
     const settle = () => {
@@ -28,7 +25,7 @@ export const createKeyedWaiters = () => {
       if (waiters.size === 0) {
         waitersByKey.delete(key);
       }
-      resolvePromise();
+      resolve();
     };
     timeout = setTimeout(settle, timeoutMs);
     waiters.add(settle);

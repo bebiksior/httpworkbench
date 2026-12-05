@@ -7,7 +7,6 @@ import type {
 
 const isEmpty = (query: LocationQuery) => Object.keys(query).length === 0;
 
-// Lists keep their page in the query, and links back to a list do not carry it.
 export const createListQueryMemory = () => {
   const remembered = new Map<RouteRecordNameGeneric, LocationQuery>();
 
@@ -17,7 +16,6 @@ export const createListQueryMemory = () => {
     }
   };
 
-  // Staying on the list is a deliberate return to its first page.
   const restore = (
     to: RouteLocationNormalized,
     from: RouteLocationNormalized,
@@ -30,5 +28,9 @@ export const createListQueryMemory = () => {
     return { name: to.name, query, hash: to.hash };
   };
 
-  return { remember, restore };
+  return { remember, restore, clear: () => remembered.clear() };
 };
+
+export const listQueryMemory = createListQueryMemory();
+
+export const clearListQueryMemory = () => listQueryMemory.clear();

@@ -20,6 +20,7 @@ vi.mock("@/queries/domains/useInstances", async () => {
 
 vi.mock("@/composables", () => ({
   useNotify: () => ({ success: mocks.success, error: mocks.error }),
+  useFileUpload: () => ({ processFile: vi.fn() }),
 }));
 
 import { useInstanceEditor } from "./useInstanceEditor";

@@ -8,6 +8,7 @@ import {
   buildFinalChecklist,
   createInitialState,
   ensureConfig,
+  getAdminAccountCommand,
   getComposeCommand,
   getNextWizardStep,
   getStepIndex,
@@ -31,6 +32,7 @@ const baseConfig: SetupConfig = {
   dnsEnabled: true,
   dnsPort: 53,
   dnsNameservers: ["ns1.example.com", "ns2.example.com"],
+  smtpEnabled: false,
 };
 
 describe("setup flow helpers", () => {
@@ -89,7 +91,7 @@ describe("setup flow helpers", () => {
   });
 
   test("always uses the DNS compose override and updated interaction checklist", () => {
-    expect(getComposeCommand()).toBe(
+    expect(getComposeCommand(baseConfig)).toBe(
       "docker-compose -f docker-compose.yml -f docker-compose.dns.yml up -d --build",
     );
 
@@ -100,6 +102,23 @@ describe("setup flow helpers", () => {
     expect(checklist[3]).toContain(
       "curl https://<instance>.instances.example.com",
     );
+  });
+
+  test("keeps the SMTP compose override when SMTP is enabled", () => {
+    const smtpConfig: SetupConfig = {
+      ...baseConfig,
+      authMode: "password",
+      smtpEnabled: true,
+    };
+    expect(getComposeCommand(smtpConfig)).toBe(
+      "docker-compose -f docker-compose.yml -f docker-compose.dns.yml -f docker-compose.smtp.yml up -d --build",
+    );
+    expect(getAdminAccountCommand(smtpConfig)).toBe(
+      "docker-compose -f docker-compose.yml -f docker-compose.dns.yml -f docker-compose.smtp.yml exec backend bun run user:password admin",
+    );
+    const checklist = buildFinalChecklist(smtpConfig);
+    expect(checklist[1]).toContain("-f docker-compose.smtp.yml exec backend");
+    expect(checklist.at(-1)).toContain("-f docker-compose.smtp.yml up -d");
   });
 
   test("throws when required config is missing", () => {

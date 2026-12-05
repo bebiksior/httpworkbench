@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { config } from "@/config";
-import { createInstanceMatcher } from "./instanceSearch";
+import { createInstanceMatcher, toBareHostname } from "./instanceSearch";
 
 const instance = { id: "wpwt69a4", label: "acme ssrf" };
 const other = { id: "hxje45tv", label: undefined };
@@ -37,5 +37,17 @@ describe("createInstanceMatcher", () => {
   test("does not match a host that only ends with the instance id", () => {
     expect(matches(`evil${host}`)).toBe(false);
     expect(matches(`http://${host}.evil.example/`)).toBe(false);
+  });
+});
+
+describe("toBareHostname", () => {
+  test("strips the scheme, path, credentials, port and trailing dot", () => {
+    expect(toBareHostname("https://user:pw@a.example.com:8443/x?y#z")).toBe(
+      "a.example.com",
+    );
+    expect(toBareHostname("admin@mail.example.com")).toBe("mail.example.com");
+    expect(toBareHostname("example.com:80")).toBe("example.com");
+    expect(toBareHostname("example.com.")).toBe("example.com");
+    expect(toBareHostname("example.com")).toBe("example.com");
   });
 });

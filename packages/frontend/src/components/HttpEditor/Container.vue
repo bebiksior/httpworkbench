@@ -29,8 +29,6 @@ const props = defineProps<{
   syntax?: EditorSyntax;
   ariaLabel?: string;
   flush?: boolean;
-  // Shows plain text until the editor is hovered, focused or settles in view,
-  // so long lists of read-only editors scroll without mounting each one.
   deferred?: boolean;
 }>();
 
@@ -79,7 +77,7 @@ const extensions = computed(() => {
   return exts;
 });
 
-const container = ref<HTMLElement>();
+const editorHost = ref<HTMLElement>();
 const configuration = new Compartment();
 let view: EditorView | undefined;
 const isEditorMounted = ref(false);
@@ -113,7 +111,7 @@ const mountEditor = (focus = false) => {
   });
   // Attached only after construction: setting contenteditable on a connected
   // element makes Chrome restyle it synchronously.
-  container.value?.append(view.dom);
+  editorHost.value?.append(view.dom);
   isEditorMounted.value = true;
   if (focus) {
     view.contentDOM.focus();
@@ -148,7 +146,6 @@ watch(modelValue, (value) => {
 
 <template>
   <div
-    ref="container"
     class="http-editor overflow-hidden"
     :class="[
       { 'h-full': !autoHeight && height === undefined },
@@ -163,6 +160,7 @@ watch(modelValue, (value) => {
       :max-height="maxHeight"
       @upgrade="mountEditor"
     />
+    <div ref="editorHost" class="contents" />
   </div>
 </template>
 
@@ -230,41 +228,6 @@ watch(modelValue, (value) => {
 .http-editor .cm-content .cm-response-body-json.tok-bool,
 .http-editor .cm-content .cm-response-body-json.tok-null,
 .http-editor .cm-content .cm-response-body-json.tok-atom {
-  color: rgb(86, 182, 194);
-}
-.dark .http-editor .cm-content .cm-response-body-html.tok-string,
-.dark .http-editor .cm-content .cm-response-body-json.tok-string {
-  color: rgb(152, 195, 121);
-}
-.dark .http-editor .cm-content .cm-response-body-html.tok-attributeName,
-.dark .http-editor .cm-content .cm-response-body-html.tok-propertyName,
-.dark .http-editor .cm-content .cm-response-body-html.tok-labelName,
-.dark .http-editor .cm-content .cm-response-body-json.tok-propertyName {
-  color: rgb(224, 108, 117);
-}
-.dark .http-editor .cm-content .cm-response-body-html.tok-typeName,
-.dark .http-editor .cm-content .cm-response-body-html.tok-name {
-  color: rgb(229, 192, 123);
-}
-.dark .http-editor .cm-content .cm-response-body-html.tok-punctuation,
-.dark .http-editor .cm-content .cm-response-body-html.tok-angleBracket,
-.dark .http-editor .cm-content .cm-response-body-json.tok-punctuation {
-  color: rgb(171, 178, 191);
-}
-.dark .http-editor .cm-content .cm-response-body-html.tok-operator {
-  color: rgb(86, 182, 194);
-}
-.dark .http-editor .cm-content .cm-response-body-html.tok-comment {
-  color: rgb(171, 178, 191);
-}
-.dark .http-editor .cm-content .cm-response-body-json.tok-number,
-.dark .http-editor .cm-content .cm-response-body-json.tok-integer,
-.dark .http-editor .cm-content .cm-response-body-json.tok-float {
-  color: rgb(229, 192, 123);
-}
-.dark .http-editor .cm-content .cm-response-body-json.tok-bool,
-.dark .http-editor .cm-content .cm-response-body-json.tok-null,
-.dark .http-editor .cm-content .cm-response-body-json.tok-atom {
   color: rgb(86, 182, 194);
 }
 </style>

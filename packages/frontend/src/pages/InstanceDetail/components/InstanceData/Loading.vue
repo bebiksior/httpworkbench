@@ -2,30 +2,30 @@
 import InputText from "primevue/inputtext";
 import Skeleton from "primevue/skeleton";
 import type { Instance } from "shared";
-import { computed } from "vue";
+import { computed, toRefs } from "vue";
 import { config } from "@/config";
 import { isPresent } from "@/utils/types";
 
 const props = defineProps<{
   instance?: Instance;
 }>();
+const { instance } = toRefs(props);
 
 const displayName = computed(() => {
-  const instance = props.instance;
-  if (instance === undefined) {
+  if (instance.value === undefined) {
     return undefined;
   }
-  if (isPresent(instance.label) && instance.label !== "") {
-    return instance.label;
+  if (isPresent(instance.value.label) && instance.value.label !== "") {
+    return instance.value.label;
   }
-  return `Instance ${instance.id}`;
+  return `Instance ${instance.value.id}`;
 });
 
 const formattedDate = computed(() => {
-  if (props.instance === undefined) {
+  if (instance.value === undefined) {
     return undefined;
   }
-  return new Date(props.instance.createdAt).toLocaleDateString("en-US", {
+  return new Date(instance.value.createdAt).toLocaleDateString("en-US", {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -35,9 +35,9 @@ const formattedDate = computed(() => {
 });
 
 const instanceHost = computed(() =>
-  props.instance === undefined
+  instance.value === undefined
     ? undefined
-    : config.getInstanceHost(props.instance.id),
+    : config.getInstanceHost(instance.value.id),
 );
 </script>
 

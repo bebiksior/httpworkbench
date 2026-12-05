@@ -1,4 +1,5 @@
 import type { Log } from "shared";
+import { decodeRawMail } from "../../storage";
 import { createBoundedProtocolRateLimiter } from "../protocolRateLimit";
 import { recordLog, type LogRecorder } from "../utils";
 import {
@@ -9,6 +10,7 @@ import {
   parseSmtpCommand,
   resolveRcptInstance,
   unstuffDataDot,
+  type SmtpLine,
   type SmtpRuntimeConfig,
 } from "./utils";
 
@@ -29,7 +31,7 @@ type SmtpRecipientKind = "instance" | "mailbox";
 
 export type InboundMailDelivery = {
   mailboxes: Array<{ mailboxId: string; rcptTo: string[] }>;
-  raw: string;
+  raw: Uint8Array;
   mailFrom: string;
   clientAddress: string;
   timestamp: number;
@@ -62,6 +64,10 @@ const shouldPersistSmtpLog = (params: {
   return smtpLogRateLimit.check(key, params.now);
 };
 
+const crlf = Buffer.from("\r\n");
+const lf = Buffer.from("\n");
+const dataBlockSize = 64 * 1024;
+
 const buildEhloReplies = (config: SmtpRuntimeConfig): string[] => {
   return [
     `250-${config.instancesDomain} greets you\r\n`,
@@ -79,21 +85,63 @@ export const createSmtpSession = ({
   clientAddress: string;
   config: SmtpRuntimeConfig;
   deps: SmtpServerDependencies;
-}): { handleLine: (line: string) => Promise<SmtpLineResult> } => {
+}): { handleLine: (line: SmtpLine) => Promise<SmtpLineResult> } => {
   let inData = false;
+  let previousLineEndedWithCrlf = false;
   let ehloName: string | undefined;
   let mailFrom: string | undefined;
   let recipients: AcceptedRecipient[] = [];
-  let dataChunks: string[] = [];
+  let dataBlocks: Buffer[] = [];
+  let currentBlock: Buffer | undefined;
+  let currentBlockOffset = 0;
   let dataBytes = 0;
   let dataTruncated = false;
   let commandCount = 0;
   let mailTransactionCount = 0;
 
+  const clearDataBuffer = (): void => {
+    dataBlocks = [];
+    currentBlock = undefined;
+    currentBlockOffset = 0;
+  };
+
+  const appendDataBytes = (chunk: Buffer): void => {
+    let sourceOffset = 0;
+    while (sourceOffset < chunk.length) {
+      if (currentBlock === undefined || currentBlockOffset === dataBlockSize) {
+        if (currentBlock !== undefined) {
+          dataBlocks.push(currentBlock);
+        }
+        currentBlock = Buffer.allocUnsafe(dataBlockSize);
+        currentBlockOffset = 0;
+      }
+      const writable = Math.min(
+        dataBlockSize - currentBlockOffset,
+        chunk.length - sourceOffset,
+      );
+      chunk.copy(
+        currentBlock,
+        currentBlockOffset,
+        sourceOffset,
+        sourceOffset + writable,
+      );
+      currentBlockOffset += writable;
+      sourceOffset += writable;
+    }
+  };
+
+  const readBufferedData = (): Buffer => {
+    const tail =
+      currentBlock === undefined || currentBlockOffset === 0
+        ? []
+        : [currentBlock.subarray(0, currentBlockOffset)];
+    return Buffer.concat([...dataBlocks, ...tail], dataBytes);
+  };
+
   const resetTransaction = (): void => {
     mailFrom = undefined;
     recipients = [];
-    dataChunks = [];
+    clearDataBuffer();
     dataBytes = 0;
     dataTruncated = false;
   };
@@ -104,7 +152,7 @@ export const createSmtpSession = ({
 
   const finalizeMessage = async (): Promise<string[]> => {
     const timestamp = deps.now();
-    const message = dataChunks.join("");
+    const message = readBufferedData();
 
     const mailboxes = recipients
       .filter((recipient) => recipient.kind === "mailbox")
@@ -128,11 +176,15 @@ export const createSmtpSession = ({
       }
     }
 
-    for (const recipient of recipients) {
-      if (recipient.kind === "mailbox") {
-        continue;
-      }
+    // A deferred transaction is retried in full, so logging it now would log
+    // it again for every retry.
+    const instanceRecipients = mailboxDeferred
+      ? []
+      : recipients.filter((recipient) => recipient.kind === "instance");
+    const decodedLogMessage =
+      instanceRecipients.length === 0 ? undefined : decodeRawMail(message);
 
+    for (const recipient of instanceRecipients) {
       if (
         !shouldPersistSmtpLog({
           instanceId: recipient.targetId,
@@ -154,11 +206,12 @@ export const createSmtpSession = ({
           clientAddress,
           ehloName,
           mailFrom: mailFrom ?? "",
-          rcptTo: recipient.addresses[0] ?? "",
+          rcptTo: recipient.addresses,
           sizeBytes: dataBytes,
           truncated: dataTruncated,
           instancesDomain: config.instancesDomain,
-          message,
+          message: decodedLogMessage?.raw ?? "",
+          rawEncoding: decodedLogMessage?.rawEncoding,
         }),
       } satisfies Log;
 
@@ -177,34 +230,54 @@ export const createSmtpSession = ({
       : ["250 2.0.0 OK: queued\r\n"];
   };
 
-  const handleDataLine = async (line: string): Promise<SmtpLineResult> => {
-    if (line === ".") {
+  // Only <CRLF>.<CRLF> ends DATA. Accepting a bare LF or CR around the dot
+  // lets a sender smuggle a second message past a stricter relay.
+  const handleDataLine = async (line: SmtpLine): Promise<SmtpLineResult> => {
+    const startsSmtpLine = previousLineEndedWithCrlf;
+    const endsData =
+      line.crlf &&
+      startsSmtpLine &&
+      line.bytes.length === 1 &&
+      line.bytes[0] === 0x2e;
+    previousLineEndedWithCrlf = line.crlf;
+
+    if (endsData) {
       const replies = await finalizeMessage();
       inData = false;
       resetTransaction();
       return { replies, close: false };
     }
 
-    const content = unstuffDataDot(line);
-    const lineBytes = Buffer.byteLength(content, "utf8") + 2;
+    if (dataTruncated) {
+      return { replies: [], close: false };
+    }
+
+    const content = startsSmtpLine ? unstuffDataDot(line.bytes) : line.bytes;
+    const ending = line.crlf ? crlf : lf;
+    const lineBytes = content.length + ending.length;
 
     if (dataBytes + lineBytes > maxSmtpDataBytes) {
       dataTruncated = true;
+      if (recipients.every((recipient) => recipient.kind === "mailbox")) {
+        clearDataBuffer();
+        dataBytes = 0;
+      }
     } else {
-      dataChunks.push(`${content}\r\n`);
+      appendDataBytes(content);
+      appendDataBytes(ending);
       dataBytes += lineBytes;
     }
 
     return { replies: [], close: false };
   };
 
-  const handleCommandLine = async (line: string): Promise<SmtpLineResult> => {
+  const handleCommandLine = async (line: SmtpLine): Promise<SmtpLineResult> => {
     commandCount += 1;
     if (commandCount > maxSmtpCommandsPerConnection) {
       return reply("421 4.7.0 Too many commands, closing connection", true);
     }
 
-    const { verb, rest } = parseSmtpCommand(line);
+    const { verb, rest } = parseSmtpCommand(line.bytes.toString("utf8"));
 
     switch (verb) {
       case "EHLO": {
@@ -317,6 +390,7 @@ export const createSmtpSession = ({
         }
 
         inData = true;
+        previousLineEndedWithCrlf = line.crlf;
         return reply("354 End data with <CR><LF>.<CR><LF>");
       }
       case "RSET": {
@@ -342,7 +416,7 @@ export const createSmtpSession = ({
   };
 
   return {
-    handleLine: (line: string): Promise<SmtpLineResult> =>
+    handleLine: (line: SmtpLine): Promise<SmtpLineResult> =>
       inData ? handleDataLine(line) : handleCommandLine(line),
   };
 };

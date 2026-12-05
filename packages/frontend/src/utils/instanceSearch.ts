@@ -3,8 +3,7 @@ import { config } from "@/config";
 
 type SearchableInstance = Pick<InstanceSummary, "id" | "label">;
 
-// Turns a pasted URL, email address or host:port into a bare hostname.
-const toHostname = (query: string) => {
+export const toBareHostname = (query: string) => {
   const authority =
     query.replace(/^[a-z][a-z\d+.-]*:\/\//, "").split(/[/?#]/, 1)[0] ?? "";
   return authority
@@ -15,7 +14,7 @@ const toHostname = (query: string) => {
 
 export const createInstanceMatcher = (query: string) => {
   const normalized = query.trim().toLowerCase();
-  const hostname = toHostname(normalized);
+  const hostname = toBareHostname(normalized);
 
   return (instance: SearchableInstance) => {
     if (normalized === "") {

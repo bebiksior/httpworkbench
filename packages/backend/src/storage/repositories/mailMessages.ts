@@ -13,6 +13,7 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { getDb } from "../db";
+import { encodeRawMail, type RawMailEncoding } from "../rawMail";
 import { mailMessages } from "../schema";
 
 type MailMessageRow = typeof mailMessages.$inferSelect;
@@ -36,7 +37,10 @@ const summaryColumns = {
   sizeBytes: mailMessages.sizeBytes,
 };
 
-type SummaryRow = Pick<MailMessageRow, keyof typeof summaryColumns>;
+type SummaryRow = Pick<
+  MailMessageRow,
+  Exclude<keyof typeof summaryColumns, "seq">
+>;
 
 const toMessageSummary = (row: SummaryRow): MailMessageSummary => ({
   id: row.id,
@@ -60,7 +64,8 @@ export type StoredMailMessage = {
   summary: MailMessageSummary;
   messageId?: string;
   envelope: { mailFrom: string; rcptTo: string[]; clientAddress?: string };
-  raw: string;
+  raw: Buffer;
+  rawEncoding: RawMailEncoding;
 };
 
 type MailTransaction = Parameters<
@@ -235,7 +240,8 @@ export function getMailMessage(
       rcptTo: row.rcptToJson,
       clientAddress: row.clientAddress ?? undefined,
     },
-    raw: row.raw,
+    raw: encodeRawMail(row.raw, row.rawEncoding),
+    rawEncoding: row.rawEncoding,
   };
 }
 

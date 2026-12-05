@@ -1,35 +1,14 @@
 <script setup lang="ts">
 import Button from "primevue/button";
 import Dialog from "primevue/dialog";
-import { computed, ref, watch } from "vue";
+import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import type { UserNotice } from "shared";
-import { userNoticesApi } from "@/api/domains/userNotices";
 import { useAuthStore } from "@/stores/auth";
+import { useUserNotices } from "./useUserNotices";
 
-const authStore = useAuthStore();
-const { isAuthenticated, isGuest } = storeToRefs(authStore);
-
-const visible = ref(false);
-const notices = ref<UserNotice[]>([]);
-
-const load = async () => {
-  const list = await userNoticesApi.getPending();
-  notices.value = list;
-  visible.value = list.length > 0;
-};
-
-watch(
-  [isAuthenticated, isGuest],
-  async () => {
-    if (isAuthenticated.value && !isGuest.value) {
-      await load();
-    } else {
-      visible.value = false;
-      notices.value = [];
-    }
-  },
-  { immediate: true },
+const { isAuthenticated, isGuest } = storeToRefs(useAuthStore());
+const { visible, notices, isDismissing, dismiss } = useUserNotices(
+  () => isAuthenticated.value && !isGuest.value,
 );
 
 const header = computed(() =>
@@ -45,22 +24,15 @@ const formatTime = (timestamp: number) =>
     hour: "2-digit",
     minute: "2-digit",
   });
-
-const dismiss = async () => {
-  visible.value = false;
-  if (notices.value.length === 0) {
-    return;
-  }
-  notices.value = [];
-  await userNoticesApi.acknowledgeAll();
-};
 </script>
 
 <template>
   <Dialog
     :visible="visible"
     modal
-    dismissable-mask
+    :closable="!isDismissing"
+    :dismissable-mask="!isDismissing"
+    :close-on-escape="!isDismissing"
     :draggable="false"
     :header="header"
     :style="{ width: 'min(30rem, calc(100vw - 2rem))' }"
@@ -100,7 +72,12 @@ const dismiss = async () => {
       </li>
     </ul>
     <template #footer>
-      <Button label="Dismiss" @click="dismiss" />
+      <Button
+        label="Dismiss"
+        :loading="isDismissing"
+        :disabled="isDismissing"
+        @click="dismiss"
+      />
     </template>
   </Dialog>
 </template>

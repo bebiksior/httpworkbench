@@ -80,14 +80,29 @@ const routeMethodMatches = (
   routeMethod === method ||
   (routeMethod === "GET" && method === "HEAD");
 
-const literalLength = (path: string) => {
-  let length = 0;
-  for (const character of path) {
-    if (character !== "*") {
-      length += 1;
+const literalLength = (path: string) =>
+  [...path].filter((character) => character !== "*").length;
+
+export const compareRouteDisplayOrder = (
+  a: Pick<InstanceRoute, "method" | "path">,
+  b: Pick<InstanceRoute, "method" | "path">,
+) => {
+  const wildA = a.path.includes("*");
+  const wildB = b.path.includes("*");
+  if (wildA !== wildB) {
+    return wildA ? 1 : -1;
+  }
+  if (wildA) {
+    const difference = literalLength(b.path) - literalLength(a.path);
+    if (difference !== 0) {
+      return difference;
     }
   }
-  return length;
+  return (
+    a.path.localeCompare(b.path) ||
+    Number(a.method === undefined) - Number(b.method === undefined) ||
+    (a.method ?? "").localeCompare(b.method ?? "")
+  );
 };
 
 const methodRank = (route: InstanceRoute, method: string) =>

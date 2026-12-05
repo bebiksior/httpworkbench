@@ -1,7 +1,6 @@
-import { useConfirm } from "primevue/useconfirm";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
-import { useNotify } from "@/composables";
+import { useConfirmDanger, useNotify } from "@/composables";
 import { loadInstanceDetailPage } from "@/pages/InstanceDetail/load";
 import {
   useCreateInstance,
@@ -21,7 +20,7 @@ const pluralizeInstances = (count: number, adjective?: string) =>
 export const useHomeLogic = () => {
   const router = useRouter();
   const notify = useNotify();
-  const confirm = useConfirm();
+  const confirm = useConfirmDanger();
   const searchQuery = ref("");
 
   const {
@@ -88,7 +87,10 @@ export const useHomeLogic = () => {
             "Instance created",
             "Your instance has been created successfully",
           );
-          await router.push(`/instances/${instance.id}`);
+          await router.push({
+            name: "instanceDetail",
+            params: { id: instance.id },
+          });
         },
         onError: (err: Error) => {
           notify.error("Failed to create instance", err);

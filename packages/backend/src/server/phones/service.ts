@@ -100,10 +100,8 @@ export const watchPhoneSms = (
   options: { cursor?: SmsCursor; timeoutMs: number; signal: AbortSignal },
 ): Promise<ServiceResult<{ messages: Sms[]; cursor: SmsCursor }>> =>
   attempt(async () => {
-    const signal = AbortSignal.any([
-      options.signal,
-      AbortSignal.timeout(options.timeoutMs),
-    ]);
+    const timeout = AbortSignal.timeout(options.timeoutMs);
+    const signal = AbortSignal.any([options.signal, timeout]);
     let cursor = options.cursor;
     let fresh: Sms[] = [];
     try {
@@ -119,7 +117,10 @@ export const watchPhoneSms = (
         fresh = await readSms(userId, phoneId, 20, cursor, signal);
       }
     } catch (error) {
-      if (!signal.aborted) throw error;
+      if (options.signal.aborted) {
+        throw new PhoneProviderError("Watch cancelled", 499);
+      }
+      if (!timeout.aborted) throw error;
       if (cursor === undefined)
         throw new PhoneProviderError(
           "Could not start the SMS watch in time",

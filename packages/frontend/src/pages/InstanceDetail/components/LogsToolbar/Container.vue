@@ -9,7 +9,6 @@ defineProps<{
   hasOlderLogs: boolean;
   isLoadingOlder: boolean;
   isTypeSelected: (type: LogType) => boolean;
-  getFilterButtonClass: (active: boolean) => string;
 }>();
 const emit = defineEmits<{
   showPanel: [];
@@ -23,6 +22,11 @@ const logTypeFilters: { type: LogType; label: string }[] = [
   { type: "dns", label: "DNS" },
   { type: "smtp", label: "SMTP" },
 ];
+
+const filterButtonClass = (active: boolean) =>
+  active
+    ? "border-primary bg-primary/10 text-primary shadow-sm hover:border-primary hover:bg-primary/15 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-50 dark:hover:border-surface-500 dark:hover:bg-surface-700"
+    : "border-surface-300 bg-white text-surface-600 hover:border-surface-400 hover:bg-surface-50 hover:text-surface-800 dark:border-surface-800 dark:bg-transparent dark:text-surface-400 dark:hover:border-surface-600 dark:hover:bg-surface-900/70 dark:hover:text-surface-200";
 </script>
 
 <template>
@@ -126,7 +130,8 @@ const logTypeFilters: { type: LogType; label: string }[] = [
             :key="filter.type"
             type="button"
             :aria-pressed="isTypeSelected(filter.type)"
-            :class="getFilterButtonClass(isTypeSelected(filter.type))"
+            class="inline-flex h-9 cursor-pointer items-center rounded-lg border px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+            :class="filterButtonClass(isTypeSelected(filter.type))"
             @click="emit('toggleType', filter.type)"
           >
             {{ filter.label }}

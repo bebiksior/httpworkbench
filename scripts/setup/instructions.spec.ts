@@ -5,7 +5,6 @@ vi.mock("./commands", () => ({
 }));
 
 import {
-  buildPort53CheckResult,
   buildCloudflareDomainActivationInstructions,
   buildCloudflareTokenInstructions,
   buildDnsRecordsInstructions,
@@ -18,8 +17,7 @@ import {
   buildOauthInstructions,
   buildServerIpInstructions,
   buildStartServicesNote,
-  getSuggestedServerIp,
-} from "./steps";
+} from "./instructions";
 import type { SetupConfig, SetupState } from "./types";
 
 const config: SetupConfig = {
@@ -38,9 +36,10 @@ const config: SetupConfig = {
   dnsEnabled: true,
   dnsPort: 53,
   dnsNameservers: ["ns1.example.com", "ns2.example.com"],
+  smtpEnabled: false,
 };
 
-describe("setup step helpers", () => {
+describe("setup instructions", () => {
   test("builds combined DNS setup instructions", () => {
     const instructions = buildDnsRecordsInstructions(config);
     expect(instructions).toContain("example.com");
@@ -87,8 +86,12 @@ describe("setup step helpers", () => {
   });
 
   test("builds service startup and onboarding instructions", () => {
-    expect(buildStartServicesNote()).toContain("docker-compose.dns.yml");
-    expect(buildStartServicesNote()).toContain("53/tcp and 53/udp");
+    expect(buildStartServicesNote(config)).toContain("docker-compose.dns.yml");
+    expect(buildStartServicesNote(config)).toContain("53/tcp and 53/udp");
+    expect(buildStartServicesNote(config)).not.toContain("smtp");
+    expect(buildStartServicesNote({ ...config, smtpEnabled: true })).toContain(
+      "-f docker-compose.smtp.yml up -d --build",
+    );
     expect(buildOauthInstructions(config)).toContain(
       "https://example.com/api/auth/google/callback",
     );
@@ -138,31 +141,13 @@ describe("setup step helpers", () => {
     );
   });
 
-  test("uses the detected server IP as the suggested default", () => {
+  test("shows the detected server IP", () => {
     const state: SetupState = {
       version: 1,
       currentStep: "collect-config",
       detectedServerIp: "203.0.113.10",
     };
-
-    expect(getSuggestedServerIp({}, state)).toBe("203.0.113.10");
-    expect(getSuggestedServerIp({ serverIp: "198.51.100.12" }, undefined)).toBe(
-      "198.51.100.12",
-    );
     expect(buildServerIpInstructions(state)).toContain("Detected public IPv4");
-  });
-
-  test("builds a clear port 53 conflict result", () => {
-    expect(buildPort53CheckResult(undefined)).toEqual({
-      label: "Host port 53 is available",
-      ok: true,
-      details: "Nothing is listening on port 53.",
-    });
-
-    expect(
-      buildPort53CheckResult(
-        "udp   UNCONN 0      0      127.0.0.53:53      0.0.0.0:*",
-      ).details,
-    ).toContain("Port 53 is already in use.");
+    expect(buildServerIpInstructions(undefined)).toBeUndefined();
   });
 });

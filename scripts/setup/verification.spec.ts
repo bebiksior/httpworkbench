@@ -27,6 +27,7 @@ const config: SetupConfig = {
   dnsEnabled: true,
   dnsPort: 53,
   dnsNameservers: ["ns1.example.com", "ns2.example.com"],
+  smtpEnabled: false,
 };
 
 describe("setup verification helpers", () => {

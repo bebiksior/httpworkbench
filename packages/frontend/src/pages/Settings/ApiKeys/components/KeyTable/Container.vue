@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import Button from "primevue/button";
-import { useConfirm } from "primevue/useconfirm";
+import { useConfirmDanger } from "@/composables";
 import type { ApiKey } from "shared";
 import { useRevokeApiKey } from "@/queries/domains/useApiKeys";
 import { tableClasses } from "../../../tableClasses";
@@ -9,7 +9,7 @@ import { formatScopes } from "../../scopes";
 defineProps<{ apiKeys: ApiKey[] }>();
 
 const revokeApiKeyMutation = useRevokeApiKey();
-const confirm = useConfirm();
+const confirm = useConfirmDanger();
 
 const revokeApiKey = (apiKey: ApiKey) => {
   confirm.require({

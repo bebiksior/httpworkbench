@@ -9,6 +9,9 @@ const MIME_TYPES: Record<string, string> = {
   svg: "image/svg+xml",
 };
 
+export const normalizeLineEndings = (value: string) =>
+  value.replace(/\r\n/g, "\n");
+
 export const detectContentTypeFromFileName = (fileName: string): string => {
   const extension = fileName.split(".").pop()?.toLowerCase() ?? "";
 

@@ -19,15 +19,12 @@ export const usePhones = (enabled: MaybeRefOrGetter<boolean>) =>
     queryKey: queryKeys.phones.all,
     queryFn: phonesApi.getAll,
     refetchInterval: PHONES_REFETCH_INTERVAL_MS,
-    // 409 means no provider or unreadable credentials; retrying cannot fix either.
     retry: (failureCount, error) =>
       !(error instanceof ApiError && error.statusCode === 409) &&
       failureCount < 3,
     enabled: computed(() => toValue(enabled)),
   });
 
-// Each fetch is a live provider call, so a prefetched list counts as fresh
-// until the next poll would have fetched it.
 const phoneSmsQuery = (id: string) => ({
   queryKey: queryKeys.phones.sms(id),
   queryFn: () => phonesApi.getSms(id),

@@ -1,6 +1,6 @@
 import DOMPurify from "dompurify";
-import { hasRemoteContent } from "./emailDocument";
 import { hardenLink } from "./hardenLink";
+import { elementHasRemoteContent } from "./remoteContent";
 
 export type SanitizedEmail = {
   head: string;
@@ -28,11 +28,11 @@ export const sanitizeEmailHtml = (html: string): SanitizedEmail => {
     FORBID_ATTR: ["action", "formaction", "ping"],
   });
   const document = root instanceof Element ? root : undefined;
-  const head = document?.querySelector("head")?.innerHTML ?? "";
-  const body = document?.querySelector("body")?.innerHTML ?? "";
   return {
-    head,
-    body,
-    hasRemoteContent: hasRemoteContent(head) || hasRemoteContent(body),
+    head: document?.querySelector("head")?.innerHTML ?? "",
+    body: document?.querySelector("body")?.innerHTML ?? "",
+    hasRemoteContent: [...(document?.querySelectorAll("*") ?? [])].some(
+      elementHasRemoteContent,
+    ),
   };
 };

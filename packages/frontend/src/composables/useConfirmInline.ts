@@ -1,4 +1,4 @@
-import { useConfirm } from "primevue/useconfirm";
+import { useConfirmDanger } from "./useConfirmDanger";
 
 export const CONFIRM_INLINE_GROUP = "inline";
 
@@ -9,7 +9,7 @@ type InlineConfirmOptions = {
 };
 
 export const useConfirmInline = () => {
-  const confirm = useConfirm();
+  const confirm = useConfirmDanger();
 
   return (event: Event, options: InlineConfirmOptions) => {
     const target = event.currentTarget;

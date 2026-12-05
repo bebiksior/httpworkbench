@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import Button from "primevue/button";
 import { MAX_INSTANCE_ROUTES } from "shared";
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, ref, toRefs } from "vue";
 import { adjacentKey, statusCode, type RouteDraft } from "../../responseRoutes";
 import { FALLBACK_KEY } from "../../useResponsesEditor";
 import { PathRow } from "../PathRow";
@@ -14,21 +14,22 @@ const props = defineProps<{
   canAdd: boolean;
 }>();
 const emit = defineEmits<{ select: [key: string]; add: [path?: string] }>();
+const { rows, selected } = toRefs(props);
 
 const examples = ["/login", "/api/*", "/*.js"];
 const list = ref<HTMLElement>();
 const keys = computed(() => [
   FALLBACK_KEY,
-  ...props.rows.map((draft) => draft.key),
+  ...rows.value.map((draft) => draft.key),
 ]);
-const isFallbackSelected = computed(() => props.selected === FALLBACK_KEY);
+const isFallbackSelected = computed(() => selected.value === FALLBACK_KEY);
 
 const onKeydown = async (event: KeyboardEvent) => {
   if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
   event.preventDefault();
   const next = adjacentKey(
     keys.value,
-    props.selected,
+    selected.value,
     event.key === "ArrowDown" ? 1 : -1,
   );
   emit("select", next);

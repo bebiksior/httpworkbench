@@ -461,4 +461,134 @@ describe("Textverified provider", () => {
       message: "Textverified rejected the username or API key",
     });
   });
+
+  test("trusts the token lifetime when the local clock runs ahead", async () => {
+    let auths = 0;
+    let now = 3_600_000;
+    const { fetchStub } = stubFetch((request) =>
+      request.url.endsWith("/auth")
+        ? json({
+            token: `token-${++auths}`,
+            expiresIn: 900,
+            expiresAt: new Date(now - 1_800_000).toISOString(),
+          })
+        : json(page([])),
+    );
+    const client = createTextverifiedProvider(
+      { username: "user", apiKey: "key" },
+      { fetch: fetchStub, now: () => now },
+    );
+    await client.listPhones();
+    now += 60_000;
+    await client.listPhones();
+    expect(auths).toBe(1);
+  });
+
+  test("falls back to expiresAt when the lifetime is missing", async () => {
+    let auths = 0;
+    let now = 0;
+    const { fetchStub } = stubFetch((request) =>
+      request.url.endsWith("/auth")
+        ? json({
+            token: `token-${++auths}`,
+            expiresAt: new Date(now + 600_000).toISOString(),
+          })
+        : json(page([])),
+    );
+    const client = createTextverifiedProvider(
+      { username: "user", apiKey: "key" },
+      { fetch: fetchStub, now: () => now },
+    );
+    await client.listPhones();
+    now += 500_000;
+    await client.listPhones();
+    expect(auths).toBe(1);
+    now += 50_000;
+    await client.listPhones();
+    expect(auths).toBe(2);
+  });
+
+  test("leaves no unhandled rejection when a caller stops waiting for a failing sign-in", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    const signIn = Promise.withResolvers<Response>();
+    const { fetchStub } = stubFetch((request) =>
+      request.url.endsWith("/auth") ? signIn.promise : json(page([])),
+    );
+    const controller = new AbortController();
+    try {
+      const read = provider(fetchStub).listSms(
+        rental("lr_one", "3305550100"),
+        20,
+        undefined,
+        controller.signal,
+      );
+      await Bun.sleep(10);
+      controller.abort(new Error("watch ended"));
+      await expect(read).rejects.toThrow("watch ended");
+      signIn.resolve(new Response("", { status: 500 }));
+      await Bun.sleep(20);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  test("reports a timed out response body as a timeout", async () => {
+    const timeout = new DOMException(
+      "The operation timed out.",
+      "TimeoutError",
+    );
+    const { fetchStub } = stubFetch((request) =>
+      request.url.endsWith("/auth")
+        ? undefined
+        : new Response(
+            new ReadableStream({
+              start: (controller) => controller.error(timeout),
+            }),
+          ),
+    );
+
+    const error = await provider(fetchStub)
+      .listPhones()
+      .catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({
+      status: 504,
+      message: "Textverified timed out",
+    });
+  });
+
+  test("reports a timed out request as a timeout", async () => {
+    const fetchStub = (async (input: string | URL) => {
+      if (input.toString().endsWith("/auth")) {
+        throw new DOMException("The operation timed out.", "TimeoutError");
+      }
+      return json(page([]));
+    }) as typeof fetch;
+
+    await expect(provider(fetchStub).listPhones()).rejects.toMatchObject({
+      status: 504,
+      message: "Textverified timed out",
+    });
+  });
+
+  test("stops following an endless chain of pages", async () => {
+    let requested = 0;
+    const { fetchStub } = stubFetch((request) => {
+      const url = new URL(request.url);
+      if (url.pathname.endsWith("/renewable")) {
+        requested += 1;
+        const current = Number(url.searchParams.get("page") ?? "1");
+        return json(page([], `?page=${current + 1}`));
+      }
+      if (url.pathname.endsWith("/nonrenewable")) return json(page([]));
+    });
+
+    await expect(provider(fetchStub).listPhones()).rejects.toThrow(
+      "Textverified returned too many pages",
+    );
+    expect(requested).toBe(100);
+  });
 });

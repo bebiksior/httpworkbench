@@ -37,7 +37,7 @@ import {
 import { removeExpiredInstances } from "./instanceExpiry";
 import { getInstanceSummariesByOwner } from "./instanceSummaries";
 import {
-  acknowledgeAllUserNotices,
+  acknowledgeUserNotices,
   getPendingNoticesForUser,
   getRemovalNoticeForInstance,
 } from "./notices";
@@ -297,8 +297,25 @@ describe("addLog", () => {
     addLog(createLog({ id: "log-2", instanceId: "inst-2" }));
 
     expect(getPendingNoticesForUser("user-1")).toHaveLength(2);
-    expect(acknowledgeAllUserNotices("user-1")).toBe(2);
+    expect(acknowledgeUserNotices("user-1")).toBe(2);
     expect(getPendingNoticesForUser("user-1")).toEqual([]);
+  });
+
+  test("acknowledges only the given notices of the user", () => {
+    seedNoisyInstance(createInstance());
+    addLog(createLog());
+    seedNoisyInstance(createInstance({ id: "inst-2" }));
+    addLog(createLog({ id: "log-2", instanceId: "inst-2" }));
+    const [first = "", second = ""] = getPendingNoticesForUser("user-1").map(
+      (notice) => notice.id,
+    );
+
+    expect(acknowledgeUserNotices("user-1", [])).toBe(0);
+    expect(acknowledgeUserNotices("user-2", [first])).toBe(0);
+    expect(acknowledgeUserNotices("user-1", [first])).toBe(1);
+    expect(
+      getPendingNoticesForUser("user-1").map((notice) => notice.id),
+    ).toEqual([second]);
   });
 
   test("triggers webhook delivery without blocking addLog", async () => {

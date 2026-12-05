@@ -1,4 +1,4 @@
 services:
   backend:
     ports:
-      - "25:25/tcp"
+      - "25:${SMTP_PORT:-25}/tcp"

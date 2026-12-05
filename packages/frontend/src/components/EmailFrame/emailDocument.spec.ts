@@ -1,29 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { emailDocument, hasRemoteContent } from "./emailDocument";
-
-describe("hasRemoteContent", () => {
-  test.each([
-    '<img src="https://t.example/p.png">',
-    "<img src=//t.example/p.png>",
-    '<img srcset="https://t.example/p.png 2x">',
-    '<table background="http://t.example/bg.png">',
-    "<div style=\"background:url('//t.example/a')\">",
-    '<div style="background:url(&quot;https://t.example/a&quot;)">',
-    '<style>@import "https://t.example/a.css";</style>',
-    '<style>p{background:image-set("https://t.example/a.png" 1x)}</style>',
-  ])("detects %s", (html) => {
-    expect(hasRemoteContent(html)).toBe(true);
-  });
-
-  test.each([
-    '<img src="data:image/png;base64,AA">',
-    '<img data-src="https://t.example/p.png">',
-    '<a href="https://t.example/">link</a>',
-    "<p>see https://t.example/</p>",
-  ])("ignores %s", (html) => {
-    expect(hasRemoteContent(html)).toBe(false);
-  });
-});
+import { emailDocument } from "./emailDocument";
 
 describe("emailDocument", () => {
   test("blocks remote content unless allowed", () => {
@@ -44,6 +20,10 @@ describe("emailDocument", () => {
     expect(emailDocument({ head: "", body: "" }, true)).toContain(
       "img-src data: https: http:",
     );
+  });
+
+  test("leaves link targets to the sanitizer instead of a blocked base", () => {
+    expect(emailDocument({ head: "", body: "" }, false)).not.toContain("<base");
   });
 
   test("puts the policy before any email content", () => {

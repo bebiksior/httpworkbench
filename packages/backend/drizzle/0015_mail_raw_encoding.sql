@@ -1,0 +1,1 @@
+ALTER TABLE `mailMessages` ADD `rawEncoding` text DEFAULT 'utf8' NOT NULL;

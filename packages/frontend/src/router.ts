@@ -2,7 +2,7 @@ import { createRouter, createWebHistory } from "vue-router";
 import { config } from "@/config";
 import { loadInstanceDetailPage } from "@/pages/InstanceDetail/load";
 import { useAuthStore } from "@/stores/auth";
-import { createListQueryMemory } from "@/utils/listQueryMemory";
+import { listQueryMemory } from "@/utils/listQueryMemory";
 
 const AuthenticatedLayout = () =>
   import("@/layouts/AuthenticatedLayout").then(
@@ -100,8 +100,6 @@ const router = createRouter({
     },
   ],
 });
-
-const listQueryMemory = createListQueryMemory();
 
 router.beforeEach(async (to, from) => {
   const authStore = useAuthStore();

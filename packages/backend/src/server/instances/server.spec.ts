@@ -73,6 +73,7 @@ const createSocket = () => ({
 
 type ServerHandlers = {
   open: (socket: ReturnType<typeof createSocket>) => void;
+  error: (socket: ReturnType<typeof createSocket>, error: Error) => void;
   data: (
     socket: ReturnType<typeof createSocket>,
     data: Uint8Array,
@@ -135,6 +136,30 @@ describe("createInstancesServer", () => {
     );
     expect(addLogMock).not.toHaveBeenCalled();
     expect(broadcastLogMock).not.toHaveBeenCalled();
+    expect(socket.end).toHaveBeenCalledTimes(1);
+  });
+
+  test("ends the socket instead of rejecting when writing a reply throws", async () => {
+    const socket = createSocket();
+    socket.write.mockImplementation(() => {
+      throw new Error("socket write failed");
+    });
+
+    handlers.open(socket);
+    await handlers.data(socket, encode(createRawRequest([])));
+
+    expect(console.error).toHaveBeenCalledWith(
+      new Error("socket write failed"),
+    );
+    expect(socket.end).toHaveBeenCalledTimes(1);
+  });
+
+  test("ends sockets that report an error", () => {
+    const socket = createSocket();
+    handlers.open(socket);
+
+    handlers.error(socket, new Error("reset"));
+
     expect(socket.end).toHaveBeenCalledTimes(1);
   });
 

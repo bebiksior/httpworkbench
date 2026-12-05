@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   InstanceRouteSchema,
+  compareRouteDisplayOrder,
   findInstanceRoute,
   parseRequestTarget,
   type InstanceRoute,
@@ -69,6 +70,11 @@ describe("findInstanceRoute", () => {
     expect(findInstanceRoute(routes, "GET", "/aa")?.path).toBe("/a*");
   });
 
+  test("counts Unicode code points for wildcard specificity", () => {
+    const routes = [route("/🌀*"), route("/*ab")];
+    expect(findInstanceRoute(routes, "GET", "/🌀ab")?.path).toBe("/*ab");
+  });
+
   test("treats regex characters in paths literally", () => {
     expect(findInstanceRoute([route("/a.b")], "GET", "/aXb")).toBeUndefined();
     expect(findInstanceRoute([route("/a.b")], "GET", "/a.b")).toBeDefined();
@@ -92,5 +98,42 @@ describe("InstanceRouteSchema", () => {
       InstanceRouteSchema.safeParse({ path, raw: "HTTP/1.1 200 OK\r\n\r\n" })
         .success,
     ).toBe(false);
+  });
+});
+
+describe("compareRouteDisplayOrder", () => {
+  test("orders exact by path, then wildcards by literal length, then path and method", () => {
+    const routes = [
+      route("/*.js"),
+      route("/api/*"),
+      route("/login"),
+      route("/graphql"),
+      route("/api/v1/*"),
+      route("/graphql", "POST"),
+      route("/graphql", "GET"),
+      route("/b*"),
+      route("/a*"),
+    ];
+    expect(
+      [...routes]
+        .sort(compareRouteDisplayOrder)
+        .map(({ method, path }) => `${method ?? "ANY"} ${path}`),
+    ).toEqual([
+      "GET /graphql",
+      "POST /graphql",
+      "ANY /graphql",
+      "ANY /login",
+      "ANY /api/v1/*",
+      "ANY /api/*",
+      "ANY /*.js",
+      "ANY /a*",
+      "ANY /b*",
+    ]);
+  });
+
+  test("treats identical routes as equal", () => {
+    expect(
+      compareRouteDisplayOrder(route("/a", "GET"), route("/a", "GET")),
+    ).toBe(0);
   });
 });

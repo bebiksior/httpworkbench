@@ -2,9 +2,8 @@
 import { useClipboard } from "@vueuse/core";
 import Button from "primevue/button";
 import type { RouteMethod } from "shared";
-import { ref } from "vue";
-import { useNotify } from "@/composables";
-import { useFileUpload } from "@/pages/InstanceDetail/components/InstanceData/useFileUpload";
+import { ref, toRefs } from "vue";
+import { useFileUpload, useNotify } from "@/composables";
 import type { RouteDraft } from "../../responseRoutes";
 import { RouteFields } from "../RouteFields";
 
@@ -25,6 +24,8 @@ const emit = defineEmits<{
   close: [];
 }>();
 
+const { route, url } = toRefs(props);
+
 const notify = useNotify();
 const { processFile } = useFileUpload();
 const fields = ref<InstanceType<typeof RouteFields>>();
@@ -32,15 +33,15 @@ const fileInput = ref<HTMLInputElement>();
 
 const { copy, copied } = useClipboard({ copiedDuring: 1200, legacy: true });
 const copyUrl = async () => {
-  await copy(props.url);
-  if (props.route !== undefined && props.route.saved === undefined) {
+  await copy(url.value);
+  if (route.value !== undefined && route.value.saved === undefined) {
     notify.success("Copied. Save to make this path live");
     return;
   }
 };
 
 const openUrl = () => {
-  window.open(props.url, "_blank", "noopener");
+  window.open(url.value, "_blank", "noopener");
 };
 
 const onFileSelected = async (event: Event) => {

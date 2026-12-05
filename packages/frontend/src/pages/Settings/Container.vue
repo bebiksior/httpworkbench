@@ -103,7 +103,7 @@ const hasOpenEscapeLayer = () =>
   ) !== null;
 
 const closeSettings = () => {
-  void router.push("/");
+  void router.push({ name: "home" });
 };
 
 useEventListener(window, "keydown", (event) => {

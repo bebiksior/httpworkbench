@@ -74,24 +74,39 @@ export const getNextWizardStep = (
   }
 };
 
-export const getComposeCommand = (): string => {
-  return `${getDockerComposeBaseCommand()} -f docker-compose.yml -f docker-compose.dns.yml up -d --build`;
+const getComposeFilesCommand = (
+  config: Pick<SetupConfig, "smtpEnabled">,
+): string => {
+  return [
+    getDockerComposeBaseCommand(),
+    "-f docker-compose.yml",
+    "-f docker-compose.dns.yml",
+    ...(config.smtpEnabled ? ["-f docker-compose.smtp.yml"] : []),
+  ].join(" ");
 };
 
-export const getAdminAccountCommand = (): string => {
-  return `${getDockerComposeBaseCommand()} -f docker-compose.yml -f docker-compose.dns.yml exec backend bun run user:password admin`;
+export const getComposeCommand = (
+  config: Pick<SetupConfig, "smtpEnabled">,
+): string => {
+  return `${getComposeFilesCommand(config)} up -d --build`;
+};
+
+export const getAdminAccountCommand = (
+  config: Pick<SetupConfig, "smtpEnabled">,
+): string => {
+  return `${getComposeFilesCommand(config)} exec backend bun run user:password admin`;
 };
 
 export const buildFinalChecklist = (config: SetupConfig): string[] => {
   return [
     `- Open ${config.frontendUrl}`,
     ...(config.authMode === "password"
-      ? [`- Create or reset an account with: ${getAdminAccountCommand()}`]
+      ? [`- Create or reset an account with: ${getAdminAccountCommand(config)}`]
       : []),
     `- Create an instance and note its interaction host: <instance>.${config.instancesDomain}`,
     `- Test DNS logging with: dig <instance>.${config.instancesDomain} A`,
     `- Test HTTP logging with: curl https://<instance>.${config.instancesDomain}`,
-    `- Start or restart the stack anytime with: ${getComposeCommand()}`,
+    `- Start or restart the stack anytime with: ${getComposeCommand(config)}`,
   ];
 };
 

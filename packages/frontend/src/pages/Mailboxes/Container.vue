@@ -4,7 +4,7 @@ import IconField from "primevue/iconfield";
 import InputIcon from "primevue/inputicon";
 import InputText from "primevue/inputtext";
 import Message from "primevue/message";
-import { computed, ref, useTemplateRef } from "vue";
+import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 import { CardSkeleton } from "@/components/CardSkeleton";
 import { EmptyCard } from "@/components/EmptyCard";
@@ -44,9 +44,6 @@ const countText = computed(() => {
 
 const { page, pageCount, pageSlice, rangeText, showPager, goTo } =
   usePagination({
-    list: useTemplateRef<HTMLElement>("list"),
-    cards: useTemplateRef<HTMLElement>("cards"),
-    scroller: useTemplateRef<HTMLElement>("scroller"),
     items: filtered,
     isReady: () => !isLoading.value && mailboxes.value !== undefined,
     resetOn: searchQuery,
@@ -54,7 +51,8 @@ const { page, pageCount, pageSlice, rangeText, showPager, goTo } =
 
 const createMailbox = () => {
   createMutation.mutate(undefined, {
-    onSuccess: (mailbox) => router.push(`/mail/${mailbox.id}`),
+    onSuccess: (mailbox) =>
+      router.push({ name: "mailbox", params: { id: mailbox.id } }),
     onError: (err) => notify.error("Failed to create mailbox", err),
   });
 };
@@ -62,7 +60,6 @@ const createMailbox = () => {
 
 <template>
   <div
-    ref="scroller"
     class="flex h-full flex-col overflow-y-auto bg-surface-50 dark:bg-surface-900"
   >
     <PageHeader title="Mail" :subtitle="countText" />
@@ -117,8 +114,8 @@ const createMailbox = () => {
         <CardSkeleton v-for="index in 3" :key="index" :actions="2" />
       </div>
       <template v-else-if="filtered.length > 0">
-        <div ref="list" class="flex-1">
-          <ul ref="cards" class="space-y-3 sm:space-y-4" aria-label="Mailboxes">
+        <div class="flex-1">
+          <ul class="space-y-3 sm:space-y-4" aria-label="Mailboxes">
             <li v-for="mailbox in pageSlice" :key="mailbox.id">
               <MailboxItem :mailbox="mailbox" />
             </li>

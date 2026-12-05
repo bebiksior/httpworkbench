@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as path from "node:path";
+import { parseBooleanEnv } from "shared";
 import {
   buildDefaultInstancesAcmeChallengeDomain,
   buildDefaultNameservers,
@@ -9,25 +10,23 @@ import {
 } from "./config";
 import type { SetupConfig } from "./types";
 
-const parseBoolean = (value: string | undefined): boolean => {
-  const normalized = value?.trim().toLowerCase();
-
-  return (
-    normalized === "true" ||
-    normalized === "1" ||
-    normalized === "yes" ||
-    normalized === "y"
-  );
-};
-
 const parseInteger = (value: string | undefined, fallback: number): number => {
   const parsed = Number.parseInt(value ?? "", 10);
   return Number.isNaN(parsed) ? fallback : parsed;
 };
 
-type EnvAssignment = { key: string; value: string; text: string };
+type EnvAssignment = {
+  key: string;
+  value: string;
+  interpolatable: boolean;
+  start: number;
+  end: number;
+};
 
 const ASSIGNMENT_PATTERN = /^\s*(?:export\s+)?([A-Za-z_][\w.-]*)\s*=\s*(.*)$/;
+
+const normalizeLineEndings = (content: string): string =>
+  content.replace(/\r\n?/g, "\n");
 
 const findClosingQuote = (
   content: string,
@@ -35,7 +34,7 @@ const findClosingQuote = (
   quote: string,
 ): number | undefined => {
   for (let index = start; index < content.length; index++) {
-    if (quote === '"' && content[index] === "\\") {
+    if ((quote === '"' || quote === "'") && content[index] === "\\") {
       index++;
     } else if (content[index] === quote) {
       return index;
@@ -46,9 +45,6 @@ const findClosingQuote = (
 
 const ESCAPES: Record<string, string> = { n: "\n", r: "\r", t: "\t" };
 
-// Follows the dotenv rules Docker Compose applies: quoted values may span
-// lines, double quotes take backslash escapes, and an unquoted value ends at a
-// "#" that follows whitespace.
 const parseEnvAssignments = (content: string): EnvAssignment[] => {
   const assignments: EnvAssignment[] = [];
   let offset = 0;
@@ -82,7 +78,13 @@ const parseEnvAssignments = (content: string): EnvAssignment[] => {
       end = quotedLineEnd === -1 ? content.length : quotedLineEnd;
     }
 
-    assignments.push({ key, value, text: content.slice(offset, end) });
+    assignments.push({
+      key,
+      value,
+      interpolatable: !(closingQuote !== undefined && quote === "'"),
+      start: offset,
+      end,
+    });
     offset = end + 1;
   }
 
@@ -93,10 +95,133 @@ const formatEnvValue = (value: string): string => {
   if (/^[\w.,:/@+=%-]*$/.test(value)) {
     return value;
   }
-  if (!value.includes("'")) {
+  if (!value.includes("'") && !value.includes("\\")) {
     return `'${value}'`;
   }
-  return `"${value.replace(/[\\"]/g, "\\$&").replace(/\n/g, "\\n")}"`;
+  return `"${value
+    .replace(/[\\"$]/g, "\\$&")
+    .replace(/\n/g, "\\n")
+    .replace(/\r/g, "\\r")}"`;
+};
+
+type EnvEntry = {
+  value: string;
+  interpolatable: boolean;
+};
+
+const findClosingBrace = (input: string, start: number): number | undefined => {
+  let depth = 1;
+  for (let index = start; index < input.length; index++) {
+    if (input[index] === "$" && input[index + 1] === "{") {
+      depth += 1;
+      index += 1;
+    } else if (input[index] === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return index;
+      }
+    }
+  }
+  return undefined;
+};
+
+const interpolateString = (
+  input: string,
+  env: Record<string, EnvEntry>,
+  processEnv: Record<string, string | undefined>,
+  seen: Set<string>,
+): string => {
+  let output = "";
+  for (let index = 0; index < input.length; index++) {
+    if (input[index] !== "$") {
+      output += input[index];
+      continue;
+    }
+    const next = input[index + 1];
+    if (next === "$") {
+      output += "$";
+      index += 1;
+      continue;
+    }
+    if (next === "{") {
+      const close = findClosingBrace(input, index + 2);
+      if (close !== undefined) {
+        const expr = input.slice(index + 2, close);
+        const match = /^([A-Za-z_]\w*)(?:(:?-|:\+|\+|:\?|\?)(.*))?$/s.exec(
+          expr,
+        );
+        if (match !== null) {
+          const [, name = "", operator, word = ""] = match;
+          const value = resolveInterpolatedValue(
+            name,
+            env,
+            processEnv,
+            new Set(seen),
+          );
+          const isSet = value !== undefined;
+          const isNonEmpty = value !== undefined && value !== "";
+          if (operator === undefined) {
+            output += value ?? "";
+          } else if (operator === ":-") {
+            output += isNonEmpty
+              ? value
+              : interpolateString(word, env, processEnv, seen);
+          } else if (operator === "-") {
+            output += isSet
+              ? value
+              : interpolateString(word, env, processEnv, seen);
+          } else if (operator === ":+") {
+            output += isNonEmpty
+              ? interpolateString(word, env, processEnv, seen)
+              : "";
+          } else if (operator === "+") {
+            output += isSet
+              ? interpolateString(word, env, processEnv, seen)
+              : "";
+          } else if (operator === ":?") {
+            output += isNonEmpty ? value : "";
+          } else if (operator === "?") {
+            output += isSet ? value : "";
+          }
+          index = close;
+          continue;
+        }
+      }
+    }
+    const bareMatch = /^([A-Za-z_]\w*)/.exec(input.slice(index + 1));
+    if (bareMatch?.[1] !== undefined) {
+      const name = bareMatch[1];
+      const value = resolveInterpolatedValue(
+        name,
+        env,
+        processEnv,
+        new Set(seen),
+      );
+      output += value ?? "";
+      index += name.length;
+      continue;
+    }
+    output += "$";
+  }
+  return output;
+};
+
+const resolveInterpolatedValue = (
+  key: string,
+  env: Record<string, EnvEntry>,
+  processEnv: Record<string, string | undefined>,
+  seen = new Set<string>(),
+): string | undefined => {
+  const fromProcess = processEnv[key];
+  if (fromProcess !== undefined) {
+    return fromProcess;
+  }
+  const entry = env[key];
+  if (entry === undefined || !entry.interpolatable || seen.has(key)) {
+    return entry?.value;
+  }
+  seen.add(key);
+  return interpolateString(entry.value, env, processEnv, seen);
 };
 
 export const getEnvFilePath = (rootDir: string): string => {
@@ -110,18 +235,27 @@ export const readEnvFileContent = (rootDir: string): string => {
 
 export const readEnvFile = (rootDir: string): Record<string, string> =>
   Object.fromEntries(
-    parseEnvAssignments(readEnvFileContent(rootDir)).map(({ key, value }) => [
-      key,
-      value,
-    ]),
+    parseEnvAssignments(normalizeLineEndings(readEnvFileContent(rootDir))).map(
+      ({ key, value }) => [key, value],
+    ),
   );
 
 export const hasEnvFile = (rootDir: string): boolean => {
   return existsSync(getEnvFilePath(rootDir));
 };
 
-export const loadExistingConfig = (rootDir: string): Partial<SetupConfig> => {
-  const env = readEnvFile(rootDir);
+export const loadExistingConfig = (
+  rootDir: string,
+  processEnv: Record<string, string | undefined> = process.env,
+): Partial<SetupConfig> => {
+  const envEntries = Object.fromEntries(
+    parseEnvAssignments(normalizeLineEndings(readEnvFileContent(rootDir))).map(
+      ({ key, value, interpolatable }) => [key, { value, interpolatable }],
+    ),
+  );
+  const env = Object.fromEntries(
+    Object.entries(envEntries).map(([key, entry]) => [key, entry.value]),
+  );
   const domain = normalizeDomain(env.DOMAIN ?? "");
   const frontendUrl = env.FRONTEND_URL?.trim();
   const instancesDomain =
@@ -156,37 +290,46 @@ export const loadExistingConfig = (rootDir: string): Partial<SetupConfig> => {
     googleClientId: env.GOOGLE_CLIENT_ID?.trim(),
     googleClientSecret: env.GOOGLE_CLIENT_SECRET?.trim(),
     cloudflareApiToken: env.CLOUDFLARE_API_TOKEN?.trim(),
-    dnsEnabled: parseBoolean(env.DNS_ENABLED),
-    dnsPort: parseInteger(env.DNS_PORT, 53),
+    dnsEnabled:
+      parseBooleanEnv(
+        resolveInterpolatedValue("DNS_ENABLED", envEntries, processEnv),
+      ) ?? false,
+    dnsPort: parseInteger(
+      resolveInterpolatedValue("DNS_PORT", envEntries, processEnv),
+      53,
+    ),
     dnsNameservers,
+    smtpEnabled:
+      parseBooleanEnv(
+        resolveInterpolatedValue("SMTP_ENABLED", envEntries, processEnv),
+      ) ?? false,
   };
 };
 
-const GOOGLE_ENV_KEYS = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"];
+type LayoutEntry = { key: string; value: string; wizardOwned: boolean };
 
-// Settings the wizard does not ask about keep their saved assignments verbatim,
-// so a rerun cannot switch off hosting, mail or an in-progress credentials key
-// rotation, nor mangle values it does not understand.
-export const buildEnvFileContent = (
-  config: SetupConfig,
-  existingContent = "",
-): string => {
-  const existing = parseEnvAssignments(existingContent);
-  const savedAssignments = new Map(
-    existing.map(({ key, text }) => [key, text]),
-  );
-  const saved = (key: string, fallback: string) =>
-    savedAssignments.get(key) ?? `${key}=${fallback}`;
-  const set = (key: string, value: string) => `${key}=${formatEnvValue(value)}`;
-  const lines = [
+const GOOGLE_ENV_KEYS = new Set(["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"]);
+
+const buildLayout = (config: SetupConfig): (LayoutEntry | undefined)[] => {
+  const set = (key: string, value: string): LayoutEntry => ({
+    key,
+    value,
+    wizardOwned: true,
+  });
+  const fallback = (key: string, value: string): LayoutEntry => ({
+    key,
+    value,
+    wizardOwned: false,
+  });
+  return [
     set("DOMAIN", config.domain),
     set("FRONTEND_URL", config.frontendUrl),
     set("INSTANCES_DOMAIN", config.instancesDomain),
     set("INSTANCES_ACME_CHALLENGE_DOMAIN", config.instancesAcmeChallengeDomain),
-    "",
-    saved("API_PORT", "8081"),
-    saved("INSTANCES_PORT", "8082"),
-    "",
+    undefined,
+    fallback("API_PORT", "8081"),
+    fallback("INSTANCES_PORT", "8082"),
+    undefined,
     set("PUBLIC_IP", config.serverIp),
     set("JWT_SECRET", config.jwtSecret),
     set("CREDENTIALS_ENCRYPTION_KEY", config.credentialsEncryptionKey),
@@ -197,25 +340,59 @@ export const buildEnvFileContent = (
           set("GOOGLE_CLIENT_SECRET", config.googleClientSecret),
         ]
       : []),
-    "",
+    undefined,
     set("CLOUDFLARE_API_TOKEN", config.cloudflareApiToken),
-    "",
-    saved("DATA_DIR", "/app/data"),
-    "",
-    saved("IS_HOSTED", "false"),
-    saved("ALLOW_GUEST", "false"),
-    "",
+    undefined,
+    fallback("DATA_DIR", "/app/data"),
+    undefined,
+    fallback("IS_HOSTED", "false"),
+    fallback("ALLOW_GUEST", "false"),
+    undefined,
     set("DNS_ENABLED", config.dnsEnabled ? "true" : "false"),
     set("DNS_PORT", String(config.dnsPort)),
     set("DNS_NAMESERVERS", formatNameservers(config.dnsNameservers)),
-    "",
   ];
-  const writtenKeys = new Set([
-    ...GOOGLE_ENV_KEYS,
-    ...lines.map((line) => ASSIGNMENT_PATTERN.exec(line)?.[1]),
-  ]);
-  const kept = existing
-    .filter(({ key }) => !writtenKeys.has(key))
-    .map(({ text }) => text);
-  return [...lines, ...(kept.length === 0 ? [] : [...kept, ""])].join("\n");
+};
+
+const formatAssignment = ({ key, value }: LayoutEntry): string =>
+  `${key}=${formatEnvValue(value)}`;
+
+export const buildEnvFileContent = (
+  config: SetupConfig,
+  existingContent = "",
+): string => {
+  const layout = buildLayout(config);
+  if (existingContent.trim() === "") {
+    return `${layout
+      .map((entry) => (entry === undefined ? "" : formatAssignment(entry)))
+      .join("\n")}\n`;
+  }
+
+  const entries = layout.filter((entry) => entry !== undefined);
+  const byKey = new Map(entries.map((entry) => [entry.key, entry]));
+  const content = normalizeLineEndings(existingContent);
+  const assignments = parseEnvAssignments(content);
+  const savedKeys = new Set(assignments.map(({ key }) => key));
+  let output = "";
+  let offset = 0;
+  for (const { key, value, start, end } of assignments) {
+    const entry = byKey.get(key);
+    output += content.slice(offset, start);
+    offset = end;
+    if (entry === undefined && GOOGLE_ENV_KEYS.has(key)) {
+      offset = end + 1;
+    } else if (entry?.wizardOwned === true && value !== entry.value) {
+      output += formatAssignment(entry);
+    } else {
+      output += content.slice(start, end);
+    }
+  }
+  output += content.slice(offset);
+
+  const added = entries.filter(({ key }) => !savedKeys.has(key));
+  if (added.length === 0) {
+    return output.endsWith("\n") ? output : `${output}\n`;
+  }
+  const separator = output.endsWith("\n") ? "" : "\n";
+  return `${output}${separator}${added.map(formatAssignment).join("\n")}\n`;
 };

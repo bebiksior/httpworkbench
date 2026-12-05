@@ -1,4 +1,4 @@
-import { computed, reactive, ref, type Ref } from "vue";
+import { computed, onScopeDispose, reactive, ref, type Ref } from "vue";
 import {
   MAIL_CONTENT_TYPE_PATTERN,
   MAX_MAIL_ATTACHMENTS,
@@ -6,12 +6,13 @@ import {
 } from "shared";
 import { useNotify } from "@/composables";
 import { useSendMail } from "@/queries/domains/useMailboxes";
+import { formatSize } from "@/utils/format";
 import {
   MAX_ATTACHMENT_BYTES,
   addAttachments,
   emptyDraft,
-  formatSize,
   parseRecipients,
+  recipientsError,
   type ComposeDraft,
 } from "../../mail";
 
@@ -19,8 +20,8 @@ const readBase64 = (file: File) =>
   new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
-      const url = String(reader.result);
-      resolve(url.slice(url.indexOf(",") + 1));
+      const dataUrl = String(reader.result);
+      resolve(dataUrl.slice(dataUrl.indexOf(",") + 1));
     };
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(file);
@@ -36,12 +37,21 @@ const toAttachment = async (file: File): Promise<MailAttachmentInput> => ({
 
 export const useComposeForm = (mailboxId: Ref<string>, onSent: () => void) => {
   const notify = useNotify();
-  const sendMutation = useSendMail(mailboxId);
+  const sendMutation = useSendMail();
   const form = reactive<ComposeDraft>(emptyDraft());
   const files = ref<File[]>([]);
   const preparing = ref(false);
+  let disposed = false;
+  let sendGeneration = 0;
+
+  onScopeDispose(() => {
+    disposed = true;
+    sendGeneration += 1;
+  });
 
   const reset = (draft: ComposeDraft) => {
+    sendGeneration += 1;
+    preparing.value = false;
     Object.assign(form, emptyDraft(), draft);
     files.value = [];
   };
@@ -75,28 +85,54 @@ export const useComposeForm = (mailboxId: Ref<string>, onSent: () => void) => {
     if (!canSend.value) {
       return;
     }
+    const to = recipients.value;
+    const invalidRecipients = recipientsError(to);
+    if (invalidRecipients !== undefined) {
+      notify.error(invalidRecipients);
+      return;
+    }
+    const sendingMailboxId = mailboxId.value;
+    const generation = ++sendGeneration;
+    const message = {
+      to,
+      subject: form.subject,
+      text: form.html ? "" : form.body,
+      html: form.html ? form.body : undefined,
+      inReplyTo: form.inReplyTo,
+    };
+    const isCurrent = () =>
+      !disposed &&
+      generation === sendGeneration &&
+      mailboxId.value === sendingMailboxId;
     preparing.value = true;
     const attachments = await Promise.all(files.value.map(toAttachment))
       .catch((err: unknown) => {
-        notify.error("Failed to read attachment", err);
+        if (isCurrent()) {
+          notify.error("Failed to read attachment", err);
+        }
         return undefined;
       })
-      .finally(() => (preparing.value = false));
-    if (attachments === undefined) {
+      .finally(() => {
+        if (generation === sendGeneration) {
+          preparing.value = false;
+        }
+      });
+    if (attachments === undefined || !isCurrent()) {
       return;
     }
     sendMutation.mutate(
       {
-        to: recipients.value,
-        subject: form.subject,
-        text: form.html ? "" : form.body,
-        html: form.html ? form.body : undefined,
-        inReplyTo: form.inReplyTo,
-        attachments: attachments.length > 0 ? attachments : undefined,
+        mailboxId: sendingMailboxId,
+        input: {
+          ...message,
+          attachments: attachments.length > 0 ? attachments : undefined,
+        },
       },
       {
         onSuccess: ({ rejected }) => {
-          onSent();
+          if (isCurrent()) {
+            onSent();
+          }
           if (rejected.length > 0) {
             notify.warn(
               `Not delivered to ${rejected.length === 1 ? rejected[0]?.address : `${rejected.length} recipients`}`,

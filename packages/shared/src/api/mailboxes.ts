@@ -4,7 +4,8 @@ export const MAILBOX_LOCAL_PART_PATTERN =
   /^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$/;
 
 export const MAIL_RECIPIENT_PATTERN =
-  /^[^\s<>()[\]\\,;:@"]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
+  // eslint-disable-next-line no-control-regex
+  /^[^\s\x00-\x1f\x7f<>()[\]\\,;:@"]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
 
 export const MAX_MAIL_RECIPIENTS = 10;
 export const MAIL_BODY_LIMIT_CHARS = 100_000;
@@ -159,9 +160,12 @@ export type ExtendMailboxInput = z.infer<typeof ExtendMailboxSchema>;
 export const MailRecipientSchema = z
   .string()
   .trim()
-  .toLowerCase()
   .max(254)
-  .regex(MAIL_RECIPIENT_PATTERN, "Invalid email address");
+  .regex(MAIL_RECIPIENT_PATTERN, "Invalid email address")
+  .overwrite((address) => {
+    const at = address.lastIndexOf("@");
+    return `${address.slice(0, at)}@${address.slice(at + 1).toLowerCase()}`;
+  });
 
 const MailBodySchema = z.string().max(MAIL_BODY_LIMIT_CHARS);
 
@@ -225,7 +229,8 @@ export const MailRejectionSchema = z.object({
 });
 
 export const SendMailResponseSchema = z.object({
-  message: MailMessageSummarySchema,
+  message: MailMessageSummarySchema.optional(),
+  saved: z.boolean(),
   rejected: z.array(MailRejectionSchema),
 });
 

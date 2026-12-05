@@ -9,11 +9,11 @@ export const useLabelEditor = (
   labelInput: Readonly<ShallowRef<HTMLInputElement | null>>,
 ) => {
   const notify = useNotify();
-  const { mutateAsync: renameInstanceMutation } = useRenameInstance();
+  const { mutateAsync: renameInstanceMutation, isPending: isSavingLabel } =
+    useRenameInstance();
 
   const isEditingLabel = ref(false);
   const editLabel = ref("");
-  const isSavingLabel = ref(false);
 
   watch(isEditingLabel, (editing) => {
     if (editing) {
@@ -53,7 +53,6 @@ export const useLabelEditor = (
       return;
     }
 
-    isSavingLabel.value = true;
     try {
       await renameInstanceMutation({
         id: instance.value.id,
@@ -63,8 +62,6 @@ export const useLabelEditor = (
       notify.success("Instance renamed");
     } catch (e) {
       notify.error("Failed to rename instance", e);
-    } finally {
-      isSavingLabel.value = false;
     }
   };
 

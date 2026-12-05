@@ -1,8 +1,7 @@
 import type { Mailbox, MailFolder } from "shared";
-import { useConfirm } from "primevue/useconfirm";
 import type { Ref } from "vue";
 import { useRouter } from "vue-router";
-import { useNotify } from "@/composables";
+import { useConfirmDanger, useNotify } from "@/composables";
 import {
   useClearMessages,
   useDeleteMailbox,
@@ -24,13 +23,13 @@ export const useMailboxActions = ({
 }) => {
   const router = useRouter();
   const notify = useNotify();
-  const confirm = useConfirm();
+  const confirm = useConfirmDanger();
 
   const extendMutation = useExtendMailbox();
   const lockMutation = useSetMailboxLocked();
   const publicMutation = useSetMailboxPublic();
   const deleteMutation = useDeleteMailbox();
-  const clearMutation = useClearMessages(mailboxId);
+  const clearMutation = useClearMessages();
 
   const extend = () =>
     extendMutation.mutate(
@@ -78,20 +77,32 @@ export const useMailboxActions = ({
 
   const clearFolder = () => {
     const target = folder.value;
+    const targetMailboxId = mailboxId.value;
     confirm.require({
       header: target === "sent" ? "Clear sent" : "Clear inbox",
       message: `Delete every message in ${target === "sent" ? "Sent" : "the inbox"}?`,
       rejectProps: { label: "Cancel", severity: "secondary", outlined: true },
       acceptProps: { label: "Clear", severity: "danger" },
       accept: () =>
-        clearMutation.mutate(target, {
-          onSuccess: () => selectMessage(undefined),
-          onError: (err) => notify.error("Failed to clear messages", err),
-        }),
+        clearMutation.mutate(
+          { mailboxId: targetMailboxId, folder: target },
+          {
+            onSuccess: () => {
+              if (
+                mailboxId.value === targetMailboxId &&
+                folder.value === target
+              ) {
+                selectMessage(undefined);
+              }
+            },
+            onError: (err) => notify.error("Failed to clear messages", err),
+          },
+        ),
     });
   };
 
-  const deleteMailbox = () =>
+  const deleteMailbox = () => {
+    const targetMailboxId = mailboxId.value;
     confirm.require({
       header: "Delete mailbox",
       message:
@@ -99,11 +110,16 @@ export const useMailboxActions = ({
       rejectProps: { label: "Cancel", severity: "secondary", outlined: true },
       acceptProps: { label: "Delete", severity: "danger" },
       accept: () =>
-        deleteMutation.mutate(mailboxId.value, {
-          onSuccess: () => router.push("/mail"),
+        deleteMutation.mutate(targetMailboxId, {
+          onSuccess: () => {
+            if (mailboxId.value === targetMailboxId) {
+              void router.push({ name: "mailboxes" });
+            }
+          },
           onError: (err) => notify.error("Failed to delete mailbox", err),
         }),
     });
+  };
 
   return {
     extend,

@@ -1,9 +1,9 @@
 import { useEventListener } from "@vueuse/core";
 import type { ConfirmationOptions } from "primevue/confirmationoptions";
-import { useConfirm } from "primevue/useconfirm";
+import { useConfirmDanger } from "./useConfirmDanger";
 import type { Ref } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from "vue-router";
-import { createLeaveGuard } from "@/pages/PoCBuilder/exitBuilder";
+import { createLeaveGuard } from "./leaveGuard";
 
 const unsavedResponsesDialog = (accept: () => void): ConfirmationOptions => ({
   message: "You have unsaved response changes. Leave without saving?",
@@ -27,7 +27,7 @@ export const useUnsavedChanges = (options: {
   save: () => unknown;
 }) => {
   const router = useRouter();
-  const confirm = useConfirm();
+  const confirm = useConfirmDanger();
 
   useEventListener(window, "keydown", (event: KeyboardEvent) => {
     if (!isSaveShortcut(event)) return;

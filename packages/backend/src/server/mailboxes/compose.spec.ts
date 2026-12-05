@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { composeMessage, encodeHeaderValue } from "./compose";
+import { composeMessage } from "./compose";
 import {
   buildPreview,
   extractCode,
+  extractEmailCode,
   htmlToText,
   extractLinks,
   inlineImages,
@@ -10,17 +11,29 @@ import {
   summarizeEmail,
 } from "./parse";
 
-describe("encodeHeaderValue", () => {
-  test("keeps ASCII and strips line breaks", () => {
-    expect(encodeHeaderValue("Hello\r\nBcc: x@y.z")).toBe("Hello Bcc: x@y.z");
-  });
-
-  test("encodes non-ASCII as UTF-8 encoded words", () => {
-    expect(encodeHeaderValue("Zażółć")).toMatch(/^=\?UTF-8\?B\?/);
-  });
-});
-
 describe("composeMessage", () => {
+  test("keeps ASCII subjects plain while stripping line breaks, and encodes non-ASCII as UTF-8 encoded words", () => {
+    const asciiRaw = composeMessage({
+      from: "inbox@abc.instances.example.com",
+      to: ["a@example.org"],
+      subject: "Hello\r\nBcc: x@y.z",
+      text: "body",
+      messageId: "<ascii@abc.instances.example.com>",
+      date: new Date("2026-01-01T00:00:00Z"),
+    });
+    expect(asciiRaw).toContain("\r\nSubject: Hello Bcc: x@y.z\r\n");
+
+    const unicodeRaw = composeMessage({
+      from: "inbox@abc.instances.example.com",
+      to: ["a@example.org"],
+      subject: "Zażółć",
+      text: "body",
+      messageId: "<unicode@abc.instances.example.com>",
+      date: new Date("2026-01-01T00:00:00Z"),
+    });
+    expect(unicodeRaw).toMatch(/\r\nSubject: =\?UTF-8\?B\?/);
+  });
+
   test("round-trips through the parser", async () => {
     const raw = composeMessage({
       from: "inbox@abc.instances.example.com",
@@ -112,6 +125,127 @@ describe("composeMessage attachments", () => {
         size: 200,
       },
     ]);
+  });
+});
+
+describe("composeMessage header limits", () => {
+  const compose = (overrides: Partial<Parameters<typeof composeMessage>[0]>) =>
+    composeMessage({
+      from: "inbox@abc.instances.example.com",
+      to: ["a@example.org"],
+      subject: "x",
+      text: "x",
+      messageId: "<id@abc.instances.example.com>",
+      date: new Date(0),
+      ...overrides,
+    });
+  const linesFit = (raw: string) =>
+    raw.split("\r\n").every((line) => Buffer.byteLength(line, "utf8") <= 998);
+
+  test("folds a long ASCII subject at whitespace", async () => {
+    const subject = Array.from({ length: 140 }, (_, index) => `word${index}`)
+      .join(" ")
+      .slice(0, 998);
+    const raw = compose({ subject });
+
+    expect(linesFit(raw)).toBe(true);
+    expect((await parseEmail(raw)).subject).toBe(subject);
+  });
+
+  test("encodes a long ASCII subject without whitespace", async () => {
+    const subject = "s".repeat(998);
+    const raw = compose({ subject });
+
+    expect(linesFit(raw)).toBe(true);
+    expect((await parseEmail(raw)).subject).toBe(subject);
+  });
+
+  test("folds a long ASCII subject with trailing spaces under 998 bytes", () => {
+    const subject = `${"a".repeat(980)}${" ".repeat(18)}`;
+    const raw = compose({ subject });
+
+    expect(linesFit(raw)).toBe(true);
+  });
+
+  test("omits overlong In-Reply-To and References tokens instead of exceeding 998 bytes", async () => {
+    const tooLong = `<${"x".repeat(1000)}@example.org>`;
+    const raw = compose({
+      inReplyTo: tooLong,
+      references: `${tooLong} <ok@example.org>`,
+    });
+    const email = await parseEmail(raw);
+
+    expect(linesFit(raw)).toBe(true);
+    expect(email.inReplyTo).toBeUndefined();
+    expect(email.references).toBe("<ok@example.org>");
+  });
+
+  test("folds long References", async () => {
+    const references = Array.from(
+      { length: 60 },
+      (_, index) => `<${"r".repeat(30)}${index}@example.org>`,
+    ).join(" ");
+    const raw = compose({ inReplyTo: "<orig@example.org>", references });
+
+    expect(linesFit(raw)).toBe(true);
+    expect((await parseEmail(raw)).references).toBe(references);
+  });
+
+  test.each([
+    ["ASCII", `${"f".repeat(251)}.txt`],
+    ["non-ASCII", `${"ż".repeat(251)}.txt`],
+  ])("keeps a long %s filename under the line limit", async (_, filename) => {
+    const raw = compose({
+      attachments: [
+        { filename, content: Buffer.from("hi").toString("base64") },
+      ],
+    });
+
+    expect(linesFit(raw)).toBe(true);
+    expect((await parseEmail(raw)).attachments[0]?.filename).toBe(filename);
+  });
+
+  test("turns lone carriage returns in the body into line breaks", async () => {
+    const raw = compose({ text: "one\rtwo\r\nthree\nfour" });
+
+    expect((await parseEmail(raw)).text).toBe("one\ntwo\nthree\nfour");
+  });
+
+  test("replaces unpaired surrogates instead of throwing", async () => {
+    const filename = "bad\uD800name\uDC00.txt";
+    const raw = compose({
+      subject: "s\uD800",
+      attachments: [{ filename, content: "" }],
+    });
+    const email = await parseEmail(raw);
+
+    expect(email.subject).toBe("s\uFFFD");
+    expect(email.attachments[0]?.filename).toBe("bad\uFFFDname\uFFFD.txt");
+  });
+
+  test("keeps every header value on its own line without NUL bytes", async () => {
+    const raw = compose({
+      from: "inbox@abc.instances.example.com\r\nBcc: a@evil.test",
+      to: ["a@example.org\r\nX-To: 1"],
+      subject: "a\0b",
+      messageId: "<id@x>\nX-Id: 1",
+      attachments: [
+        {
+          filename: "f.txt",
+          contentType: "text/plain\r\nX-Type: 1",
+          content: "",
+        },
+      ],
+    });
+    const email = await parseEmail(raw);
+
+    expect(raw).not.toContain("\0");
+    expect(email.subject).toBe("ab");
+    expect(
+      email.headers.filter(({ key }) =>
+        ["bcc", "x-to", "x-id", "x-type"].includes(key),
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -243,5 +377,23 @@ describe("extractCode", () => {
     const preview = `Your code is ${"x".repeat(183)}1234`;
     expect(preview).toHaveLength(200);
     expect(extractCode("Verify your email", preview)).toBeUndefined();
+  });
+
+  test("scans past 2000 characters in email bodies while preferring OTP headers", () => {
+    const padding = "Welcome to Acme. ".repeat(140);
+    expect(padding.length).toBeGreaterThan(2200);
+    expect(
+      extractEmailCode({
+        subject: "Sign in",
+        text: `${padding}Your verification code is 654321.`,
+      }),
+    ).toBe("654321");
+    expect(
+      extractEmailCode({
+        otp: { code: "998877", origin: "https://acme.example" },
+        subject: "Sign in",
+        text: `${padding}Your verification code is 654321.`,
+      }),
+    ).toBe("998877");
   });
 });

@@ -1,19 +1,23 @@
 export type PageItem = number | "gap";
 
+export const DEFAULT_PAGE_SIZE = 20;
+
 export const parsePage = (raw: unknown): number => {
   if (typeof raw !== "string" || !/^\d+$/.test(raw)) return 1;
   return Math.max(1, Number(raw));
 };
 
-export const fittingPageSize = (
-  space: number,
-  cardHeight: number,
-  gap: number,
-  minSize = 1,
-) => Math.max(minSize, 1, Math.floor((space + gap) / (cardHeight + gap)));
+export const pageCountFor = (total: number, size: number) =>
+  Math.max(1, Math.ceil(total / size));
 
 export const clampPage = (page: number, pageCount: number) =>
   Math.min(Math.max(page, 1), Math.max(pageCount, 1));
+
+export const pageRangeText = (page: number, size: number, total: number) => {
+  const from = total === 0 ? 0 : (page - 1) * size + 1;
+  const to = Math.min(total, page * size);
+  return `${from.toLocaleString()}–${to.toLocaleString()} of ${total.toLocaleString()}`;
+};
 
 export const pageItems = (page: number, pageCount: number): PageItem[] => {
   if (pageCount <= 7) {
@@ -33,7 +37,6 @@ export const pageItems = (page: number, pageCount: number): PageItem[] => {
   const items: PageItem[] = [];
   let previous = 0;
   for (const p of pages) {
-    // A gap hiding a single page would be as wide as the page itself.
     if (p - previous === 2) items.push(p - 1);
     else if (p - previous > 2) items.push("gap");
     items.push(p);

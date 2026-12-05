@@ -7,40 +7,18 @@ import {
   watchPhoneSms,
   type SmsCursor,
 } from "../phones";
-import type { ServiceResult } from "../serviceResult";
+import { createCursorCodec } from "../cursor";
 import {
   getAuthContext,
-  jsonToolResult,
   requireScope,
+  serviceToolResult,
   toolError,
 } from "./context";
 import { mcpWatchLimiter, mcpWatchTimeoutMs } from "./watchLimit";
 
-const encodeCursor = (cursor: SmsCursor) =>
-  Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
-
-const decodeCursor = (cursor: string | undefined): SmsCursor | undefined => {
-  if (cursor === undefined) {
-    return undefined;
-  }
-  try {
-    const decoded = JSON.parse(
-      Buffer.from(cursor, "base64url").toString("utf8"),
-    ) as Partial<SmsCursor>;
-    if (typeof decoded.at === "number" && typeof decoded.id === "string") {
-      return { at: decoded.at, id: decoded.id };
-    }
-  } catch {}
-  throw new Error("Invalid cursor");
-};
-
-const toolResult = <T>(
-  result: ServiceResult<T>,
-  wrap: (value: T) => Record<string, unknown>,
-) =>
-  result.ok
-    ? jsonToolResult(wrap(result.value))
-    : toolError(result.error.message);
+const smsCursor = createCursorCodec<SmsCursor>(
+  z.object({ at: z.number(), id: z.string() }),
+);
 
 const phoneIdInput = z.string().min(1).max(100);
 
@@ -61,9 +39,12 @@ export const registerPhoneTools = (server: McpServer) => {
     async (_input, extra) => {
       const auth = getAuthContext(extra);
       requireScope(auth, "phones:read");
-      return toolResult(await listUserPhones(auth.user.id), (phones) => ({
-        phones,
-      }));
+      return serviceToolResult(
+        await listUserPhones(auth.user.id),
+        (phones) => ({
+          phones,
+        }),
+      );
     },
   );
 
@@ -86,7 +67,7 @@ export const registerPhoneTools = (server: McpServer) => {
     async ({ phoneId, limit }, extra) => {
       const auth = getAuthContext(extra);
       requireScope(auth, "phones:read");
-      return toolResult(
+      return serviceToolResult(
         await listPhoneSms(auth.user.id, phoneId, limit),
         (messages) => ({ messages }),
       );
@@ -112,7 +93,11 @@ export const registerPhoneTools = (server: McpServer) => {
     async ({ phoneId, cursor }, extra) => {
       const auth = getAuthContext(extra);
       requireScope(auth, "phones:read");
-      const afterCursor = decodeCursor(cursor);
+      const afterCursor =
+        cursor === undefined ? undefined : smsCursor.decode(cursor);
+      if (cursor !== undefined && afterCursor === undefined) {
+        return toolError("Invalid cursor");
+      }
       const release = mcpWatchLimiter.acquire(auth.apiKey.id);
       if (release === undefined) {
         return toolError("Too many concurrent watches");
@@ -126,9 +111,9 @@ export const registerPhoneTools = (server: McpServer) => {
         if (extra.mcpReq.signal.aborted) {
           return toolError("Watch cancelled");
         }
-        return toolResult(result, (value) => ({
+        return serviceToolResult(result, (value) => ({
           messages: value.messages,
-          resumeCursor: encodeCursor(value.cursor),
+          resumeCursor: smsCursor.encode(value.cursor),
           pollAfterMs: 1000,
         }));
       } finally {
@@ -154,9 +139,12 @@ export const registerPhoneTools = (server: McpServer) => {
     async ({ phoneId }, extra) => {
       const auth = getAuthContext(extra);
       requireScope(auth, "phones:write");
-      return toolResult(await wakeUserPhone(auth.user.id, phoneId), (wake) => ({
-        wake,
-      }));
+      return serviceToolResult(
+        await wakeUserPhone(auth.user.id, phoneId),
+        (wake) => ({
+          wake,
+        }),
+      );
     },
   );
 };

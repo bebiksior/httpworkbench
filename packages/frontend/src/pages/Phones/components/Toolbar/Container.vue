@@ -2,7 +2,7 @@
 import { useClipboard, useTimestamp } from "@vueuse/core";
 import Button from "primevue/button";
 import type { Phone, PhoneWake } from "shared";
-import { computed } from "vue";
+import { computed, toRefs } from "vue";
 import { formatPhoneNumber, formatWakeWindow } from "../../phone";
 
 const props = defineProps<{
@@ -11,6 +11,7 @@ const props = defineProps<{
   wake?: PhoneWake;
   isWaking: boolean;
 }>();
+const { phone, wake } = toRefs(props);
 
 const emit = defineEmits<{
   back: [];
@@ -20,11 +21,13 @@ const emit = defineEmits<{
 const { copy, copied } = useClipboard({ copiedDuring: 1200, legacy: true });
 const now = useTimestamp({ interval: 1_000 });
 const wakeWindow = computed(() =>
-  props.wake ? formatWakeWindow(props.wake, now.value) : undefined,
+  wake.value === undefined
+    ? undefined
+    : formatWakeWindow(wake.value, now.value),
 );
 const copyNumber = () => {
-  if (props.phone !== undefined) {
-    void copy(props.phone.number);
+  if (phone.value !== undefined) {
+    void copy(phone.value.number);
   }
 };
 </script>
@@ -33,17 +36,16 @@ const copyNumber = () => {
   <header
     class="flex h-16 shrink-0 items-center gap-2 border-b border-surface-200 bg-white px-2 sm:gap-3 sm:px-4 dark:border-surface-700 dark:bg-surface-800"
   >
-    <!-- PrimeVue's unlayered .p-button display beats Tailwind's display utilities on the Button itself. -->
-    <div v-if="phone" class="flex shrink-0 lg:hidden">
-      <Button
-        icon="pi pi-arrow-left"
-        severity="secondary"
-        text
-        rounded
-        aria-label="Back"
-        @click="emit('back')"
-      />
-    </div>
+    <Button
+      v-if="phone"
+      icon="pi pi-arrow-left"
+      severity="secondary"
+      text
+      rounded
+      class="shrink-0 lg:hidden"
+      aria-label="Back"
+      @click="emit('back')"
+    />
     <div v-if="phone" class="min-w-0 flex-1 pl-2 lg:pl-0">
       <button
         type="button"

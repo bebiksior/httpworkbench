@@ -1,5 +1,5 @@
 services:
   backend:
     ports:
-      - "53:53/udp"
-      - "53:53/tcp"
+      - "53:${DNS_PORT:-53}/udp"
+      - "53:${DNS_PORT:-53}/tcp"

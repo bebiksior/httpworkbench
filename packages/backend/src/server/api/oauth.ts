@@ -64,11 +64,30 @@ const passwordSignInRateLimiter = createBoundedProtocolRateLimiter({
   maxEntries: 10_000,
 });
 
+const apiKeySignInRateLimiter = createBoundedProtocolRateLimiter({
+  maxRequests: 30,
+  windowMs: 60_000,
+  maxEntries: 10_000,
+});
+
+const clientAddress = (request: Request) =>
+  request.headers.get("x-internal-real-ip") ?? "unknown";
+
 // Bounds memory and CPU: each verification allocates Argon2's 64 MiB.
 const maxConcurrentPasswordChecks = 4;
 let passwordChecksInFlight = 0;
 
 let unknownUserPasswordHash: Promise<string> | undefined;
+
+const getUnknownUserPasswordHash = () => {
+  unknownUserPasswordHash ??= Bun.password
+    .hash(crypto.randomUUID())
+    .catch((error: unknown) => {
+      unknownUserPasswordHash = undefined;
+      throw error;
+    });
+  return unknownUserPasswordHash;
+};
 
 // Verifying against a throwaway hash keeps unknown usernames as slow as wrong
 // passwords, so response time does not reveal which usernames exist.
@@ -76,11 +95,8 @@ const verifyPassword = async (
   password: string,
   passwordHash: string | undefined,
 ) => {
-  unknownUserPasswordHash ??= Bun.password.hash(crypto.randomUUID());
-  const valid = await Bun.password.verify(
-    password,
-    passwordHash ?? (await unknownUserPasswordHash),
-  );
+  const targetHash = passwordHash ?? (await getUnknownUserPasswordHash());
+  const valid = await Bun.password.verify(password, targetHash);
   return valid && passwordHash !== undefined;
 };
 
@@ -107,6 +123,9 @@ export const oauthRoutes = new Elysia({ name: "routes/oauth" })
       if (!isTrustedSignInRequest(request)) {
         return status(403, { error: "Invalid origin" });
       }
+      if (!apiKeySignInRateLimiter.check(clientAddress(request), Date.now())) {
+        return status(429, { error: "Too many sign-in attempts" });
+      }
       const auth = authenticateApiKeyValue(body.apiKey.trim());
       if (auth === undefined) {
         return status(401, { error: "Invalid API key" });
@@ -132,8 +151,9 @@ export const oauthRoutes = new Elysia({ name: "routes/oauth" })
       if (!isTrustedSignInRequest(request)) {
         return status(403, { error: "Invalid origin" });
       }
-      const address = request.headers.get("x-internal-real-ip") ?? "unknown";
-      if (!passwordSignInRateLimiter.check(address, Date.now())) {
+      if (
+        !passwordSignInRateLimiter.check(clientAddress(request), Date.now())
+      ) {
         return status(429, { error: "Too many sign-in attempts" });
       }
       if (passwordChecksInFlight >= maxConcurrentPasswordChecks) {

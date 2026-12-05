@@ -1,6 +1,6 @@
 import type { UserNotice } from "shared";
 import { UserNoticeSchema } from "shared";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { getDb } from "../db";
 import { toDomainUserNotice } from "../records";
 import { userNotices } from "../schema";
@@ -47,12 +47,19 @@ export function acknowledgeUserNotice(
   return updated;
 }
 
-export function acknowledgeAllUserNotices(userId: string): number {
+export function acknowledgeUserNotices(userId: string, ids?: string[]): number {
+  if (ids?.length === 0) {
+    return 0;
+  }
   return getDb()
     .update(userNotices)
     .set({ acknowledgedAt: Date.now() })
     .where(
-      and(eq(userNotices.userId, userId), isNull(userNotices.acknowledgedAt)),
+      and(
+        eq(userNotices.userId, userId),
+        isNull(userNotices.acknowledgedAt),
+        ids === undefined ? undefined : inArray(userNotices.id, ids),
+      ),
     )
     .returning({ id: userNotices.id })
     .all().length;

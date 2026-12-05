@@ -4,8 +4,7 @@ import { createListQueryMemory } from "./listQueryMemory";
 
 const component = { render: () => null };
 
-const createTestRouter = async () => {
-  const memory = createListQueryMemory();
+const createTestRouter = async (memory = createListQueryMemory()) => {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -78,5 +77,20 @@ describe("list query memory", () => {
     await router.push("/");
     await router.push("/instances/abc");
     expect(router.currentRoute.value.fullPath).toBe("/instances/abc");
+  });
+
+  test("forgets every list once cleared", async () => {
+    const memory = createListQueryMemory();
+    const router = await createTestRouter(memory);
+    await router.push("/?page=3");
+    await router.push("/mail?page=2");
+    await router.push("/instances/abc");
+
+    memory.clear();
+
+    await router.push({ name: "home" });
+    expect(router.currentRoute.value.fullPath).toBe("/");
+    await router.push({ name: "mailboxes" });
+    expect(router.currentRoute.value.fullPath).toBe("/mail");
   });
 });

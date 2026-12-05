@@ -94,12 +94,21 @@ http://{$INSTANCES_DOMAIN}, https://{$INSTANCES_DOMAIN}{$INSTANCES_ALIAS_APEX_SI
 }
 
 http:// {
-	@instances vars_regexp {host} (?i)\.{$INSTANCES_DOMAIN}\.?$
+	# The defaults never match, for when the entrypoint sets no pattern.
+	@instances vars_regexp {host} {$INSTANCES_HOST_PATTERN:^\b$}
 	handle @instances {
 		import instances_proxy
 	}
 
-	# The default never matches, for when no aliases are configured.
+	@instances_standalone {
+		vars {env.INSTANCES_HOST_PATTERN} ""
+		not vars {env.INSTANCES_DOMAIN} ""
+		vars_regexp {host} (?i)\.{$INSTANCES_DOMAIN}\.?$
+	}
+	handle @instances_standalone {
+		import instances_proxy
+	}
+
 	@instance_aliases vars_regexp {host} {$INSTANCES_ALIAS_HOST_PATTERN:^\b$}
 	handle @instance_aliases {
 		import instances_proxy

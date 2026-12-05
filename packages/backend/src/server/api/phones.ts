@@ -23,8 +23,6 @@ const SmsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
-// Each save or test signs in to the provider, so cap how often a session can
-// make this server try credentials.
 const providerCheckLimiter = createFixedWindowRateLimiter({
   maxRequests: 20,
   windowMs: 60 * 60 * 1000,

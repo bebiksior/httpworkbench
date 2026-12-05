@@ -44,6 +44,12 @@ export const PhoneProviderConfigSchema = z.object({
   credentials: z
     .record(z.string(), z.string())
     .describe("Credential fields, with secret values masked."),
+  unreadable: z
+    .boolean()
+    .optional()
+    .describe(
+      "True when the stored credentials can no longer be decrypted and must be saved again.",
+    ),
   createdAt: z.number(),
 });
 

@@ -5,13 +5,13 @@ import {
   type Instance,
 } from "shared";
 import {
-  addGuestInstance,
-  countActiveInstancesByOwner,
-  updateInstance,
+  deleteInstance,
+  mutateInstance,
+  reserveGuestInstance,
 } from "../../storage";
 import { issueGuestManagementToken } from "../guestAccess";
-import { generateInstanceID } from "../utils";
-import { getOwnedInstance } from "./service";
+import { generateUniqueEntityId } from "../utils";
+import { checkInstanceOwner } from "./service";
 import {
   fail,
   validateGuestRaw,
@@ -25,53 +25,52 @@ export const createGuestInstance = async (
   if (!validatedRaw.ok) {
     return validatedRaw;
   }
-  if (
-    countActiveInstancesByOwner(GUEST_OWNER_ID) >= GUEST_MAX_ACTIVE_INSTANCES
-  ) {
-    return fail("instance_limit", "Guest instance limit reached", 503);
-  }
 
   const now = Date.now();
   const expiresAt = now + GUEST_INSTANCE_TTL_MS;
-  const instanceId = generateInstanceID();
-  const token = await issueGuestManagementToken(
-    { id: instanceId, createdAt: now },
-    expiresAt,
-  );
-  const instance = addGuestInstance({
-    id: instanceId,
-    ownerId: GUEST_OWNER_ID,
+  const instance = reserveGuestInstance({
     createdAt: now,
     expiresAt,
-    webhookIds: [],
-    public: false,
-    locked: false,
     raw: validatedRaw.value,
+    maxActive: GUEST_MAX_ACTIVE_INSTANCES,
+    generateId: generateUniqueEntityId,
   });
-  return {
-    ok: true,
-    value: { instance, token },
-  };
+  if (instance === undefined) {
+    return fail("instance_limit", "Guest instance limit reached", 503);
+  }
+
+  try {
+    const token = await issueGuestManagementToken(
+      { id: instance.id, createdAt: instance.createdAt },
+      expiresAt,
+    );
+    return {
+      ok: true,
+      value: { instance, token },
+    };
+  } catch (error) {
+    deleteInstance(instance.id);
+    throw error;
+  }
 };
 
 export const replaceGuestInstance = (
   instanceId: string,
   raw: string,
-): InstanceServiceResult<Instance> => {
-  const owned = getOwnedInstance(instanceId, GUEST_OWNER_ID);
-  if (!owned.ok) {
-    return owned;
-  }
-  const validatedRaw = validateGuestRaw(raw);
-  if (!validatedRaw.ok) {
-    return validatedRaw;
-  }
-  const updated = updateInstance(instanceId, (instance) => ({
-    ...instance,
-    raw: validatedRaw.value,
-    webhookIds: [],
-  }));
-  return updated === undefined
-    ? fail("not_found", "Not found", 404)
-    : { ok: true, value: updated };
-};
+): InstanceServiceResult<Instance> =>
+  mutateInstance<InstanceServiceResult<Instance>>(instanceId, (current) => {
+    const owned = checkInstanceOwner(current, GUEST_OWNER_ID);
+    if (!owned.ok) {
+      return { result: owned };
+    }
+    const validatedRaw = validateGuestRaw(raw);
+    if (!validatedRaw.ok) {
+      return { result: validatedRaw };
+    }
+    const next: Instance = {
+      ...owned.value,
+      raw: validatedRaw.value,
+      webhookIds: [],
+    };
+    return { next, result: { ok: true, value: next } };
+  });

@@ -7,9 +7,10 @@ import {
   listMailMessagesAfter,
   setMailMessageRead,
 } from "../../storage";
+import { hasApiKeyScope } from "../apiKeyAuth";
 import {
   listMailboxMessages,
-  readMailMessage,
+  readMailMessageWithCode,
   waitForMailboxMessage,
 } from "../mailboxes";
 import { cleanPreview, extractCode, extractLinks } from "../mailboxes/parse";
@@ -18,6 +19,7 @@ import {
   getAuthContext,
   jsonToolResult,
   requireScope,
+  serviceToolResult,
   toolError,
 } from "./context";
 import { mailboxIdInput, requireOwnedMailbox } from "./mailboxContext";
@@ -28,17 +30,6 @@ const serializeMessage = (message: MailMessageSummary) => ({
   preview: cleanPreview(message.preview),
   code: extractCode(message.subject, message.preview),
 });
-
-const decodeCursor = (cursor: string | undefined) => {
-  if (cursor === undefined) {
-    return undefined;
-  }
-  const decoded = decodeLogsCursor(cursor);
-  if (decoded === undefined) {
-    throw new Error("Invalid cursor");
-  }
-  return decoded.seq;
-};
 
 const messageQueryInput = z
   .string()
@@ -79,12 +70,10 @@ export const registerMailMessageTools = (server: McpServer) => {
         limit,
         cursor,
       });
-      return page.ok
-        ? jsonToolResult({
-            messages: page.value.messages.map(serializeMessage),
-            nextCursor: page.value.nextCursor,
-          })
-        : toolError(page.error.message);
+      return serviceToolResult(page, ({ messages, nextCursor }) => ({
+        messages: messages.map(serializeMessage),
+        nextCursor,
+      }));
     },
   );
 
@@ -93,7 +82,7 @@ export const registerMailMessageTools = (server: McpServer) => {
     {
       title: "Read Message",
       description:
-        "Read one message: sender, recipients, subject, text body and the links it contains. Marks it read.",
+        "Read one message: sender, recipients, subject, text body, the verification code and the links it contains. Marks it read when the key may change mailboxes.",
       inputSchema: z.object({
         mailboxId: mailboxIdInput,
         messageId: z.string().min(1),
@@ -116,21 +105,23 @@ export const registerMailMessageTools = (server: McpServer) => {
       const auth = getAuthContext(extra);
       requireScope(auth, "mailboxes:read");
       requireOwnedMailbox(mailboxId, auth);
-      const message = await readMailMessage(mailboxId, messageId, {
+      const loaded = await readMailMessageWithCode(mailboxId, messageId, {
         withInlineImages: includeHtml,
       });
-      if (message === undefined) {
+      if (loaded === undefined) {
         return toolError("Message not found");
       }
-      if (!message.read) {
-        setMailMessageRead(mailboxId, messageId, true);
-      }
-      const { headers, html, preview, ...rest } = message;
+      const { message, code } = loaded;
+      const read =
+        message.read ||
+        (hasApiKeyScope(auth.apiKey, "mailboxes:write") &&
+          setMailMessageRead(mailboxId, messageId, true));
+      const { headers, html, preview: _preview, ...rest } = message;
       return jsonToolResult({
         message: {
           ...rest,
-          read: true,
-          code: extractCode(message.subject, preview),
+          read,
+          code,
           html: includeHtml || message.text === undefined ? html : undefined,
           headers: includeHeaders ? headers : undefined,
           links: extractLinks(message),
@@ -160,8 +151,13 @@ export const registerMailMessageTools = (server: McpServer) => {
       const auth = getAuthContext(extra);
       requireScope(auth, "mailboxes:read");
       requireOwnedMailbox(mailboxId, auth);
+      const decodedCursor =
+        cursor === undefined ? undefined : decodeLogsCursor(cursor);
+      if (cursor !== undefined && decodedCursor === undefined) {
+        return toolError("Invalid cursor");
+      }
       const afterSeq =
-        decodeCursor(cursor) ?? latestMailMessageSeq(mailboxId, "inbound");
+        decodedCursor?.seq ?? latestMailMessageSeq(mailboxId, "inbound");
       const release = mcpWatchLimiter.acquire(auth.apiKey.id);
       if (release === undefined) {
         return toolError("Too many concurrent watches");

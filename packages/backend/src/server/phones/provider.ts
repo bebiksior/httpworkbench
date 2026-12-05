@@ -15,6 +15,28 @@ export class PhoneProviderError extends Error {
   }
 }
 
+// The shared work keeps running for other callers; this caller just stops
+// waiting for it.
+export const untilAborted = <T>(
+  promise: Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> => {
+  if (signal === undefined) {
+    return promise;
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    promise
+      .finally(() => signal.removeEventListener("abort", onAbort))
+      .then(resolve, reject);
+    if (signal.aborted) {
+      onAbort();
+      return;
+    }
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+};
+
 export const attempt = async <T>(
   run: () => Promise<T>,
 ): Promise<ServiceResult<T>> => {

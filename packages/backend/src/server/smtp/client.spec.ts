@@ -1,12 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { createServer } from "node:net";
+import { createServer, Socket, type Server } from "node:net";
+import { sendSmtp, type SmtpClientOptions } from "./client";
 import {
-  dotStuff,
-  sendSmtp,
   SmtpConnectionError,
+  SmtpTransientError,
   SmtpUnknownOutcomeError,
-} from "./client";
+} from "./errors";
+import { dotStuff } from "./protocol";
 import { createSmtpServer } from "./server";
+import { createSmtpConnection } from "./transport";
 import type { InboundMailDelivery } from "./session";
 
 describe("dotStuff", () => {
@@ -73,7 +75,7 @@ describe("sendSmtp", () => {
         },
       ]);
       expect(stored).toHaveLength(1);
-      expect(stored[0]?.raw).toBe(
+      expect(Buffer.from(stored[0]?.raw ?? []).toString("utf8")).toBe(
         "Subject: Test\r\n\r\n.starts with a dot\r\n",
       );
       expect(stored[0]?.mailFrom).toBe("me@example.org");
@@ -282,5 +284,378 @@ describe("sendSmtp", () => {
     } finally {
       server.close();
     }
+  });
+});
+
+const listen = async (server: Server) => {
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  return typeof address === "object" && address !== null ? address.port : 0;
+};
+
+const clientOptions = (
+  port: number,
+  overrides: Partial<SmtpClientOptions> = {},
+): SmtpClientOptions => ({
+  host: "127.0.0.1",
+  port,
+  tls: "none",
+  verifyCertificate: false,
+  heloName: "client.test",
+  timeoutMs: 2000,
+  deadlineMs: 5000,
+  ...overrides,
+});
+
+const scriptedServer = (respond: (line: string) => string | undefined) =>
+  createServer((socket) => {
+    let inData = false;
+    let data = "";
+    socket.write("220 scripted.test\r\n");
+    socket.on("data", (chunk) => {
+      const text = chunk.toString("utf8");
+      if (inData) {
+        data += text;
+        if (data.endsWith("\r\n.\r\n")) {
+          inData = false;
+          socket.write(respond(".") ?? "250 OK\r\n");
+        }
+        return;
+      }
+      for (const line of text.split("\r\n").filter((entry) => entry !== "")) {
+        const reply =
+          respond(line) ??
+          (line === "DATA" ? "354 Go ahead\r\n" : "250 OK\r\n");
+        inData = reply.startsWith("354");
+        socket.write(reply);
+      }
+    });
+  });
+
+describe("sendSmtp failures", () => {
+  test("fails fast when an implicit TLS server closes before the handshake", async () => {
+    const server = createServer((socket) => socket.destroy());
+    const port = await listen(server);
+
+    try {
+      const startedAt = Date.now();
+      const error = await sendSmtp(
+        clientOptions(port, { tls: "implicit", timeoutMs: 5000 }),
+        { from: "a@b.c", to: ["x@y.z"], data: "x" },
+      ).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(SmtpConnectionError);
+      expect(Date.now() - startedAt).toBeLessThan(1000);
+    } finally {
+      server.close();
+    }
+  });
+
+  test("fails fast when the server closes during STARTTLS", async () => {
+    const server = createServer((socket) => {
+      socket.write("220 close.test\r\n");
+      socket.on("data", (chunk) => {
+        const line = chunk.toString();
+        if (line.startsWith("EHLO")) {
+          socket.write("250-close.test\r\n250 STARTTLS\r\n");
+        } else if (line.startsWith("STARTTLS")) {
+          socket.end("220 Go ahead\r\n");
+        }
+      });
+    });
+    const port = await listen(server);
+
+    try {
+      const startedAt = Date.now();
+      const error = await sendSmtp(
+        clientOptions(port, { tls: "starttls", timeoutMs: 5000 }),
+        { from: "a@b.c", to: ["x@y.z"], data: "x" },
+      ).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(SmtpConnectionError);
+      expect((error as Error).message).toStartWith("TLS failed: ");
+      expect(Date.now() - startedAt).toBeLessThan(1000);
+    } finally {
+      server.close();
+    }
+  });
+
+  test("marks a 4xx MAIL FROM reply as transient", async () => {
+    const server = scriptedServer((line) =>
+      line.startsWith("MAIL FROM")
+        ? "421 4.7.0 Try again later\r\n"
+        : undefined,
+    );
+    const port = await listen(server);
+
+    try {
+      const error = await sendSmtp(clientOptions(port), {
+        from: "a@b.c",
+        to: ["x@y.z"],
+        data: "x",
+      }).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(SmtpTransientError);
+      expect((error as Error).message).toBe(
+        "MAIL FROM failed: 421 4.7.0 Try again later",
+      );
+    } finally {
+      server.close();
+    }
+  });
+
+  test("keeps a 5xx MAIL FROM reply permanent", async () => {
+    const server = scriptedServer((line) =>
+      line.startsWith("MAIL FROM") ? "550 5.7.1 Go away\r\n" : undefined,
+    );
+    const port = await listen(server);
+
+    try {
+      const error = await sendSmtp(clientOptions(port), {
+        from: "a@b.c",
+        to: ["x@y.z"],
+        data: "x",
+      }).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toBeInstanceOf(SmtpTransientError);
+      expect(error).not.toBeInstanceOf(SmtpConnectionError);
+    } finally {
+      server.close();
+    }
+  });
+
+  test("marks recipients that were all greylisted as transient", async () => {
+    const server = scriptedServer((line) =>
+      line.startsWith("RCPT TO") ? "450 4.2.0 Greylisted\r\n" : undefined,
+    );
+    const port = await listen(server);
+
+    try {
+      const error = await sendSmtp(clientOptions(port), {
+        from: "a@b.c",
+        to: ["x@y.z", "w@y.z"],
+        data: "x",
+      }).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(SmtpTransientError);
+      expect((error as SmtpTransientError).result).toEqual({
+        accepted: [],
+        rejected: [],
+        deferred: [
+          { address: "x@y.z", error: "450 4.2.0 Greylisted" },
+          { address: "w@y.z", error: "450 4.2.0 Greylisted" },
+        ],
+      });
+    } finally {
+      server.close();
+    }
+  });
+
+  test("keeps permanent and transient RCPT TO decisions separate", async () => {
+    const server = scriptedServer((line) =>
+      line === "RCPT TO:<x@y.z>"
+        ? "450 4.2.0 Greylisted\r\n"
+        : line.startsWith("RCPT TO")
+          ? "550 5.1.1 No such user\r\n"
+          : undefined,
+    );
+    const port = await listen(server);
+
+    try {
+      const error = await sendSmtp(clientOptions(port), {
+        from: "a@b.c",
+        to: ["x@y.z", "w@y.z"],
+        data: "x",
+      }).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(SmtpTransientError);
+      expect((error as SmtpTransientError).result).toEqual({
+        accepted: [],
+        rejected: [{ address: "w@y.z", error: "550 5.1.1 No such user" }],
+        deferred: [{ address: "x@y.z", error: "450 4.2.0 Greylisted" }],
+      });
+    } finally {
+      server.close();
+    }
+  });
+
+  test("marks a 4xx reply to the message data as transient while keeping 5xx rejections", async () => {
+    const server = scriptedServer((line) =>
+      line === "RCPT TO:<gone@y.z>"
+        ? "550 5.1.1 No such user\r\n"
+        : line === "."
+          ? "451 4.3.0 Queue full\r\n"
+          : undefined,
+    );
+    const port = await listen(server);
+
+    try {
+      const error = await sendSmtp(clientOptions(port), {
+        from: "a@b.c",
+        to: ["x@y.z", "gone@y.z"],
+        data: "x",
+      }).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(SmtpTransientError);
+      expect((error as SmtpTransientError).result).toEqual({
+        accepted: [],
+        rejected: [{ address: "gone@y.z", error: "550 5.1.1 No such user" }],
+        deferred: [{ address: "x@y.z", error: "451 4.3.0 Queue full" }],
+      });
+    } finally {
+      server.close();
+    }
+  });
+
+  test("negotiates 8BITMIME and SMTPUTF8 MAIL FROM parameters and fails when unsupported", async () => {
+    const commands: string[] = [];
+    const capableServer = scriptedServer((line) => {
+      commands.push(line);
+      return line.startsWith("EHLO")
+        ? "250-capable.test\r\n250-8BITMIME\r\n250 SMTPUTF8\r\n"
+        : undefined;
+    });
+    const plainServer = scriptedServer((line) =>
+      line.startsWith("EHLO") ? "250 plain.test\r\n" : undefined,
+    );
+    const capablePort = await listen(capableServer);
+    const plainPort = await listen(plainServer);
+
+    try {
+      const result = await sendSmtp(clientOptions(capablePort), {
+        from: "a@b.c",
+        to: ["x@y.z"],
+        data: "Subject: Café\r\n\r\nCześć\r\n",
+      });
+      expect(result.accepted).toEqual(["x@y.z"]);
+      expect(commands).toContain("MAIL FROM:<a@b.c> BODY=8BITMIME SMTPUTF8");
+
+      const bodyOnlyCommands: string[] = [];
+      const bodyOnlyServer = scriptedServer((line) => {
+        bodyOnlyCommands.push(line);
+        return line.startsWith("EHLO")
+          ? "250-capable.test\r\n250 8BITMIME\r\n"
+          : undefined;
+      });
+      const bodyOnlyPort = await listen(bodyOnlyServer);
+      try {
+        await sendSmtp(clientOptions(bodyOnlyPort), {
+          from: "a@b.c",
+          to: ["x@y.z"],
+          data: "Subject: ASCII\r\n\r\nCześć\r\n",
+        });
+        expect(bodyOnlyCommands).toContain("MAIL FROM:<a@b.c> BODY=8BITMIME");
+      } finally {
+        bodyOnlyServer.close();
+      }
+
+      const missingUtf8 = await sendSmtp(clientOptions(plainPort), {
+        from: "a@b.c",
+        to: ["x@y.z"],
+        data: "Subject: Café\r\n\r\nhi\r\n",
+      }).catch((caught: unknown) => caught);
+      expect((missingUtf8 as Error).message).toBe(
+        "Server does not support SMTPUTF8",
+      );
+
+      const missing8Bit = await sendSmtp(clientOptions(plainPort), {
+        from: "a@b.c",
+        to: ["x@y.z"],
+        data: "Subject: ASCII\r\n\r\nCześć\r\n",
+      }).catch((caught: unknown) => caught);
+      expect((missing8Bit as Error).message).toBe(
+        "Server does not support 8BITMIME",
+      );
+    } finally {
+      capableServer.close();
+      plainServer.close();
+    }
+  });
+
+  test("returns a 5xx reply to the message data as rejections", async () => {
+    const server = scriptedServer((line) =>
+      line === "." ? "554 5.6.0 Message rejected\r\n" : undefined,
+    );
+    const port = await listen(server);
+
+    try {
+      const result = await sendSmtp(clientOptions(port), {
+        from: "a@b.c",
+        to: ["x@y.z"],
+        data: "x",
+      });
+
+      expect(result).toEqual({
+        accepted: [],
+        rejected: [{ address: "x@y.z", error: "554 5.6.0 Message rejected" }],
+      });
+    } finally {
+      server.close();
+    }
+  });
+
+  test("decodes a reply whose characters are split across packets", async () => {
+    const reply = Buffer.from("550 5.1.1 Użytkownik nieznany\r\n", "utf8");
+    const split = reply.indexOf(Buffer.from("ż")) + 1;
+    const server = createServer((socket) => {
+      socket.write("220 split.test\r\n");
+      socket.on("data", async (chunk) => {
+        if (chunk.toString().startsWith("RCPT")) {
+          socket.write(reply.subarray(0, split));
+          await Bun.sleep(20);
+          socket.write(reply.subarray(split));
+        } else {
+          socket.write("250 OK\r\n");
+        }
+      });
+    });
+    const port = await listen(server);
+
+    try {
+      const result = await sendSmtp(clientOptions(port), {
+        from: "a@b.c",
+        to: ["x@y.z"],
+        data: "x",
+      });
+
+      expect(result.rejected).toEqual([
+        { address: "x@y.z", error: "550 5.1.1 Użytkownik nieznany" },
+      ]);
+    } finally {
+      server.close();
+    }
+  });
+
+  test("limits the reply buffer by bytes rather than characters", async () => {
+    const server = createServer((socket) => {
+      socket.write(`220-${"ż".repeat(40 * 1024)}`);
+    });
+    const port = await listen(server);
+
+    try {
+      const error = await sendSmtp(clientOptions(port), {
+        from: "a@b.c",
+        to: ["x@y.z"],
+        data: "x",
+      }).catch((caught: unknown) => caught);
+
+      expect((error as Error).message).toBe("Server reply is too long");
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe("createSmtpConnection", () => {
+  test("drops its timeout handler and swallows late socket errors once closed", () => {
+    const socket = new Socket();
+    const connection = createSmtpConnection(socket, 1000);
+    expect(socket.listenerCount("timeout")).toBe(1);
+
+    connection.close();
+
+    expect(socket.listenerCount("timeout")).toBe(0);
+    expect(() => socket.emit("error", new Error("ECONNRESET"))).not.toThrow();
   });
 });

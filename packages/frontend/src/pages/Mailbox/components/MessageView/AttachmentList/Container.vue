@@ -2,7 +2,7 @@
 import type { MailAttachment } from "shared";
 import { toRefs } from "vue";
 import { apiPaths } from "@/api/paths";
-import { formatSize } from "../../../mail";
+import { formatSize } from "@/utils/format";
 
 const props = defineProps<{
   mailboxId: string;

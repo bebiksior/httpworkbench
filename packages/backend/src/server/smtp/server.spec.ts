@@ -7,7 +7,7 @@ import {
   type InboundMailDelivery,
   type SmtpServerDependencies,
 } from "./session";
-import { maxSmtpDataBytes } from "./utils";
+import { maxSmtpDataBytes, takeSmtpLine } from "./utils";
 
 const runtimeConfig = {
   instancesDomain: "instances.example.com",
@@ -52,8 +52,28 @@ const drive = async (
 ): Promise<string[]> => {
   const replies: string[] = [];
   for (const line of lines) {
-    const result = await session.handleLine(line);
+    const result = await session.handleLine({
+      bytes: Buffer.from(line),
+      crlf: true,
+    });
     replies.push(...result.replies);
+  }
+  return replies;
+};
+
+const driveTranscript = async (
+  session: ReturnType<typeof createSmtpSession>,
+  transcript: string,
+): Promise<string[]> => {
+  const replies: string[] = [];
+  let pending: Buffer = Buffer.from(transcript, "latin1");
+  for (
+    let next = takeSmtpLine(pending);
+    next !== undefined;
+    next = takeSmtpLine(pending)
+  ) {
+    pending = next.rest;
+    replies.push(...(await session.handleLine(next.line)).replies);
   }
   return replies;
 };
@@ -186,7 +206,7 @@ describe("createSmtpSession", () => {
         mailboxes: [
           { mailboxId: "mbx", rcptTo: ["signup@mbx.instances.example.com"] },
         ],
-        raw: "Subject: Hi\r\n\r\nHello\r\n",
+        raw: Buffer.from("Subject: Hi\r\n\r\nHello\r\n"),
         mailFrom: "a@b.com",
         clientAddress: "1.2.3.4",
         timestamp: 1000,
@@ -380,6 +400,133 @@ describe("createSmtpSession", () => {
     expect(added[0]?.raw).toContain("\n.dotted");
   });
 
+  test.each([
+    ["a bare LF dot", "\n.\n"],
+    ["a dot after a bare LF", "\n.\r\n"],
+    ["a dot ended by a bare LF", "\r\n.\n"],
+    ["a dot between bare CRs", "\r.\r\n"],
+  ])("keeps %s inside the message data", async (_, smuggled) => {
+    const { added, deps } = createCapturingDeps("abc");
+    const session = createSmtpSession({
+      clientAddress: "1.2.3.4",
+      config: runtimeConfig,
+      deps,
+    });
+
+    const replies = await driveTranscript(
+      session,
+      [
+        "EHLO x\r\n",
+        "MAIL FROM:<a@b>\r\n",
+        "RCPT TO:<poc@abc.instances.example.com>\r\n",
+        "DATA\r\n",
+        "Subject: one\r\n\r\nfirst",
+        smuggled,
+        "MAIL FROM:<smuggled@evil.test>\r\n",
+        "RCPT TO:<other@abc.instances.example.com>\r\n",
+        "DATA\r\n",
+        "second\r\n",
+        ".\r\n",
+      ].join(""),
+    );
+
+    expect(replies.filter((line) => line === "250 2.1.0 OK\r\n")).toHaveLength(
+      1,
+    );
+    expect(replies.at(-1)).toBe("250 2.0.0 OK: queued\r\n");
+    expect(added).toHaveLength(1);
+    expect(added[0]?.raw).toContain(
+      `first${smuggled}MAIL FROM:<smuggled@evil.test>\r\n`,
+    );
+    expect(added[0]?.raw).not.toContain("RCPT TO: <other@");
+  });
+
+  test("ends the data on CRLF dot CRLF right after DATA", async () => {
+    const { added, deps } = createCapturingDeps("abc");
+    const session = createSmtpSession({
+      clientAddress: "1.2.3.4",
+      config: runtimeConfig,
+      deps,
+    });
+
+    const replies = await driveTranscript(
+      session,
+      "EHLO x\r\nMAIL FROM:<a@b>\r\nRCPT TO:<poc@abc.instances.example.com>\r\nDATA\r\n.\r\n",
+    );
+
+    expect(replies.at(-1)).toBe("250 2.0.0 OK: queued\r\n");
+    expect(added).toHaveLength(1);
+  });
+
+  test("records every address a message was sent to on the instance", async () => {
+    const { added, deps } = createCapturingDeps("abc");
+    const session = createSmtpSession({
+      clientAddress: "1.2.3.4",
+      config: runtimeConfig,
+      deps,
+    });
+
+    await drive(session, [
+      "EHLO x",
+      "MAIL FROM:<a@b>",
+      "RCPT TO:<one@abc.instances.example.com>",
+      "RCPT TO:<two@sub.abc.instances.example.com>",
+      "DATA",
+      "hello",
+      ".",
+    ]);
+
+    expect(added).toHaveLength(1);
+    expect(added[0]?.raw).toContain(
+      "RCPT TO: <one@abc.instances.example.com>\nRCPT TO: <two@sub.abc.instances.example.com>\n",
+    );
+  });
+
+  test("does not log for instances when a deferred mailbox makes the client retry", async () => {
+    const { added, broadcasted, deps } = createCapturingDeps("abc");
+    deps.storeMailboxDelivery = async () => {
+      throw new Error("disk full");
+    };
+    const session = createSmtpSession({
+      clientAddress: "5.6.7.9",
+      config: runtimeConfig,
+      deps,
+    });
+
+    const replies = await drive(session, [
+      "EHLO x",
+      "MAIL FROM:<a@b.com>",
+      "RCPT TO:<x@mbx.instances.example.com>",
+      "RCPT TO:<poc@abc.instances.example.com>",
+      "DATA",
+      "Hi",
+      ".",
+    ]);
+
+    expect(replies.at(-1)).toStartWith("451 ");
+    expect(added).toHaveLength(0);
+    expect(broadcasted).toHaveLength(0);
+  });
+
+  test("hands mailbox delivery the exact bytes of an 8BITMIME message", async () => {
+    const { stored, deps } = createCapturingDeps("abc");
+    const session = createSmtpSession({
+      clientAddress: "1.2.3.4",
+      config: runtimeConfig,
+      deps,
+    });
+    const body = "Subject: caf\u00e9\r\n\r\nna\u00efve \u00ff\r\n";
+
+    await driveTranscript(
+      session,
+      `EHLO x\r\nMAIL FROM:<a@b.com> BODY=8BITMIME\r\nRCPT TO:<x@mbx.instances.example.com>\r\nDATA\r\n${body}.\r\n`,
+    );
+
+    expect(Buffer.from(stored[0]?.raw ?? [])).toEqual(
+      Buffer.from(body, "latin1"),
+    );
+  });
+
   test("truncates and rejects oversized messages", async () => {
     const { added, deps } = createCapturingDeps("abc");
     const session = createSmtpSession({
@@ -486,6 +633,99 @@ describe("createSmtpServer", () => {
     }
   });
 
+  test("replies before closing a connection that overflows its buffer", async () => {
+    const { deps } = createCapturingDeps("abc");
+    const server = await createSmtpServer({
+      config: {
+        smtpEnabled: true,
+        instancesDomain: "instances.example.com",
+        smtpPort: 0,
+      },
+      deps,
+    });
+
+    try {
+      const transcript = await new Promise<string>((resolve, reject) => {
+        const socket = createConnection({
+          port: server.port,
+          host: "127.0.0.1",
+        });
+        let buffer = "";
+        socket.on("error", () => undefined);
+        socket.setTimeout(5000, () => {
+          socket.destroy();
+          reject(new Error("SMTP overflow test timed out"));
+        });
+        socket.on("data", (chunk: Buffer) => {
+          const first = buffer === "";
+          buffer += chunk.toString("utf8");
+          if (first) {
+            socket.write("x".repeat(maxSmtpDataBytes + 128 * 1024));
+          }
+        });
+        socket.on("close", () => resolve(buffer));
+      });
+
+      expect(transcript).toContain("500 5.5.2 Line too long");
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test("stops processing pipelined commands once the client disconnects", async () => {
+    const { deps } = createCapturingDeps("abc");
+    let lookups = 0;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    deps.findRecipient = async () => {
+      lookups += 1;
+      await gate;
+      return "instance";
+    };
+    const server = await createSmtpServer({
+      config: {
+        smtpEnabled: true,
+        instancesDomain: "instances.example.com",
+        smtpPort: 0,
+      },
+      deps,
+    });
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const socket = createConnection({
+          port: server.port,
+          host: "127.0.0.1",
+        });
+        socket.once("error", reject);
+        socket.once("data", () => {
+          socket.write(
+            [
+              "EHLO x",
+              "MAIL FROM:<a@b>",
+              "RCPT TO:<one@abc.instances.example.com>",
+              "RCPT TO:<two@abc.instances.example.com>",
+              "",
+            ].join("\r\n"),
+            () => {
+              socket.destroy();
+              resolve();
+            },
+          );
+        });
+      });
+      await Bun.sleep(50);
+      release();
+      await Bun.sleep(50);
+
+      expect(lookups).toBe(1);
+    } finally {
+      await server.stop();
+    }
+  });
+
   test("rejects an unknown recipient over a real socket", async () => {
     const { added, deps } = createCapturingDeps("abc");
     const server = await createSmtpServer({
@@ -507,6 +747,59 @@ describe("createSmtpServer", () => {
 
       expect(transcript).toContain("550 5.1.1 No such instance");
       expect(added).toHaveLength(0);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test("keeps dots after a bare LF untouched and tags latin1 instance logs", async () => {
+    const { added, deps } = createCapturingDeps("abc");
+    const server = await createSmtpServer({
+      config: {
+        smtpEnabled: true,
+        instancesDomain: "instances.example.com",
+        smtpPort: 0,
+      },
+      deps,
+    });
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const socket = createConnection({
+          port: server.port,
+          host: "127.0.0.1",
+        });
+        socket.once("error", reject);
+        const body = Buffer.concat([
+          Buffer.from(
+            'Content-Type: text/plain; charset="iso-8859-1"\r\nContent-Transfer-Encoding: 8bit\r\n\r\ncaf',
+          ),
+          Buffer.from([0xe9]),
+          Buffer.from("\n..keep-both-dots\r\n..unstuff-one\r\n.\r\n"),
+        ]);
+        let stage = 0;
+        socket.on("data", () => {
+          stage += 1;
+          if (stage === 1) {
+            socket.write("EHLO tester\r\n");
+          } else if (stage === 2) {
+            socket.write("MAIL FROM:<a@example.test>\r\n");
+          } else if (stage === 3) {
+            socket.write("RCPT TO:<poc@abc.instances.example.com>\r\n");
+          } else if (stage === 4) {
+            socket.write("DATA\r\n");
+          } else if (stage === 5) {
+            socket.write(body);
+          } else if (stage === 6) {
+            socket.write("QUIT\r\n");
+          }
+        });
+        socket.once("close", resolve);
+      });
+
+      expect(added).toHaveLength(1);
+      expect(added[0]?.raw).toContain("ENCODING: latin1");
+      expect(added[0]?.raw).toContain("\n..keep-both-dots\r\n.unstuff-one\r\n");
     } finally {
       await server.stop();
     }

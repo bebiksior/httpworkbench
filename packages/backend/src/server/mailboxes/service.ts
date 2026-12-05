@@ -11,12 +11,10 @@ import {
   deleteMailbox,
   getMailboxById,
   getMailboxSummariesByOwner,
-  hasActiveInstance,
-  mailboxIdExists,
   updateMailbox,
   type MailboxRecord,
 } from "../../storage";
-import { generateInstanceID } from "../utils";
+import { generateUniqueEntityId } from "../utils";
 import { fail, type ServiceResult } from "../serviceResult";
 
 const instancesDomain = smtpConfig.instancesDomain;
@@ -62,15 +60,6 @@ export const getReadableMailbox = (
   );
 };
 
-const generateMailboxId = () => {
-  for (;;) {
-    const id = generateInstanceID();
-    if (!mailboxIdExists(id) && !hasActiveInstance(id)) {
-      return id;
-    }
-  }
-};
-
 const expiresAfter = (ttlMs: number, now: number) =>
   now + Math.min(ttlMs, instancePolicies.maxTtlMs);
 
@@ -89,7 +78,7 @@ export const createMailbox = (input: {
   const now = Date.now();
   return found(
     addMailbox({
-      id: generateMailboxId(),
+      id: generateUniqueEntityId(),
       ownerId: input.ownerId,
       localPart: input.localPart ?? defaultLocalPart,
       label: input.label === "" ? undefined : input.label,

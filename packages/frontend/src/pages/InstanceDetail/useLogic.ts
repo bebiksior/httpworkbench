@@ -14,7 +14,6 @@ import { useInstanceLogStream } from "./useInstanceLogStream";
 
 const OLDER_LOGS_PAGE_SIZE = 100;
 
-// The log view holds new logs while they are read and loads older ones by type.
 type LogView = { isReading: Ref<boolean> };
 
 export const useInstanceDetailLogic = (
@@ -28,7 +27,6 @@ export const useInstanceDetailLogic = (
   const guestInstancesStore = useGuestInstancesStore();
   const resolvedInstanceId = computed(() => toValue(instanceId));
   const { selectedLogTypes } = storeToRefs(useInstanceDetailPreferencesStore());
-  // The API filters by one type, so only a single selected type is fetched by type.
   const olderLogsType = computed(() =>
     logView !== undefined && selectedLogTypes.value.length === 1
       ? selectedLogTypes.value[0]
@@ -70,7 +68,6 @@ export const useInstanceDetailLogic = (
     }
   };
 
-  // A type that is rare among recent logs would otherwise show an empty list.
   let autoLoadedFor: string | undefined;
   watch(
     [resolvedInstanceId, olderLogsType, logStream.hasOlderLogs],

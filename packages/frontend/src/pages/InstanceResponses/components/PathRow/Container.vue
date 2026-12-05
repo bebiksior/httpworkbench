@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { RouteMethod } from "shared";
-import { computed } from "vue";
+import { computed, toRefs } from "vue";
 
 const props = defineProps<{
   method?: RouteMethod;
@@ -10,11 +10,12 @@ const props = defineProps<{
   error?: string;
 }>();
 defineEmits<{ select: [] }>();
+const { method, path } = toRefs(props);
 
-const segments = computed(() => props.path.split("*"));
+const segments = computed(() => path.value.split("*"));
 
 const methodClass = computed(() => {
-  switch (props.method) {
+  switch (method.value) {
     case "GET":
       return "text-emerald-600 dark:text-emerald-400";
     case "POST":

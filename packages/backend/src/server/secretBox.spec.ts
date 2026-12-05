@@ -85,6 +85,42 @@ describe("secretBox", () => {
     expect(rotated.open("", "ctx")).toBeUndefined();
   });
 
+  test("rejects truncated payloads, short IVs and short auth tags", () => {
+    const secrets = box({ CREDENTIALS_ENCRYPTION_KEY: keyA });
+    const [, keyId = "", iv = "", payload = ""] = secrets
+      .seal("v", "ctx")
+      .split(".");
+    const ivBytes = Buffer.from(iv, "base64url");
+    const payloadBytes = Buffer.from(payload, "base64url");
+    const sealed = (ivPart: Buffer, payloadPart: Buffer) =>
+      `v2.${keyId}.${ivPart.toString("base64url")}.${payloadPart.toString("base64url")}`;
+
+    expect(secrets.open(sealed(ivBytes, payloadBytes), "ctx")?.plaintext).toBe(
+      "v",
+    );
+    expect(
+      secrets.open(sealed(ivBytes.subarray(0, 8), payloadBytes), "ctx"),
+    ).toBeUndefined();
+    expect(
+      secrets.open(
+        sealed(Buffer.concat([ivBytes, ivBytes]), payloadBytes),
+        "ctx",
+      ),
+    ).toBeUndefined();
+    expect(
+      secrets.open(sealed(ivBytes, payloadBytes.subarray(0, 15)), "ctx"),
+    ).toBeUndefined();
+    expect(
+      secrets.open(sealed(ivBytes, payloadBytes.subarray(0, 13)), "ctx"),
+    ).toBeUndefined();
+    expect(
+      secrets.open(sealed(ivBytes, Buffer.alloc(0)), "ctx"),
+    ).toBeUndefined();
+    expect(
+      secrets.open(`${sealed(ivBytes, payloadBytes)}=`, "ctx"),
+    ).toBeUndefined();
+  });
+
   test("refuses to seal without a credentials key", () => {
     const secrets = box();
 

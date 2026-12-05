@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { Instance, InstanceRoute } from "shared";
 
 const mocks = vi.hoisted(() => ({
+  isPending: { value: false },
   updateInstance: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
@@ -10,10 +11,19 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/queries/domains/useInstances", async () => {
   const { ref } = await import("vue");
+  const isPending = ref(false);
+  mocks.isPending = isPending;
   return {
     useUpdateInstance: () => ({
-      mutateAsync: mocks.updateInstance,
-      isPending: ref(false),
+      mutateAsync: async (...args: unknown[]) => {
+        isPending.value = true;
+        try {
+          return await mocks.updateInstance(...args);
+        } finally {
+          isPending.value = false;
+        }
+      },
+      isPending,
     }),
   };
 });
@@ -145,6 +155,28 @@ describe("useResponsesEditor", () => {
     expect(await editor.save()).toBe(false);
     expect(editor.selected.value).toBe(key);
     expect(mocks.updateInstance).not.toHaveBeenCalled();
+  });
+
+  test("ignores another save while the update is pending", async () => {
+    const { editor } = setup(makeInstance());
+    editor.setContent("HTTP/1.1 404 Not Found\r\n\r\n");
+    let finish: ((value: Instance) => void) | undefined;
+    mocks.updateInstance.mockImplementationOnce(
+      () =>
+        new Promise<Instance>((resolve) => {
+          finish = resolve;
+        }),
+    );
+
+    const first = editor.save();
+    expect(editor.isUpdating.value).toBe(true);
+    expect(editor.canSave.value).toBe(false);
+    expect(await editor.save()).toBe(false);
+    expect(mocks.updateInstance).toHaveBeenCalledTimes(1);
+
+    finish?.(makeInstance([], "HTTP/1.1 404 Not Found\r\n\r\n"));
+    expect(await first).toBe(true);
+    expect(editor.isUpdating.value).toBe(false);
   });
 
   test("saves the default and every path in one update", async () => {

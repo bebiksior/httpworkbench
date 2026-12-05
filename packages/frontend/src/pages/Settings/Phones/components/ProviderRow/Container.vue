@@ -3,83 +3,67 @@ import Button from "primevue/button";
 import InputText from "primevue/inputtext";
 import Message from "primevue/message";
 import Password from "primevue/password";
-import { useConfirm } from "primevue/useconfirm";
-import {
-  phoneProviders,
-  type PhoneProviderConfig,
-  type PhoneProviderId,
-} from "shared";
-import { computed, ref, watch } from "vue";
-import { useNotify } from "@/composables";
+import type { PhoneProviderConfig, PhoneProviderId } from "shared";
+import { computed, ref, toRefs } from "vue";
+import { useConfirmDanger, useNotify } from "@/composables";
 import {
   useRemovePhoneProvider,
   useSavePhoneProvider,
   useTestPhoneProvider,
 } from "@/queries/domains/usePhones";
 import { getErrorMessage } from "@/utils/error";
+import { useProviderDraft } from "./useProviderDraft";
 
 const props = defineProps<{
   providerId: PhoneProviderId;
   config?: PhoneProviderConfig;
 }>();
+const { providerId, config } = toRefs(props);
 
 const notify = useNotify();
-const confirm = useConfirm();
+const confirm = useConfirmDanger();
 const saveMutation = useSavePhoneProvider();
 const testMutation = useTestPhoneProvider();
 const removeMutation = useRemovePhoneProvider();
 
-const provider = computed(() => phoneProviders[props.providerId]);
-const isEditing = ref(false);
-const draft = ref<Record<string, string>>({});
+const {
+  provider,
+  isEditing,
+  draft,
+  isEntering,
+  canSave,
+  startEditing: startDraft,
+  stopEditing,
+} = useProviderDraft(providerId, config);
 const failure = ref<{ summary: string; detail: string }>();
 
-const resetDraft = () => {
-  draft.value = Object.fromEntries(
-    provider.value.fields.map((field) => [
-      field.key,
-      field.secret ? "" : (props.config?.credentials[field.key] ?? ""),
-    ]),
-  );
-};
-
-watch(() => props.config, resetDraft, { immediate: true });
-
-const isEntering = computed(
-  () => props.config === undefined || isEditing.value,
-);
-const canSave = computed(() =>
-  provider.value.fields.every(
-    (field) => (draft.value[field.key] ?? "").trim() !== "",
-  ),
-);
 const savedSummary = computed(() =>
-  provider.value.fields
-    .map((field) => props.config?.credentials[field.key])
-    .filter((value) => value !== undefined && value !== "")
-    .join(" · "),
+  config.value?.unreadable === true
+    ? "Saved credentials can no longer be decrypted. Replace them."
+    : provider.value.fields
+        .map((field) => config.value?.credentials[field.key])
+        .filter((value) => value !== undefined && value !== "")
+        .join(" · "),
 );
 
 const startEditing = () => {
-  resetDraft();
   failure.value = undefined;
-  isEditing.value = true;
+  startDraft();
 };
 
 const cancelEditing = () => {
-  resetDraft();
   failure.value = undefined;
-  isEditing.value = false;
+  stopEditing();
 };
 
 const save = () => {
   if (!canSave.value) return;
   failure.value = undefined;
   saveMutation.mutate(
-    { provider: props.providerId, credentials: { ...draft.value } },
+    { provider: providerId.value, credentials: { ...draft.value } },
     {
       onSuccess: () => {
-        isEditing.value = false;
+        stopEditing();
         notify.success(`${provider.value.name} connected`);
       },
       onError: (err) => {
@@ -95,7 +79,7 @@ const save = () => {
 
 const test = () => {
   failure.value = undefined;
-  testMutation.mutate(props.providerId, {
+  testMutation.mutate(providerId.value, {
     onSuccess: ({ phoneCount }) =>
       notify.success(
         "Connection works",
@@ -118,7 +102,7 @@ const remove = () =>
     rejectProps: { label: "Cancel", severity: "secondary", outlined: true },
     acceptProps: { label: "Remove", severity: "danger" },
     accept: () =>
-      removeMutation.mutate(props.providerId, {
+      removeMutation.mutate(providerId.value, {
         onError: (err) => notify.error("Failed to remove provider", err),
       }),
   });
@@ -216,7 +200,7 @@ const remove = () =>
           :disabled="!canSave"
         />
         <Button
-          v-if="isEditing"
+          v-if="isEditing && config !== undefined"
           label="Cancel"
           size="small"
           severity="secondary"

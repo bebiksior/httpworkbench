@@ -10,7 +10,6 @@ import {
   UpdateInstanceSchema,
 } from "shared";
 import {
-  deleteUnlockedInstancesMatching,
   getInstanceById,
   getInstanceSummariesByOwner,
   getRecentLogsForInstancePage,
@@ -28,6 +27,7 @@ import { conditionalJson } from "./conditionalJson";
 import {
   createInstance,
   deleteOwnedInstance,
+  deleteOwnedInstancesMatching,
   extendInstance,
   renameInstance,
   replaceInstance,
@@ -42,11 +42,18 @@ const booleanQuery = z
   .transform((value) => value === "true")
   .optional();
 
-const BulkDeleteQuerySchema = z.object({
-  query: z.string().max(200).optional(),
-  labelPrefix: z.string().max(100).optional(),
-  createdBefore: z.coerce.number().int().min(0).optional(),
-  maxLogCount: z.coerce.number().int().min(0).optional(),
+const nonNegativeIntQuery = z
+  .string()
+  .regex(/^\d+$/)
+  .transform(Number)
+  .pipe(z.number().int().min(0).max(Number.MAX_SAFE_INTEGER))
+  .optional();
+
+const BulkDeleteQuerySchema = z.strictObject({
+  query: z.string().trim().min(1).max(200).optional(),
+  labelPrefix: z.string().min(1).max(100).optional(),
+  createdBefore: nonNegativeIntQuery,
+  maxLogCount: nonNegativeIntQuery,
   hasLogs: booleanQuery,
   createdByThisKey: booleanQuery,
   dryRun: booleanQuery,
@@ -103,7 +110,7 @@ export const instancesRoutes = new Elysia({ name: "routes/instances" })
           error: "createdByThisKey requires API key authentication",
         });
       }
-      const ids = deleteUnlockedInstancesMatching({
+      const ids = deleteOwnedInstancesMatching({
         ownerId: user.id,
         filters: {
           query: query.query,

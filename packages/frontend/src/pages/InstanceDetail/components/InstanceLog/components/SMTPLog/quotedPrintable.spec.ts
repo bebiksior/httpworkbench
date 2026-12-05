@@ -1,5 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { decodeQuotedPrintable } from "./quotedPrintable";
+import { byteStringToBytes, quotedPrintableBytes } from "./quotedPrintable";
+
+const decodeQuotedPrintable = (value: string) =>
+  new TextDecoder("utf-8", { fatal: false }).decode(
+    quotedPrintableBytes(value),
+  );
 
 describe("decodeQuotedPrintable", () => {
   test("decodes uppercase and lowercase hexadecimal octets", () => {
@@ -24,6 +29,25 @@ describe("decodeQuotedPrintable", () => {
     );
   });
 
+  test("removes soft line breaks with trailing whitespace", () => {
+    expect(decodeQuotedPrintable("hello= \t\r\nworld=  \nagain")).toBe(
+      "helloworldagain",
+    );
+  });
+
+  test("keeps an equals sign followed by whitespace mid-line", () => {
+    expect(decodeQuotedPrintable("a= b")).toBe("a= b");
+  });
+
+  test("keeps literal byte-string characters as single bytes", () => {
+    expect([...quotedPrintableBytes("caf\u00e9=21", true)]).toEqual([
+      0x63, 0x61, 0x66, 0xe9, 0x21,
+    ]);
+    expect([...quotedPrintableBytes("caf\u00e9")]).toEqual([
+      0x63, 0x61, 0x66, 0xc3, 0xa9,
+    ]);
+  });
+
   test("preserves malformed escape sequences", () => {
     expect(decodeQuotedPrintable("a=xy b= c= q=\rstill")).toBe(
       "a=xy b= c= q=\rstill",
@@ -41,5 +65,11 @@ describe("decodeQuotedPrintable", () => {
     expect(decodeQuotedPrintable(line.repeat(100_000))).toBe(
       "caf\u00e9 au lait".repeat(100_000),
     );
+  });
+});
+
+describe("byteStringToBytes", () => {
+  test("maps each character to its low byte", () => {
+    expect([...byteStringToBytes("A\u00ff\u0100")]).toEqual([0x41, 0xff, 0x00]);
   });
 });

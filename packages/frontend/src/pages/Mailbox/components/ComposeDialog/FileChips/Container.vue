@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatSize } from "../../../mail";
+import { formatSize } from "@/utils/format";
 
 defineProps<{ files: File[] }>();
 

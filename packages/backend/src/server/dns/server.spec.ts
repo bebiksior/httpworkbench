@@ -288,6 +288,73 @@ describe("createDnsServer", () => {
     }
   });
 
+  test("answers pipelined TCP queries whose combined size exceeds one frame limit", async () => {
+    const server = await createDnsServer({
+      config: createTestDnsConfig(),
+      deps: {
+        ...createBaseDeps(),
+        hasActiveInstance: async (id) => id === "pipelined",
+        addLog: async (log) => log,
+      },
+    });
+
+    try {
+      const packets = Array.from({ length: 120 }, (_, index) => ({
+        type: "query" as const,
+        id: 100 + index,
+        questions: [
+          {
+            name: `q${index}.pipelined.instances.example.com`,
+            type: "A" as const,
+          },
+        ],
+      }));
+      const payload = Buffer.concat(
+        packets.map((packet) => dnsPacket.streamEncode(packet)),
+      );
+      expect(payload.length).toBeGreaterThan(4098);
+
+      const responses = await new Promise<Buffer[]>((resolve, reject) => {
+        const socket = createConnection({
+          port: server.tcpPort,
+          host: "127.0.0.1",
+        });
+        const decodedFrames: Buffer[] = [];
+        let pending = Buffer.alloc(0);
+
+        socket.once("error", reject);
+        socket.once("connect", () => {
+          socket.write(payload);
+        });
+        socket.on("data", (chunk) => {
+          pending = Buffer.concat([pending, Buffer.from(chunk)]);
+          while (pending.length >= 2) {
+            const length = pending.readUInt16BE(0);
+            if (pending.length < length + 2) {
+              break;
+            }
+            decodedFrames.push(pending.subarray(0, length + 2));
+            pending = pending.subarray(length + 2);
+          }
+          if (decodedFrames.length === packets.length) {
+            socket.end();
+            resolve(decodedFrames);
+          }
+        });
+      });
+
+      expect(responses).toHaveLength(packets.length);
+      expect(dnsPacket.streamDecode(responses[0] ?? Buffer.alloc(0)).id).toBe(
+        100,
+      );
+      expect(
+        dnsPacket.streamDecode(responses.at(-1) ?? Buffer.alloc(0)).id,
+      ).toBe(219);
+    } finally {
+      await server.stop();
+    }
+  });
+
   test("returns NXDOMAIN for unknown instances without creating a log", async () => {
     const logs: string[] = [];
     const server = await createDnsServer({
@@ -564,6 +631,58 @@ describe("createDnsServer", () => {
       expect(dnsPacket.streamDecode(response).id).toBe(12);
       expect(logs).toHaveLength(1);
       expect(logs[0]).toContain("TRANSPORT: TCP");
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test("stops answering pipelined tcp queries once the client disconnects", async () => {
+    let lookups = 0;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const server = await createDnsServer({
+      config: createTestDnsConfig(),
+      deps: {
+        ...createBaseDeps(),
+        hasActiveInstance: async (id) => {
+          lookups += 1;
+          await gate;
+          return id === "demo";
+        },
+        addLog: async (log) => log,
+      },
+    });
+
+    try {
+      const payload = Buffer.concat(
+        [20, 21, 22].map((id) =>
+          dnsPacket.streamEncode({
+            type: "query",
+            id,
+            questions: [{ name: "demo.instances.example.com", type: "A" }],
+          }),
+        ),
+      );
+      await new Promise<void>((resolve, reject) => {
+        const socket = createConnection({
+          port: server.tcpPort,
+          host: "127.0.0.1",
+        });
+        socket.once("error", reject);
+        socket.once("connect", () => {
+          socket.write(payload, () => {
+            socket.destroy();
+            resolve();
+          });
+        });
+      });
+      await Bun.sleep(50);
+      release();
+      await Bun.sleep(50);
+
+      expect(lookups).toBe(1);
     } finally {
       await server.stop();
     }

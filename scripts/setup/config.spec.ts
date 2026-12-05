@@ -8,6 +8,7 @@ import {
   isValidIpv4,
   normalizeDomain,
   normalizeNameservers,
+  pickSubdomainInstancesDomain,
   validateSeparateInstancesDomain,
 } from "./config";
 
@@ -42,7 +43,10 @@ describe("setup config helpers", () => {
     expect(isValidDomain("example.com")).toBe(true);
     expect(isValidDomain("bad domain")).toBe(false);
     expect(isValidIpv4("203.0.113.10")).toBe(true);
+    expect(isValidIpv4(" 203.0.113.10 ")).toBe(true);
     expect(isValidIpv4("999.0.0.1")).toBe(false);
+    expect(isValidIpv4("1.2.3")).toBe(false);
+    expect(isValidIpv4("::1")).toBe(false);
   });
 });
 
@@ -86,6 +90,40 @@ describe("validateSeparateInstancesDomain", () => {
     ).toBeUndefined();
     expect(validateSeparateInstancesDomain("not a domain", "a.com")).toBe(
       "Enter a valid domain name.",
+    );
+  });
+});
+
+describe("pickSubdomainInstancesDomain", () => {
+  test("keeps a saved zone under the app domain", () => {
+    expect(
+      pickSubdomainInstancesDomain("example.com", "capture.example.com"),
+    ).toBe("capture.example.com");
+  });
+
+  test("keeps a saved sibling zone of a subdomain app", () => {
+    expect(
+      pickSubdomainInstancesDomain("app.example.com", "capture.example.com"),
+    ).toBe("capture.example.com");
+    expect(
+      pickSubdomainInstancesDomain(
+        "app.example.co.uk",
+        "capture.example.co.uk",
+      ),
+    ).toBe("capture.example.co.uk");
+  });
+
+  test.each([
+    ["app.example.com", ""],
+    ["app.example.com", "app.example.com"],
+    ["app.example.com", "example.com"],
+    ["a.app.example.com", "app.example.com"],
+    ["app.example.com", "hwbin.com"],
+    ["app.example.com", "x.hwbin.com"],
+    ["app.example.com", "bad zone.example.com"],
+  ])("falls back to the default zone for %s with saved %j", (domain, saved) => {
+    expect(pickSubdomainInstancesDomain(domain, saved)).toBe(
+      `instances.${domain}`,
     );
   });
 });

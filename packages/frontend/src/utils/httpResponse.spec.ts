@@ -6,6 +6,7 @@ import {
   formatStaticHttpResponse,
   getHttpHeaderValue,
   getResponseBodySyntaxFromContentType,
+  normalizeLineEndings,
   sniffResponseBodySyntax,
   splitHttpResponse,
 } from "./httpResponse";
@@ -230,5 +231,11 @@ describe("detectResponseBodySyntax", () => {
     ].join("\r\n");
 
     expect(detectResponseBodySyntax(raw)).toBeUndefined();
+  });
+});
+
+describe("normalizeLineEndings", () => {
+  test("turns CRLF into LF and leaves other line endings alone", () => {
+    expect(normalizeLineEndings("a\r\nb\nc\rd")).toBe("a\nb\nc\rd");
   });
 });

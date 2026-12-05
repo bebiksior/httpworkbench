@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, toRefs } from "vue";
-import { onSettledInView } from "./onSettledInView";
+import { computed, ref, toRefs } from "vue";
+import { useDeferredUpgrade } from "./useDeferredUpgrade";
 
 // With a max height, lines past this always overflow it, so they can be left
 // out without changing the preview's size.
@@ -29,28 +29,7 @@ const lineCount = computed(() => {
 });
 
 const root = ref<HTMLElement>();
-const hasSelectionInside = (element: HTMLElement) => {
-  const selection = document.getSelection();
-  return (
-    selection !== null &&
-    !selection.isCollapsed &&
-    selection.containsNode(element, true)
-  );
-};
-
-let stopObserving: (() => void) | undefined;
-onMounted(() => {
-  const element = root.value;
-  if (element === undefined) {
-    return;
-  }
-  stopObserving = onSettledInView(element, () => {
-    if (!hasSelectionInside(element)) {
-      emit("upgrade", false);
-    }
-  });
-});
-onBeforeUnmount(() => stopObserving?.());
+useDeferredUpgrade(root, () => emit("upgrade", false));
 
 const handlePointerEnter = (event: PointerEvent) => {
   if (event.pointerType === "mouse") {
@@ -60,7 +39,6 @@ const handlePointerEnter = (event: PointerEvent) => {
 </script>
 
 <template>
-  <!-- Mirrors the read-only editor's gutters, padding and wrapping so the row keeps its height when the editor replaces it. -->
   <div
     ref="root"
     class="http-editor-preview"

@@ -44,7 +44,6 @@ const prefetchMessage = usePrefetchMailMessage(mailboxId);
 const isMessageOpenOnPhone = computed(
   () => selectedId.value !== undefined && !isWide.value,
 );
-// Visitors of a public mailbox have nowhere to go back to but the message list.
 const showBack = computed(
   () => authStore.isAuthenticated || isMessageOpenOnPhone.value,
 );
@@ -54,7 +53,7 @@ const goBack = () => {
     void selectMessage(undefined);
     return;
   }
-  void router.push("/mail");
+  void router.push({ name: "mailboxes" });
 };
 
 const composeVisible = ref(false);
@@ -82,6 +81,15 @@ const {
   clearFolder,
   deleteMailbox,
 } = useMailboxActions({ mailboxId, mailbox, folder, selectMessage });
+
+const onMessageDeleted = (target: { mailboxId: string; messageId: string }) => {
+  if (
+    mailboxId.value === target.mailboxId &&
+    selectedId.value === target.messageId
+  ) {
+    void selectMessage(undefined);
+  }
+};
 </script>
 
 <template>
@@ -155,7 +163,7 @@ const {
           :is-owner="isOwner"
           @back="selectMessage(undefined)"
           @reply="openCompose"
-          @deleted="selectMessage(undefined)"
+          @deleted="onMessageDeleted"
         />
         <div
           v-else

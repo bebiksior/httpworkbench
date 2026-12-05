@@ -1,6 +1,9 @@
 const SETTLE_MS = 150;
 
-const callbacks = new Map<Element, () => void>();
+const callbacks = new Map<
+  Element,
+  { onSettled: () => void; onLeave?: () => void }
+>();
 const timers = new Map<Element, number>();
 let observer: IntersectionObserver | undefined;
 
@@ -12,21 +15,27 @@ const clearTimer = (element: Element) => {
 const handleEntries = (entries: IntersectionObserverEntry[]) => {
   for (const { target, isIntersecting } of entries) {
     clearTimer(target);
-    if (isIntersecting) {
-      timers.set(
-        target,
-        window.setTimeout(() => {
-          timers.delete(target);
-          callbacks.get(target)?.();
-        }, SETTLE_MS),
-      );
+    if (!isIntersecting) {
+      callbacks.get(target)?.onLeave?.();
+      continue;
     }
+    timers.set(
+      target,
+      window.setTimeout(() => {
+        timers.delete(target);
+        callbacks.get(target)?.onSettled();
+      }, SETTLE_MS),
+    );
   }
 };
 
-export const onSettledInView = (element: Element, callback: () => void) => {
+export const onSettledInView = (
+  element: Element,
+  onSettled: () => void,
+  onLeave?: () => void,
+) => {
   observer ??= new IntersectionObserver(handleEntries);
-  callbacks.set(element, callback);
+  callbacks.set(element, { onSettled, onLeave });
   observer.observe(element);
   return () => {
     observer?.unobserve(element);

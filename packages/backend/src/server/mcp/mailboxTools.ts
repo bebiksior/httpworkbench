@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/server";
+import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import {
   MailboxLocalPartSchema,
   SendMailSchema,
@@ -24,6 +24,7 @@ import {
   jsonToolResult,
   publicMailboxPageUrl,
   requireScope,
+  serviceToolResult,
   toolError,
 } from "./context";
 import { mailboxIdInput, requireOwnedMailbox } from "./mailboxContext";
@@ -51,11 +52,16 @@ const serializeMailbox = (
 const mailboxResult = <T extends Parameters<typeof serializeMailbox>[0]>(
   result: ServiceResult<T>,
 ) =>
-  result.ok
-    ? jsonToolResult({ mailbox: serializeMailbox(result.value) })
-    : toolError(result.error.message);
+  serviceToolResult(result, (mailbox) => ({
+    mailbox: serializeMailbox(mailbox),
+  }));
 
 const ttlDaysInput = z.number().int().min(1).max(maxTtlDays);
+
+const hostedExtendInputSchema = z.object({
+  mailboxId: mailboxIdInput,
+  ttlDays: ttlDaysInput,
+});
 
 const selfHostedExtendInputSchema = z.object({
   mailboxId: mailboxIdInput,
@@ -66,25 +72,32 @@ const selfHostedExtendInputSchema = z.object({
     .describe("Keep the mailbox until it is deleted."),
 });
 
-// Hosted servers never offer forever, so its schema is a strict subset.
-const extendInputSchema = (
-  instancePolicies.isHosted
-    ? z.object({ mailboxId: mailboxIdInput, ttlDays: ttlDaysInput })
-    : selfHostedExtendInputSchema
-) as typeof selfHostedExtendInputSchema;
-
 const sendToolResult = (
   result: ServiceResult<{
-    message: { id: string };
+    message?: { id: string };
+    saved: boolean;
     rejected: { address: string; error: string }[];
   }>,
 ) =>
-  result.ok
-    ? jsonToolResult({
-        messageId: result.value.message.id,
-        rejected: result.value.rejected,
-      })
-    : toolError(result.error.message);
+  serviceToolResult(result, ({ message, saved, rejected }) => ({
+    ...(message === undefined ? {} : { messageId: message.id }),
+    saved,
+    rejected,
+  }));
+
+const extendMailbox = (
+  input: { mailboxId: string; ttlDays?: number; forever?: boolean },
+  extra: ServerContext,
+) => {
+  const auth = getAuthContext(extra);
+  requireScope(auth, "mailboxes:write");
+  return mailboxResult(
+    extendOwnedMailbox(input.mailboxId, auth.user.id, {
+      ttlMs: input.ttlDays === undefined ? undefined : input.ttlDays * dayMs,
+      forever: input.forever,
+    }),
+  );
+};
 
 export const registerMailboxTools = (server: McpServer) => {
   if (!smtpConfig.smtpEnabled) {
@@ -203,33 +216,38 @@ export const registerMailboxTools = (server: McpServer) => {
     },
   );
 
-  server.registerTool(
-    "extend_mailbox",
-    {
-      title: "Extend Mailbox",
-      description: instancePolicies.isHosted
-        ? "Move an owned mailbox's expiry to ttlDays from now. Never shortens it."
-        : "Move an owned mailbox's expiry to ttlDays from now, or remove it with forever. Never shortens it.",
-      inputSchema: extendInputSchema,
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
+  const extendTool = {
+    title: "Extend Mailbox",
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  };
+  if (instancePolicies.isHosted) {
+    server.registerTool(
+      "extend_mailbox",
+      {
+        ...extendTool,
+        description:
+          "Move an owned mailbox's expiry to ttlDays from now. Never shortens it.",
+        inputSchema: hostedExtendInputSchema,
       },
-    },
-    async (input, extra) => {
-      const auth = getAuthContext(extra);
-      requireScope(auth, "mailboxes:write");
-      return mailboxResult(
-        extendOwnedMailbox(input.mailboxId, auth.user.id, {
-          ttlMs:
-            input.ttlDays === undefined ? undefined : input.ttlDays * dayMs,
-          forever: input.forever,
-        }),
-      );
-    },
-  );
+      extendMailbox,
+    );
+  } else {
+    server.registerTool(
+      "extend_mailbox",
+      {
+        ...extendTool,
+        description:
+          "Move an owned mailbox's expiry to ttlDays from now, or remove it with forever. Never shortens it.",
+        inputSchema: selfHostedExtendInputSchema,
+      },
+      extendMailbox,
+    );
+  }
 
   server.registerTool(
     "set_mailbox_locked",

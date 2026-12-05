@@ -4,8 +4,8 @@ import Button from "primevue/button";
 import InputText from "primevue/inputtext";
 import Tag from "primevue/tag";
 import type { InstanceSummary } from "shared";
-import { computed, onBeforeUnmount, toRefs, useTemplateRef } from "vue";
-import { useConfirmInline, useNotify } from "@/composables";
+import { computed, toRefs, useTemplateRef } from "vue";
+import { useConfirmInline, useNotify, useRemovalFocus } from "@/composables";
 import { config } from "@/config";
 import { useDeleteInstance } from "@/queries/domains/useInstances";
 import { usePrefetchInstanceDetail } from "@/queries/domains/useInstanceDetail";
@@ -53,16 +53,9 @@ const handlePrefetch = () => {
   ]);
 };
 
-const card = useTemplateRef<HTMLElement>("card");
-// A confirmed delete removes this card; keep keyboard focus in the list.
-onBeforeUnmount(() => {
-  const item = card.value?.closest("li");
-  if (item?.contains(document.activeElement) !== true) {
-    return;
-  }
-  const neighbour = item.nextElementSibling ?? item.previousElementSibling;
-  neighbour?.querySelector<HTMLElement>("a[href]")?.focus();
-});
+const { markRemoving, cancelRemoving } = useRemovalFocus(
+  useTemplateRef<HTMLElement>("card"),
+);
 
 const handleDeleteClick = (event: Event) => {
   if (instance.value.locked) {
@@ -76,12 +69,15 @@ const handleDeleteClick = (event: Event) => {
         ? `Delete ${displayName.value}?`
         : `Delete ${displayName.value} and its ${logs.toLocaleString()} ${logs === 1 ? "log" : "logs"}?`,
     acceptLabel: "Delete",
-    accept: () =>
+    accept: () => {
+      markRemoving();
       deleteMutation.mutate(instance.value.id, {
         onError: (err: Error) => {
+          cancelRemoving();
           notify.error("Failed to delete instance", err);
         },
-      }),
+      });
+    },
   });
 };
 </script>
@@ -97,7 +93,7 @@ const handleDeleteClick = (event: Event) => {
     ]"
   >
     <RouterLink
-      :to="`/instances/${instance.id}`"
+      :to="{ name: 'instanceDetail', params: { id: instance.id } }"
       draggable="false"
       class="absolute inset-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       :aria-label="`Open ${displayName}`"

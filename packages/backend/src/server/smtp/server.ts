@@ -1,9 +1,14 @@
 import { createServer, type Server as TcpServer, type Socket } from "node:net";
 import { smtpConfig, type SmtpConfig } from "../../config";
 import { createSmtpSession, type SmtpServerDependencies } from "./session";
-import { maxSmtpDataBytes, type SmtpRuntimeConfig } from "./utils";
+import {
+  maxSmtpDataBytes,
+  takeSmtpLine,
+  type SmtpRuntimeConfig,
+} from "./utils";
 
 const smtpIdleTimeoutMs = 30_000;
+const smtpCloseGraceMs = 5_000;
 const maxSmtpBufferedBytes = maxSmtpDataBytes + 64 * 1024;
 export const maxSmtpConnectionsPerClient = 20;
 
@@ -56,16 +61,27 @@ const createSmtpTcpServer = (
     });
 
     const session = createSmtpSession({ clientAddress, config, deps });
-    const decoder = new TextDecoder();
 
-    let pending = Buffer.alloc(0);
+    let pending: Buffer = Buffer.alloc(0);
     let processing = false;
     let closed = false;
 
+    const closeWith = (reply: string): void => {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      pending = Buffer.alloc(0);
+      socket.end(reply);
+      setTimeout(() => socket.destroy(), smtpCloseGraceMs).unref();
+    };
+
     socket.setTimeout(smtpIdleTimeoutMs);
     socket.on("timeout", () => {
-      socket.write("421 4.4.2 Idle timeout, closing connection\r\n");
-      socket.destroy();
+      closeWith("421 4.4.2 Idle timeout, closing connection\r\n");
+    });
+    socket.on("close", () => {
+      closed = true;
     });
 
     socket.write(`220 ${config.instancesDomain} HTTP Workbench SMTP\r\n`);
@@ -79,32 +95,24 @@ const createSmtpTcpServer = (
 
       try {
         while (!closed) {
-          const newlineIndex = pending.indexOf(0x0a);
-          if (newlineIndex === -1) {
+          const next = takeSmtpLine(pending);
+          if (next === undefined) {
             break;
           }
+          pending = next.rest;
 
-          let lineBuffer = pending.subarray(0, newlineIndex);
-          pending = pending.subarray(newlineIndex + 1);
-
-          if (
-            lineBuffer.length > 0 &&
-            lineBuffer[lineBuffer.length - 1] === 0x0d
-          ) {
-            lineBuffer = lineBuffer.subarray(0, lineBuffer.length - 1);
-          }
-
-          const line = decoder.decode(lineBuffer);
-          const result = await session.handleLine(line);
-
-          for (const replyLine of result.replies) {
-            socket.write(replyLine);
+          const result = await session.handleLine(next.line);
+          if (closed) {
+            return;
           }
 
           if (result.close) {
-            closed = true;
-            socket.end();
+            closeWith(result.replies.join(""));
             return;
+          }
+
+          for (const replyLine of result.replies) {
+            socket.write(replyLine);
           }
         }
       } finally {
@@ -118,19 +126,19 @@ const createSmtpTcpServer = (
       }
 
       if (pending.length + chunk.length > maxSmtpBufferedBytes) {
-        socket.write("500 5.5.2 Line too long, closing connection\r\n");
-        socket.destroy();
+        closeWith("500 5.5.2 Line too long, closing connection\r\n");
         return;
       }
 
       pending = Buffer.concat([pending, chunk]);
       flush().catch((error) => {
         console.error("Failed to process SMTP request", error);
-        socket.destroy();
+        closeWith("421 4.3.0 Internal error, closing connection\r\n");
       });
     });
 
     socket.on("error", (error) => {
+      closed = true;
       console.error("SMTP socket error", error);
     });
   });

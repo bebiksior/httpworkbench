@@ -1,7 +1,6 @@
+import { isIPv4 } from "node:net";
+import { isSameOrSubdomain } from "shared";
 import { getDomain as getRegistrableDomain } from "tldts";
-
-const ipv4Pattern =
-  /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 
 export const normalizeDomain = (value: string): string => {
   const trimmed = value.trim().toLowerCase();
@@ -28,18 +27,14 @@ export const isValidDomain = (value: string): boolean => {
     );
 };
 
-export const isSameOrSubdomain = (name: string, parent: string): boolean => {
-  const normalizedName = normalizeDomain(name);
-  const normalizedParent = normalizeDomain(parent);
-  return (
-    normalizedName === normalizedParent ||
-    normalizedName.endsWith(`.${normalizedParent}`)
-  );
-};
-
 export const isRegisteredDomain = (value: string): boolean => {
   const normalized = normalizeDomain(value);
   return getRegistrableDomain(normalized) === normalized;
+};
+
+export const getDelegationZone = (domain: string): string => {
+  const normalized = normalizeDomain(domain);
+  return getRegistrableDomain(normalized) ?? normalized;
 };
 
 export const validateSeparateInstancesDomain = (
@@ -64,6 +59,20 @@ export const validateSeparateInstancesDomain = (
 
 export const buildDefaultInstancesDomain = (domain: string): string => {
   return `instances.${normalizeDomain(domain)}`;
+};
+
+export const pickSubdomainInstancesDomain = (
+  domain: string,
+  savedInstancesDomain: string,
+): string => {
+  const saved = normalizeDomain(savedInstancesDomain);
+  const registrable = getRegistrableDomain(saved);
+  const isDelegatableSubdomain =
+    isValidDomain(saved) &&
+    registrable !== null &&
+    registrable === getRegistrableDomain(normalizeDomain(domain)) &&
+    !isSameOrSubdomain(domain, saved);
+  return isDelegatableSubdomain ? saved : buildDefaultInstancesDomain(domain);
 };
 
 export const buildDefaultInstancesAcmeChallengeDomain = (
@@ -91,5 +100,5 @@ export const formatNameservers = (value: string[]): string => {
 };
 
 export const isValidIpv4 = (value: string): boolean => {
-  return ipv4Pattern.test(value.trim());
+  return isIPv4(value.trim());
 };

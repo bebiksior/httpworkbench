@@ -8,7 +8,7 @@ import { extractVerificationCode } from "../verificationCode";
 
 const previewLength = 200;
 
-export const parseEmail = (raw: string): Promise<Email> =>
+export const parseEmail = (raw: string | Uint8Array): Promise<Email> =>
   PostalMime.parse(raw, { attachmentEncoding: "arraybuffer" });
 
 export const flattenAddresses = (
@@ -25,17 +25,49 @@ export const flattenAddresses = (
   );
 };
 
+const namedEntities = new Map([
+  ["amp", "&"],
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+  ["apos", "'"],
+  ["nbsp", " "],
+]);
+
+const fromCodePoint = (codePoint: number) =>
+  codePoint > 0 &&
+  codePoint <= 0x10ffff &&
+  (codePoint < 0xd800 || codePoint > 0xdfff)
+    ? String.fromCodePoint(codePoint)
+    : "\uFFFD";
+
+// One pass, so a decoded "&" never starts another entity: "&amp;lt;" is "&lt;".
+const decodeEntities = (text: string) =>
+  text.replace(
+    /&(?:#x([0-9a-f]{1,8})|#(\d{1,8})|([a-z]+));/gi,
+    (
+      match,
+      hex: string | undefined,
+      decimal: string | undefined,
+      name: string | undefined,
+    ) => {
+      if (hex !== undefined) {
+        return fromCodePoint(Number.parseInt(hex, 16));
+      }
+      if (decimal !== undefined) {
+        return fromCodePoint(Number.parseInt(decimal, 10));
+      }
+      return namedEntities.get(name?.toLowerCase() ?? "") ?? match;
+    },
+  );
+
 export const htmlToText = (html: string) =>
-  html
-    .replace(/<(style|script|head)[^>]*>[\s\S]*?<\/\1>/gi, "")
-    .replace(/<br\s*\/?>|<\/(p|div|li|tr|h[1-6])>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
+  decodeEntities(
+    html
+      .replace(/<(style|script|head)[^>]*>[\s\S]*?<\/\1>/gi, "")
+      .replace(/<br\s*\/?>|<\/(p|div|li|tr|h[1-6])>/gi, "\n")
+      .replace(/<[^>]+>/g, ""),
+  )
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
@@ -58,6 +90,54 @@ export const extractCode = (
   const head =
     preview.length < previewLength ? preview : preview.replace(/[\d -]+$/, "");
   return extractVerificationCode(`${subject}\n${head}`);
+};
+
+const emailCodeWindowLength = 2_000;
+const emailCodeWindowStep = 1_600;
+const maxEmailCodeScanLength = 20_000;
+
+export const extractEmailCode = (
+  email: Pick<Email, "otp" | "subject" | "text" | "html">,
+): string | undefined => {
+  const otp = email.otp?.code;
+  if (otp !== undefined && otp !== "") {
+    return otp;
+  }
+  const body =
+    email.text ?? (email.html === undefined ? "" : htmlToText(email.html));
+  const cleanedBody = cleanPreview(body);
+  const headCode = extractVerificationCode(
+    `${email.subject ?? ""}\n${cleanedBody.slice(0, emailCodeWindowLength)}`,
+  );
+  if (headCode !== undefined) {
+    return headCode;
+  }
+
+  const scanLimit = Math.min(cleanedBody.length, maxEmailCodeScanLength);
+  for (
+    let offset = emailCodeWindowStep;
+    offset < scanLimit;
+    offset += emailCodeWindowStep
+  ) {
+    let start = offset;
+    if (cleanedBody[start - 1] !== " ") {
+      const nextSpace = cleanedBody.indexOf(" ", start);
+      if (nextSpace === -1 || nextSpace >= scanLimit) {
+        break;
+      }
+      start = nextSpace + 1;
+    }
+    const windowCode = extractVerificationCode(
+      cleanedBody.slice(
+        start,
+        Math.min(start + emailCodeWindowLength, scanLimit),
+      ),
+    );
+    if (windowCode !== undefined) {
+      return windowCode;
+    }
+  }
+  return undefined;
 };
 
 const attachmentSize = (attachment: Attachment) =>

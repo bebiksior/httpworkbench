@@ -1,42 +1,58 @@
-import { quotedPrintableBytes } from "./quotedPrintable";
-import { splitSmtpLog } from "./smtpLogMessage";
+import { decodeWords } from "postal-mime";
+import { byteStringToBytes, quotedPrintableBytes } from "./quotedPrintable";
+import { isByteStringLog, splitSmtpLog } from "./smtpLogMessage";
 
 const maxDepth = 8;
-const encodedWordPattern = /=\?([^?\s]+)\?([QqBb])\?([^?\s]*)\?=/g;
-const adjacentEncodedWordGap =
-  /(=\?[^?\s]+\?[QqBb]\?[^?\s]*\?=)\s+(?==\?[^?\s]+\?[QqBb]\?)/g;
 
-const decodeBytes = (bytes: Uint8Array, charset = "utf-8"): string => {
+type DecodeContext = { isByteString: boolean };
+
+const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
+
+const charsetDecoder = (charset: string | undefined) => {
+  if (charset === undefined || charset === "") {
+    return undefined;
+  }
   try {
-    return new TextDecoder(charset).decode(bytes);
+    return new TextDecoder(charset);
   } catch {
-    return new TextDecoder().decode(bytes);
+    return undefined;
   }
 };
 
-const base64Bytes = (value: string): Uint8Array | undefined => {
+export const decodeBytes = (bytes: Uint8Array, charset?: string): string => {
+  const decoder = charsetDecoder(charset);
+  if (decoder !== undefined) {
+    return decoder.decode(bytes);
+  }
   try {
-    return Uint8Array.from(atob(value.replace(/\s/g, "")), (character) =>
-      character.charCodeAt(0),
+    return strictUtf8.decode(bytes);
+  } catch {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
+};
+
+export const base64Bytes = (value: string): Uint8Array | undefined => {
+  let clean = value.replace(/[^A-Za-z0-9+/]/g, "");
+  if (clean.length % 4 === 1) {
+    clean = clean.slice(0, -1);
+  }
+  if (clean === "") {
+    return undefined;
+  }
+  try {
+    return Uint8Array.from(
+      atob(clean.padEnd(Math.ceil(clean.length / 4) * 4, "=")),
+      (character) => character.charCodeAt(0),
     );
   } catch {
     return undefined;
   }
 };
 
-const decodeEncodedWords = (headerBlock: string): string =>
-  headerBlock
-    .replace(adjacentEncodedWordGap, "$1")
-    .replace(
-      encodedWordPattern,
-      (word, charset: string, encoding: string, text: string) => {
-        const bytes =
-          encoding.toUpperCase() === "B"
-            ? base64Bytes(text)
-            : quotedPrintableBytes(text.replace(/_/g, " "));
-        return bytes === undefined ? word : decodeBytes(bytes, charset);
-      },
-    );
+const decodeHeaderBlock = (block: string, context: DecodeContext) =>
+  decodeWords(
+    context.isByteString ? decodeBytes(byteStringToBytes(block)) : block,
+  );
 
 const parseHeaders = (block: string): Map<string, string> => {
   const headers = new Map<string, string>();
@@ -62,6 +78,7 @@ const decodeMultipart = (
   body: string,
   boundary: string,
   depth: number,
+  context: DecodeContext,
 ): string => {
   const delimiter = `--${boundary}`;
   let output = "";
@@ -72,7 +89,7 @@ const decodeMultipart = (
   for (const line of body.split(/(?<=\n)/)) {
     const content = line.trimEnd();
     if (!closed && (content === delimiter || content === `${delimiter}--`)) {
-      output += inPart ? decodeEntity(current, depth) : current;
+      output += inPart ? decodeEntity(current, depth, context) : current;
       output += line;
       current = "";
       inPart = content === delimiter;
@@ -82,13 +99,14 @@ const decodeMultipart = (
     current += line;
   }
 
-  return output + (inPart ? decodeEntity(current, depth) : current);
+  return output + (inPart ? decodeEntity(current, depth, context) : current);
 };
 
 const decodeBody = (
   body: string,
   headers: Map<string, string>,
   depth: number,
+  context: DecodeContext,
 ): string => {
   const contentType = headers.get("content-type") ?? "text/plain";
   const mediaType = (contentType.split(";")[0] ?? "").trim().toLowerCase();
@@ -100,15 +118,18 @@ const decodeBody = (
       ? headerParam(contentType, "boundary")
       : undefined;
     if (boundary !== undefined && boundary !== "") {
-      return decodeMultipart(body, boundary, depth + 1);
+      return decodeMultipart(body, boundary, depth + 1, context);
     }
     if (mediaType === "message/rfc822" && encoding !== "base64") {
-      return decodeEntity(body, depth + 1);
+      return decodeEntity(body, depth + 1, context);
     }
   }
 
   if (encoding === "quoted-printable") {
-    return decodeBytes(quotedPrintableBytes(body), charset);
+    return decodeBytes(
+      quotedPrintableBytes(body, context.isByteString),
+      charset,
+    );
   }
 
   if (encoding === "base64" && mediaType.startsWith("text/")) {
@@ -117,21 +138,31 @@ const decodeBody = (
     return bytes === undefined ? body : decodeBytes(bytes, charset) + lineEnd;
   }
 
+  if (context.isByteString && mediaType.startsWith("text/")) {
+    return decodeBytes(byteStringToBytes(body), charset);
+  }
+
   return body;
 };
 
-const decodeEntity = (entity: string, depth: number): string => {
+const decodeEntity = (
+  entity: string,
+  depth: number,
+  context: DecodeContext,
+): string => {
   const separator = /^\r?\n/.exec(entity) ?? /\r?\n\r?\n/.exec(entity);
   if (separator === null) {
-    return decodeEncodedWords(entity);
+    return decodeHeaderBlock(entity, context);
   }
 
   const headerBlock = entity.slice(0, separator.index);
   const body = entity.slice(separator.index + separator[0].length);
-  return `${decodeEncodedWords(headerBlock)}${separator[0]}${decodeBody(body, parseHeaders(headerBlock), depth)}`;
+  return `${decodeHeaderBlock(headerBlock, context)}${separator[0]}${decodeBody(body, parseHeaders(headerBlock), depth, context)}`;
 };
 
 export const decodeSmtpLog = (raw: string): string => {
   const { envelope, message } = splitSmtpLog(raw);
-  return `${envelope}${decodeEntity(message, 0)}`;
+  return `${envelope}${decodeEntity(message, 0, {
+    isByteString: isByteStringLog(envelope),
+  })}`;
 };

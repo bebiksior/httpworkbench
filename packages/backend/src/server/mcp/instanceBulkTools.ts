@@ -1,11 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
-import {
-  deleteUnlockedInstancesMatching,
-  listInstanceSummaries,
-  type InstanceListCursor,
-} from "../../storage";
-import { closeLogStreams } from "../instances/logStream";
+import { listInstanceSummaries, type InstanceListCursor } from "../../storage";
+import { createCursorCodec } from "../cursor";
+import { deleteOwnedInstancesMatching } from "../instances/service";
 import {
   getAuthContext,
   jsonToolResult,
@@ -14,20 +11,9 @@ import {
   toolError,
 } from "./context";
 
-const encodeListCursor = (cursor: InstanceListCursor) =>
-  Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
-
-const ListCursorSchema = z.object({ createdAt: z.number(), id: z.string() });
-
-const decodeListCursor = (cursor: string): InstanceListCursor | undefined => {
-  try {
-    return ListCursorSchema.parse(
-      JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")),
-    );
-  } catch {
-    return undefined;
-  }
-};
+const listCursorCodec = createCursorCodec<InstanceListCursor>(
+  z.object({ createdAt: z.number(), id: z.string() }),
+);
 
 const instanceFilterSchema = {
   query: z
@@ -80,7 +66,8 @@ export const registerInstanceBulkTools = (server: McpServer) => {
     async ({ cursor, limit, createdByThisKey, ...filters }, extra) => {
       const auth = getAuthContext(extra);
       requireScope(auth, "instances:read");
-      const after = cursor === undefined ? undefined : decodeListCursor(cursor);
+      const after =
+        cursor === undefined ? undefined : listCursorCodec.decode(cursor);
       if (cursor !== undefined && after === undefined) {
         return toolError("Invalid cursor");
       }
@@ -98,7 +85,9 @@ export const registerInstanceBulkTools = (server: McpServer) => {
         total: page.total,
         instances: page.instances.map(serializeInstanceSummary),
         nextCursor:
-          page.next === undefined ? undefined : encodeListCursor(page.next),
+          page.next === undefined
+            ? undefined
+            : listCursorCodec.encode(page.next),
       });
     },
   );
@@ -142,7 +131,7 @@ export const registerInstanceBulkTools = (server: McpServer) => {
           "Provide at least one filter: query, labelPrefix, hasLogs, createdByThisKey, createdBefore or maxLogCount.",
         );
       }
-      const ids = deleteUnlockedInstancesMatching({
+      const ids = deleteOwnedInstancesMatching({
         ownerId: auth.user.id,
         filters: {
           ...filters,
@@ -151,11 +140,6 @@ export const registerInstanceBulkTools = (server: McpServer) => {
         },
         dryRun,
       });
-      if (!dryRun) {
-        for (const id of ids) {
-          closeLogStreams(id);
-        }
-      }
       return jsonToolResult(
         dryRun
           ? { wouldDelete: ids.length, ids }

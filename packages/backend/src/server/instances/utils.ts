@@ -111,6 +111,63 @@ export const stripInternalHeaders = (
     : strippedHead + rawRequest.slice(headerEnd);
 };
 
+const validContentLengthPattern = /^\d+$/;
+
+const isHeaderLine = (line: string, name: string) =>
+  line.toLowerCase().startsWith(`${name}:`);
+
+const headerFieldValue = (line: string) => {
+  const separator = line.indexOf(":");
+  return separator === -1 ? "" : line.slice(separator + 1).trim();
+};
+
+const statusLineCode = (statusLine: string) =>
+  /^HTTP\/\d\.\d (\d{3})(?: |$)/.exec(statusLine)?.[1];
+
+const normalize304ContentLength = (headerLines: string[]) => {
+  const lengthLines = headerLines.filter((line) =>
+    isHeaderLine(line, "content-length"),
+  );
+  if (lengthLines.length === 0) {
+    return headerLines;
+  }
+  const values = lengthLines.map(headerFieldValue);
+  const first = values[0] ?? "";
+  const hasSingleValidLength =
+    validContentLengthPattern.test(first) &&
+    values.every((value) => value === first);
+  let kept = false;
+  return headerLines.filter((line) => {
+    if (!isHeaderLine(line, "content-length")) {
+      return true;
+    }
+    if (hasSingleValidLength && !kept) {
+      kept = true;
+      return true;
+    }
+    return false;
+  });
+};
+
+const setSingleContentLength = (headerLines: string[], value: string) => {
+  let replaced = false;
+  const result: string[] = [];
+  for (const line of headerLines) {
+    if (!isHeaderLine(line, "content-length")) {
+      result.push(line);
+      continue;
+    }
+    if (!replaced) {
+      result.push(value);
+      replaced = true;
+    }
+  }
+  if (!replaced) {
+    result.push(value);
+  }
+  return result;
+};
+
 export const adjustContentLength = (raw: string): string => {
   const separatorMatch = responseHeaderSeparatorPattern.exec(raw);
   if (separatorMatch?.index === undefined) {
@@ -119,20 +176,29 @@ export const adjustContentLength = (raw: string): string => {
 
   const headerBlock = raw.slice(0, separatorMatch.index);
   const body = raw.slice(separatorMatch.index + separatorMatch[0].length);
-  const contentLengthHeader = `Content-Length: ${encoder.encode(body).length}`;
-  const headerLines = headerBlock.split(responseLineBreakPattern);
+  const [statusLine = "", ...headerLines] = headerBlock.split(
+    responseLineBreakPattern,
+  );
+  const status = statusLineCode(statusLine);
+  const hasTransferEncoding = headerLines.some((line) =>
+    isHeaderLine(line, "transfer-encoding"),
+  );
 
-  const nextHeaderLines = headerLines.some((line) =>
-    line.toLowerCase().startsWith("content-length:"),
-  )
-    ? headerLines.map((line) =>
-        line.toLowerCase().startsWith("content-length:")
-          ? contentLengthHeader
-          : line,
-      )
-    : [...headerLines, contentLengthHeader];
+  let nextHeaderLines: string[];
+  if (hasTransferEncoding || (status === "204" && body === "")) {
+    nextHeaderLines = headerLines.filter(
+      (line) => !isHeaderLine(line, "content-length"),
+    );
+  } else if (status === "304" && body === "") {
+    nextHeaderLines = normalize304ContentLength(headerLines);
+  } else {
+    nextHeaderLines = setSingleContentLength(
+      headerLines,
+      `Content-Length: ${encoder.encode(body).length}`,
+    );
+  }
 
-  return `${nextHeaderLines.join("\r\n")}\r\n\r\n${body}`;
+  return `${[statusLine, ...nextHeaderLines].join("\r\n")}\r\n\r\n${body}`;
 };
 
 export const hasHeaderToken = (value: string, token: string) =>
@@ -149,8 +215,7 @@ export type ResponseFraming = {
   canSignalClose: boolean;
 };
 
-// Says whether a client reads exactly this response and nothing more, so the
-// connection can carry another request. Expects adjustContentLength output.
+// Expects adjustContentLength output.
 export const describeResponseFraming = (response: string): ResponseFraming => {
   const headerEnd = response.indexOf("\r\n\r\n");
   const lines =
@@ -168,23 +233,45 @@ export const describeResponseFraming = (response: string): ResponseFraming => {
     return { reusable: false, emptyBody: false, canSignalClose: false };
   }
 
+  const validFields = fields.filter(
+    (field): field is { name: string; value: string } => field !== undefined,
+  );
   const emptyBody = headerEnd + 4 === response.length;
-  const closes = fields.some(
+  const closes = validFields.some(
     (field) =>
-      field?.name === "connection" && hasHeaderToken(field.value, "close"),
+      field.name === "connection" && hasHeaderToken(field.value, "close"),
   );
-  const transferEncoded = fields.some(
-    (field) => field?.name === "transfer-encoding",
+  const transferEncoded = validFields.some(
+    (field) => field.name === "transfer-encoding",
   );
-  const bodyless = status === "204" || status === "304";
+  const contentLengths = validFields
+    .filter((field) => field.name === "content-length")
+    .map((field) => field.value.trim());
+
+  let validFraming: boolean;
+  if (status === "204") {
+    validFraming = emptyBody && contentLengths.length === 0;
+  } else if (status === "304") {
+    validFraming =
+      emptyBody &&
+      contentLengths.length <= 1 &&
+      contentLengths.every((value) => validContentLengthPattern.test(value));
+  } else {
+    const bodyBytes = encoder.encode(response.slice(headerEnd + 4)).length;
+    validFraming =
+      contentLengths.length === 1 &&
+      validContentLengthPattern.test(contentLengths[0] ?? "") &&
+      Number(contentLengths[0]) === bodyBytes;
+  }
+
   return {
-    reusable: !closes && !transferEncoded && (!bodyless || emptyBody),
+    reusable: !closes && !transferEncoded && validFraming,
     emptyBody,
     canSignalClose: !closes,
   };
 };
 
-const connectionCloseLine = encoder.encode("\r\nConnection: close");
+const decoder = new TextDecoder();
 
 export const addConnectionClose = (response: Uint8Array): Uint8Array => {
   const headerEnd = Buffer.from(
@@ -192,14 +279,43 @@ export const addConnectionClose = (response: Uint8Array): Uint8Array => {
     response.byteOffset,
     response.byteLength,
   ).indexOf("\r\n\r\n");
+  if (headerEnd === -1) {
+    return response;
+  }
+  const [statusLine = "", ...headerLines] = decoder
+    .decode(response.subarray(0, headerEnd))
+    .split("\r\n");
+  const seenTokens = new Set<string>(["keep-alive", "close"]);
+  const connectionTokens: string[] = [];
+  const otherHeaderLines: string[] = [];
+
+  for (const line of headerLines) {
+    if (!isHeaderLine(line, "connection")) {
+      otherHeaderLines.push(line);
+      continue;
+    }
+    for (const candidate of headerFieldValue(line).split(",")) {
+      const token = candidate.trim();
+      const lower = token.toLowerCase();
+      if (token !== "" && !seenTokens.has(lower)) {
+        seenTokens.add(lower);
+        connectionTokens.push(token);
+      }
+    }
+  }
+  connectionTokens.push("close");
+
+  const head = encoder.encode(
+    [
+      statusLine,
+      ...otherHeaderLines,
+      `Connection: ${connectionTokens.join(", ")}`,
+    ].join("\r\n"),
+  );
   const closing = new Uint8Array(
-    response.byteLength + connectionCloseLine.byteLength,
+    head.byteLength + response.byteLength - headerEnd,
   );
-  closing.set(response.subarray(0, headerEnd));
-  closing.set(connectionCloseLine, headerEnd);
-  closing.set(
-    response.subarray(headerEnd),
-    headerEnd + connectionCloseLine.byteLength,
-  );
+  closing.set(head);
+  closing.set(response.subarray(headerEnd), head.byteLength);
   return closing;
 };

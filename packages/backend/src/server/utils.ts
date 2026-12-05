@@ -1,6 +1,13 @@
+import { z } from "zod";
 import { instancePolicies } from "../config";
 import type { Log } from "shared";
-import type { AddLogOutcome, LogsPageCursor } from "../storage";
+import {
+  instanceIdExists,
+  mailboxIdExists,
+  type AddLogOutcome,
+  type LogsPageCursor,
+} from "../storage";
+import { createCursorCodec } from "./cursor";
 
 const encoder = new TextEncoder();
 const staticResponseLimitBytes = instancePolicies.rawLimitBytes;
@@ -8,13 +15,25 @@ const staticResponseLimitMb = staticResponseLimitBytes / (1024 * 1024);
 const instanceIdAlphabet = "0123456789abcdefghijklmnopqrstuvwxyz";
 const instanceIdLength = 8;
 
-export const generateInstanceID = () => {
+const generateInstanceID = () => {
   const bytes = crypto.getRandomValues(new Uint8Array(instanceIdLength));
   let id = "";
   for (const byte of bytes) {
     id += instanceIdAlphabet[byte % instanceIdAlphabet.length];
   }
   return id;
+};
+
+const maxUniqueIdAttempts = 8;
+
+export const generateUniqueEntityId = (): string => {
+  for (let attempt = 0; attempt < maxUniqueIdAttempts; attempt += 1) {
+    const id = generateInstanceID();
+    if (!instanceIdExists(id) && !mailboxIdExists(id)) {
+      return id;
+    }
+  }
+  throw new Error("Could not generate an unused instance ID");
 };
 
 type StaticRawError = { status: number; error: string };
@@ -53,31 +72,12 @@ export const clampLogLimit = (limit?: number): number => {
   return Math.min(Math.max(limit ?? DEFAULT_LOG_LIMIT, 1), MAX_LOG_LIMIT);
 };
 
-export const encodeLogsCursor = (cursor: LogsPageCursor): string => {
-  return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
-};
+const logsCursorCodec = createCursorCodec<LogsPageCursor>(
+  z.object({ seq: z.number().int().min(0) }),
+);
 
-export const decodeLogsCursor = (
-  cursor: string,
-): LogsPageCursor | undefined => {
-  try {
-    const decoded = JSON.parse(
-      Buffer.from(cursor, "base64url").toString("utf8"),
-    );
-    if (
-      decoded !== null &&
-      typeof decoded === "object" &&
-      typeof decoded.seq === "number" &&
-      Number.isInteger(decoded.seq) &&
-      decoded.seq >= 0
-    ) {
-      return { seq: decoded.seq };
-    }
-  } catch {
-    return undefined;
-  }
-  return undefined;
-};
+export const encodeLogsCursor = logsCursorCodec.encode;
+export const decodeLogsCursor = logsCursorCodec.decode;
 
 export const ensureValidStaticHttpRaw = (
   raw: string,

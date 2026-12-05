@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { useTimeAgo } from "@vueuse/core";
 import type { Log } from "shared";
-import { computed } from "vue";
+import { computed, toRefs } from "vue";
 import { servedStats } from "../../responseRoutes";
 
 const props = defineProps<{ logs: Log[]; label?: string }>();
 defineEmits<{ showLogs: [] }>();
+const { logs, label } = toRefs(props);
 
-const served = computed(() => servedStats(props.logs, props.label));
+const served = computed(() => servedStats(logs.value, label.value));
 const lastServedAgo = useTimeAgo(
   computed(() => served.value.lastAt ?? Date.now()),
 );

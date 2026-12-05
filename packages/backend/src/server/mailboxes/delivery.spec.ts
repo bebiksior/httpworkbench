@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { createServer } from "node:net";
+import { sendSmtp, type SmtpClientOptions } from "../smtp/client";
 import {
-  sendSmtp,
   SmtpConnectionError,
+  SmtpTransientError,
   SmtpUnknownOutcomeError,
-  type SmtpClientOptions,
-} from "../smtp/client";
+} from "../smtp/errors";
 import { deliverMail, isPublicAddress, type DeliveryDeps } from "./delivery";
 
 const config = {
@@ -44,6 +44,7 @@ describe("isPublicAddress", () => {
   test("rejects private, loopback and mapped addresses", () => {
     expect(isPublicAddress("93.184.216.34")).toBe(true);
     expect(isPublicAddress("2606:4700::1")).toBe(true);
+    expect(isPublicAddress("2001:4860::8888")).toBe(true);
     for (const address of [
       "127.0.0.1",
       "10.1.1.1",
@@ -55,6 +56,13 @@ describe("isPublicAddress", () => {
       "::127.0.0.1",
       "64:ff9b::a00:1",
       "2002:a00:1::1",
+      "192.0.2.1",
+      "198.51.100.7",
+      "203.0.113.9",
+      "100::1",
+      "2001::1",
+      "2001:db8::1",
+      "fec0::1",
       "not-an-ip",
     ]) {
       expect(isPublicAddress(address)).toBe(false);
@@ -305,6 +313,273 @@ describe("deliverMail", () => {
 
     expect(result.rejected).toEqual([
       { address: "a@one.com", error: "SMTP2GO: 550 sender not verified" },
+    ]);
+  });
+
+  test("tries every public address of an MX host before the next host", async () => {
+    const { attempts, deps } = createDeps({
+      resolveAddresses: async (host) =>
+        host === "mx1.target.com"
+          ? ["93.184.216.34", "10.0.0.5", "2606:4700::1"]
+          : ["93.184.216.35"],
+    });
+    deps.send = async (options, mail) => {
+      attempts.push(options);
+      if (options.address !== "93.184.216.35") {
+        throw new SmtpConnectionError("refused");
+      }
+      return { accepted: mail.to, rejected: [] };
+    };
+
+    const result = await deliverMail(
+      config,
+      envelope(["victim@target.com"]),
+      deps,
+    );
+
+    expect(attempts.map(({ host, address }) => [host, address])).toEqual([
+      ["mx1.target.com", "93.184.216.34"],
+      ["mx1.target.com", "2606:4700::1"],
+      ["mx2.target.com", "93.184.216.35"],
+    ]);
+    expect(result.accepted).toEqual(["victim@target.com"]);
+  });
+
+  test("caps the addresses tried for one MX host", async () => {
+    const { attempts, deps } = createDeps({
+      resolveMx: async () => [{ exchange: "mx.target.com", priority: 1 }],
+      resolveAddresses: async () =>
+        Array.from({ length: 10 }, (_, index) => `93.184.216.${index + 1}`),
+    });
+    deps.send = async (options) => {
+      attempts.push(options);
+      throw new SmtpConnectionError("refused");
+    };
+
+    const result = await deliverMail(
+      config,
+      envelope(["victim@target.com"]),
+      deps,
+    );
+
+    expect(attempts).toHaveLength(3);
+    expect(result.rejected).toEqual([
+      { address: "victim@target.com", error: "mx.target.com: refused" },
+    ]);
+  });
+
+  test("moves on to the next MX host after a transient SMTP rejection", async () => {
+    const { attempts, deps } = createDeps();
+    deps.send = async (options, mail) => {
+      attempts.push(options);
+      if (options.host === "mx1.target.com") {
+        throw new SmtpTransientError("MAIL FROM failed: 421 Try later");
+      }
+      return { accepted: mail.to, rejected: [] };
+    };
+
+    const result = await deliverMail(
+      config,
+      envelope(["victim@target.com"]),
+      deps,
+    );
+
+    expect(attempts.map(({ host }) => host)).toEqual([
+      "mx1.target.com",
+      "mx2.target.com",
+    ]);
+    expect(result.accepted).toEqual(["victim@target.com"]);
+  });
+
+  test("reports the last transient rejection when every host defers", async () => {
+    const { attempts, deps } = createDeps();
+    deps.send = async (options, mail) => {
+      attempts.push(options);
+      throw new SmtpTransientError("450 Greylisted", {
+        accepted: [],
+        rejected: mail.to.map((address) => ({
+          address,
+          error: "450 Greylisted",
+        })),
+      });
+    };
+
+    const result = await deliverMail(
+      config,
+      envelope(["victim@target.com"]),
+      deps,
+    );
+
+    expect(attempts).toHaveLength(2);
+    expect(result).toEqual({
+      accepted: [],
+      rejected: [
+        {
+          address: "victim@target.com",
+          error: "mx2.target.com: 450 Greylisted",
+        },
+      ],
+    });
+  });
+
+  test("does not try another host after a permanent rejection", async () => {
+    const { attempts, deps } = createDeps();
+    deps.send = async (options) => {
+      attempts.push(options);
+      throw new Error("MAIL FROM failed: 550 Go away");
+    };
+
+    const result = await deliverMail(
+      config,
+      envelope(["victim@target.com"]),
+      deps,
+    );
+
+    expect(attempts).toHaveLength(1);
+    expect(result.rejected).toEqual([
+      { address: "victim@target.com", error: "MAIL FROM failed: 550 Go away" },
+    ]);
+  });
+
+  test("keeps a transient relay rejection per recipient", async () => {
+    const { deps } = createDeps({
+      send: async (_options, mail) => {
+        throw new SmtpTransientError("451 Try later", {
+          accepted: [],
+          rejected: mail.to.map((address) => ({
+            address,
+            error: "451 Try later",
+          })),
+        });
+      },
+    });
+
+    const result = await deliverMail(
+      {
+        ...config,
+        relay: {
+          name: "Relay",
+          host: "relay.example.com",
+          port: 587,
+          secure: false,
+        },
+      },
+      envelope(["a@one.com"]),
+      deps,
+    );
+
+    expect(result.rejected).toEqual([
+      { address: "a@one.com", error: "Relay: 451 Try later" },
+    ]);
+  });
+
+  const dnsError = (code: string) =>
+    Object.assign(new Error(`queryMx ${code} target.com`), { code });
+
+  test.each([
+    ["ENOTFOUND", "Domain target.com not found"],
+    [
+      "ESERVFAIL",
+      "Could not look up mail servers for target.com (ESERVFAIL), try again later",
+    ],
+    [
+      "ETIMEOUT",
+      "Could not look up mail servers for target.com (ETIMEOUT), try again later",
+    ],
+    [
+      "ECONNREFUSED",
+      "Could not look up mail servers for target.com (ECONNREFUSED), try again later",
+    ],
+  ])("reports a %s MX lookup failure", async (code, message) => {
+    const { attempts, deps } = createDeps({
+      resolveMx: async () => {
+        throw dnsError(code);
+      },
+    });
+
+    const result = await deliverMail(
+      config,
+      envelope(["victim@target.com"]),
+      deps,
+    );
+
+    expect(attempts).toHaveLength(0);
+    expect(result.rejected).toEqual([
+      { address: "victim@target.com", error: message },
+    ]);
+  });
+
+  test("falls back to the domain itself when it has no MX records", async () => {
+    const { attempts, deps } = createDeps({
+      resolveMx: async () => {
+        throw dnsError("ENODATA");
+      },
+      resolveAddresses: async () => ["93.184.216.34"],
+    });
+
+    await deliverMail(config, envelope(["victim@target.com"]), deps);
+
+    expect(attempts).toMatchObject([{ host: "target.com" }]);
+  });
+
+  test("retries only deferred recipients on the next MX host while preserving permanent rejections", async () => {
+    const envelopes: { host: string; to: string[] }[] = [];
+    const { deps } = createDeps({
+      send: async (options, mail) => {
+        envelopes.push({ host: options.host, to: mail.to });
+        if (options.host === "mx1.target.com") {
+          throw new SmtpTransientError("451 Queue full", {
+            accepted: [],
+            rejected: [
+              { address: "gone@target.com", error: "550 5.1.1 No such user" },
+            ],
+            deferred: [
+              { address: "ok@target.com", error: "451 4.3.0 Queue full" },
+            ],
+          });
+        }
+        return { accepted: mail.to, rejected: [] };
+      },
+    });
+
+    const result = await deliverMail(
+      config,
+      envelope(["ok@target.com", "gone@target.com"]),
+      deps,
+    );
+
+    expect(envelopes).toEqual([
+      { host: "mx1.target.com", to: ["ok@target.com", "gone@target.com"] },
+      { host: "mx2.target.com", to: ["ok@target.com"] },
+    ]);
+    expect(result).toEqual({
+      accepted: ["ok@target.com"],
+      rejected: [
+        { address: "gone@target.com", error: "550 5.1.1 No such user" },
+      ],
+    });
+  });
+
+  test("reports temporary address lookup failures instead of claiming no public address", async () => {
+    const { deps } = createDeps({
+      resolveMx: async () => [{ exchange: "mx1.target.com", priority: 10 }],
+      resolveAddresses: async () => {
+        throw dnsError("ETIMEOUT");
+      },
+    });
+
+    const result = await deliverMail(
+      config,
+      envelope(["victim@target.com"]),
+      deps,
+    );
+
+    expect(result.rejected).toEqual([
+      {
+        address: "victim@target.com",
+        error:
+          "Could not look up addresses for mx1.target.com (ETIMEOUT), try again later",
+      },
     ]);
   });
 });

@@ -1,9 +1,9 @@
 import { createRenderer, defineComponent, nextTick, ref } from "vue";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { InstanceDetailResponse, Log } from "shared";
-import { parseStreamLog } from "./logSocket";
+import { createLogSocket, parseStreamLog } from "./logSocket";
+import { MAX_RETAINED_RECENT_LOGS } from "./logStreamState";
 import {
-  MAX_RETAINED_RECENT_LOGS,
   STREAM_FLUSH_INTERVAL_MS,
   useInstanceLogStream,
 } from "./useInstanceLogStream";
@@ -79,6 +79,12 @@ const renderer = createRenderer<Record<string, never>, Record<string, never>>({
   parentNode: () => null,
   nextSibling: () => null,
 });
+
+const settle = async () => {
+  for (let index = 0; index < 10; index += 1) {
+    await nextTick();
+  }
+};
 
 let visibilityChangeListener: EventListener | undefined;
 
@@ -178,7 +184,8 @@ describe("instance log stream lifecycle", () => {
   test("resyncs on open and visibility recovery without interval polling", async () => {
     const { app, refetch } = mountStream();
     const socket = FakeWebSocket.instances[0];
-    await socket?.open();
+    socket?.open();
+    await settle();
     expect(refetch).toHaveBeenCalledTimes(1);
 
     socket?.message("pong");
@@ -260,7 +267,8 @@ describe("instance log stream lifecycle", () => {
       olderLogsCursor: "initial-cursor",
     };
     await nextTick();
-    await socket?.open();
+    socket?.open();
+    await settle();
 
     let finishCompaction: (() => void) | undefined;
     refetch.mockImplementationOnce(
@@ -457,7 +465,8 @@ describe("instance log stream lifecycle", () => {
   const reconnect = async () => {
     FakeWebSocket.instances.at(-1)?.close();
     vi.advanceTimersByTime(250);
-    await FakeWebSocket.instances.at(-1)?.open();
+    FakeWebSocket.instances.at(-1)?.open();
+    await settle();
     await nextTick();
   };
 
@@ -477,7 +486,8 @@ describe("instance log stream lifecycle", () => {
       olderLogsCursor: "before-101",
     };
     await nextTick();
-    await FakeWebSocket.instances[0]?.open();
+    FakeWebSocket.instances[0]?.open();
+    await settle();
     await stream()?.loadOlder();
     expect(logs()?.value.map(({ id }) => id)).toEqual(newestFirstIds(1, 200));
     expect(stream()?.hasOlderLogs.value).toBe(false);
@@ -513,7 +523,8 @@ describe("instance log stream lifecycle", () => {
       olderLogsCursor: "before-101",
     };
     await nextTick();
-    await FakeWebSocket.instances[0]?.open();
+    FakeWebSocket.instances[0]?.open();
+    await settle();
     reading.value = true;
     await nextTick();
 
@@ -552,8 +563,6 @@ describe("instance log stream lifecycle", () => {
   });
 
   const SNAPSHOT_SIZE = 100;
-  // Answers like the API, and like TanStack Query keeps the same data object
-  // when a refetch returns what it already had.
   const createLogServer = (newest: number) => {
     const server = { newest };
     const snapshot = (): InstanceDetailResponse => {
@@ -573,11 +582,6 @@ describe("instance log stream lifecycle", () => {
       };
     });
     return { server, snapshot, loadOlderPage };
-  };
-  const settle = async () => {
-    for (let index = 0; index < 10; index += 1) {
-      await nextTick();
-    }
   };
 
   test.each([
@@ -599,6 +603,7 @@ describe("instance log stream lifecycle", () => {
               JSON.stringify(logRange(server.newest, server.newest)[0]),
             );
         }
+        // Mirrors TanStack Query keeping the same data object when a refetch returns what it already had.
         if (server.newest !== lastNewest) {
           lastNewest = server.newest;
           detail.value = snapshot();
@@ -610,7 +615,8 @@ describe("instance log stream lifecycle", () => {
         holdNewLogs: () => isReading.value,
       });
       await nextTick();
-      await FakeWebSocket.instances[0]?.open();
+      FakeWebSocket.instances[0]?.open();
+      await settle();
       await settle();
       await stream()?.loadOlder();
       expect(logs()?.value.map(({ id }) => id)).toEqual(newestFirstIds(1, 200));
@@ -755,6 +761,103 @@ describe("instance log stream lifecycle", () => {
     app.unmount();
   });
 
+  test("skips the visibility resync while the instance cannot stream", async () => {
+    const exists = ref(false);
+    const refetch = vi.fn(async () => ({ isSuccess: true }));
+    const { app } = mountStream(refetch, { canStream: () => exists.value });
+
+    await visibilityChangeListener?.(new Event("visibilitychange"));
+    expect(refetch).not.toHaveBeenCalled();
+    expect(FakeWebSocket.instances).toHaveLength(0);
+    app.unmount();
+  });
+
+  test("requests one compaction while retention stays unresolved", async () => {
+    const refetch = vi.fn(async () => ({ isSuccess: false }));
+    const { app, detail, logs } = mountStream(refetch);
+    detail.value = {
+      instance,
+      logs: logRange(1, 100),
+      olderLogsCursor: "before-1",
+    };
+    await nextTick();
+    const socket = FakeWebSocket.instances[0];
+    socket?.open();
+    await settle();
+    expect(refetch).toHaveBeenCalledTimes(1);
+
+    for (let index = 101; index <= MAX_RETAINED_RECENT_LOGS + 300; index += 1) {
+      socket?.message(JSON.stringify({ ...log, id: `log-${index}` }));
+      vi.advanceTimersByTime(STREAM_FLUSH_INTERVAL_MS);
+      await settle();
+    }
+
+    expect(logs()?.value).toHaveLength(MAX_RETAINED_RECENT_LOGS);
+    expect(refetch).toHaveBeenCalledTimes(2);
+    app.unmount();
+  });
+
+  test("replaces an unchanged snapshot once when compacting", async () => {
+    const refetch = vi.fn(async () => ({ isSuccess: true }));
+    const { app, detail, logs, stream } = mountStream(refetch);
+    detail.value = {
+      instance,
+      logs: logRange(1, 100),
+      olderLogsCursor: "before-1",
+    };
+    await nextTick();
+    const socket = FakeWebSocket.instances[0];
+    socket?.open();
+    await settle();
+
+    for (let index = 101; index <= MAX_RETAINED_RECENT_LOGS + 1; index += 1) {
+      socket?.message(JSON.stringify({ ...log, id: `log-${index}` }));
+    }
+    vi.advanceTimersByTime(STREAM_FLUSH_INTERVAL_MS);
+    await settle();
+
+    expect(refetch).toHaveBeenCalledTimes(2);
+    expect(logs()?.value.map(({ id }) => id)).toEqual(newestFirstIds(1, 100));
+    expect(stream()?.hasOlderLogs.value).toBe(true);
+    vi.advanceTimersByTime(60_000);
+    await settle();
+    expect(refetch).toHaveBeenCalledTimes(2);
+    app.unmount();
+  });
+
+  test("places logs streamed during a resync above its snapshot exactly once", async () => {
+    let finishRefetch: (() => void) | undefined;
+    const refetch = vi.fn(
+      () =>
+        new Promise<{ isSuccess: boolean }>((resolve) => {
+          finishRefetch = () => resolve({ isSuccess: true });
+        }),
+    );
+    const { app, detail, logs } = mountStream(refetch);
+    const socket = FakeWebSocket.instances[0];
+    socket?.open();
+    socket?.message(JSON.stringify({ ...log, id: "streamed-1" }));
+    socket?.message(JSON.stringify({ ...log, id: "streamed-2" }));
+
+    detail.value = {
+      instance,
+      logs: [
+        { ...log, id: "snapshot" },
+        { ...log, id: "streamed-1" },
+      ],
+    };
+    finishRefetch?.();
+    await settle();
+    vi.advanceTimersByTime(STREAM_FLUSH_INTERVAL_MS * 2);
+
+    expect(logs()?.value.map(({ id }) => id)).toEqual([
+      "streamed-2",
+      "streamed-1",
+      "snapshot",
+    ]);
+    app.unmount();
+  });
+
   test("uses the guest token WebSocket subprotocol", () => {
     const { app } = mountStream(vi.fn(), {
       getWebSocketProtocols: () => ["guest-token.secret"],
@@ -763,5 +866,70 @@ describe("instance log stream lifecycle", () => {
       "guest-token.secret",
     ]);
     app.unmount();
+  });
+});
+
+describe("log socket", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    FakeWebSocket.instances = [];
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+    vi.stubGlobal("window", {
+      location: { protocol: "https:", host: "workbench.test" },
+    });
+  });
+
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const createSocket = (onOpen = vi.fn(async () => undefined)) =>
+    createLogSocket({ onOpen, onLog: vi.fn() });
+
+  test("cannot be revived after dispose", () => {
+    const socket = createSocket();
+    socket.connect("instance-1");
+    expect(FakeWebSocket.instances).toHaveLength(1);
+
+    socket.dispose();
+    socket.connect("instance-2");
+    socket.ensureConnected();
+    vi.advanceTimersByTime(60_000);
+
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(FakeWebSocket.instances[0]?.readyState).toBe(FakeWebSocket.CLOSED);
+  });
+
+  test("leaves a pending reconnect to its backoff during health checks", () => {
+    const socket = createSocket();
+    socket.connect("instance-1");
+    vi.advanceTimersByTime(9_900);
+    FakeWebSocket.instances[0]?.close();
+
+    vi.advanceTimersByTime(100);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    vi.advanceTimersByTime(150);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    socket.dispose();
+  });
+
+  test("contains a failing open handler", async () => {
+    vi.useRealTimers();
+    const onOpen = vi.fn(async () => {
+      throw new Error("resync failed");
+    });
+    const socket = createSocket(onOpen);
+    socket.connect("instance-1");
+    FakeWebSocket.instances[0]?.open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(FakeWebSocket.instances[0]?.sent).toEqual(["ping"]);
+    socket.dispose();
   });
 });

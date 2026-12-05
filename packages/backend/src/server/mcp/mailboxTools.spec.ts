@@ -45,6 +45,7 @@ const [
 
 type ToolResult = {
   isError?: boolean;
+  content?: unknown;
   structuredContent?: Record<string, unknown>;
 };
 
@@ -224,6 +225,85 @@ describe("MCP mailbox tools", () => {
       expect(read.structuredContent?.message).toMatchObject({ code: "482913" });
     } finally {
       await client.close();
+    }
+  });
+
+  test("reads codes from the whole message and leaves read state to writers", async () => {
+    const { client, call } = await connectClient(apiKey);
+    const reader = await connectClient(
+      createApiKeyForUser({
+        userId: "owner-1",
+        name: "reader",
+        scopes: ["mailboxes:read"],
+      }).secret,
+    );
+    try {
+      const created = await call("create_mailbox", {});
+      const { id } = created.structuredContent?.mailbox as { id: string };
+      const store = (raw: string) => {
+        const messageId = crypto.randomUUID();
+        addMailMessage({
+          id: messageId,
+          mailboxId: id,
+          direction: "inbound",
+          timestamp: 1,
+          isRead: false,
+          fromName: null,
+          fromAddress: "no-reply@acme.example",
+          toJson: [],
+          subject: "Welcome",
+          preview: "",
+          attachmentCount: 0,
+          sizeBytes: raw.length,
+          messageId: null,
+          mailFrom: "bounce@acme.example",
+          rcptToJson: [],
+          clientAddress: null,
+          raw,
+        });
+        return messageId;
+      };
+      const longBody = store(
+        `Subject: Welcome\r\n\r\n${"Thanks for joining Acme. ".repeat(12)}Your verification code is 482913.\r\n`,
+      );
+      const otpHeader = store(
+        'OTP-Token: "771122"; origin="https://acme.example"\r\nSubject: Welcome\r\n\r\nYour code is 123456.\r\n',
+      );
+
+      const readOnly = await reader.call("read_message", {
+        mailboxId: id,
+        messageId: longBody,
+      });
+      expect(readOnly.structuredContent?.message).toMatchObject({
+        code: "482913",
+        read: false,
+      });
+      const unread = await call("list_messages", { mailboxId: id });
+      expect(unread.structuredContent?.messages).toMatchObject([
+        { read: false },
+        { read: false },
+      ]);
+
+      const written = await call("read_message", {
+        mailboxId: id,
+        messageId: otpHeader,
+      });
+      expect(written.structuredContent?.message).toMatchObject({
+        code: "771122",
+        read: true,
+      });
+
+      const badCursor = await call("watch_mailbox", {
+        mailboxId: id,
+        cursor: "nope",
+      });
+      expect(badCursor).toMatchObject({
+        isError: true,
+        content: [{ type: "text", text: "Invalid cursor" }],
+      });
+    } finally {
+      await client.close();
+      await reader.client.close();
     }
   });
 

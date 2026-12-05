@@ -23,6 +23,7 @@ export type SetupConfig = {
   dnsEnabled: boolean;
   dnsPort: number;
   dnsNameservers: string[];
+  smtpEnabled: boolean;
 };
 
 export type SetupState = {

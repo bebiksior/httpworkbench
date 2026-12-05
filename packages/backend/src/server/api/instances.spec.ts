@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -17,6 +17,7 @@ process.env.JWT_SECRET = "instance-routes-test-secret";
 
 const { issueAuthToken } = await import("../auth");
 const { createGuestInstance } = await import("../instances/guestService");
+const { subscribeToLogStream } = await import("../instances/logStream");
 const { instancesRoutes } = await import("./instances");
 const { instanceLogsRoutes } = await import("./instanceLogs");
 const app = new Elysia().use(instancesRoutes).use(instanceLogsRoutes);
@@ -275,6 +276,73 @@ describe("authenticated instance routes", () => {
     expect(await response.json()).toMatchObject({ deleted: 2 });
     expect(getInstanceById(runIds[0] ?? "")).toBeUndefined();
     expect(getInstanceById(keptId)).toBeDefined();
+  });
+
+  test("rejects blank, invalid, or unknown bulk delete filters instead of deleting everything", async () => {
+    const response = await call("/api/instances", "POST", "owner-1", {
+      raw: "HTTP/1.1 200 OK\n\nok",
+    });
+    const id = ((await response.json()) as { id: string }).id;
+
+    for (const filter of [
+      "query=%20",
+      "query=",
+      "labelPrefix=",
+      "maxLogCount=",
+      "maxLogCount=%20",
+      "createdBefore=",
+      "createdBefore=%20",
+      "dryrun=true",
+    ]) {
+      const rejected = await call(
+        `/api/instances?${filter}`,
+        "DELETE",
+        "owner-1",
+        {},
+      );
+      expect(rejected.status).toBe(422);
+    }
+    expect(getInstanceById(id)).toBeDefined();
+
+    const zeroLogs = await call(
+      "/api/instances?maxLogCount=0&dryRun=true",
+      "DELETE",
+      "owner-1",
+      {},
+    );
+    expect(zeroLogs.status).toBe(200);
+    expect(await zeroLogs.json()).toEqual({ wouldDelete: 1, ids: [id] });
+    expect(getInstanceById(id)).toBeDefined();
+  });
+
+  test("bulk delete closes live log streams of deleted instances", async () => {
+    const create = async () => {
+      const response = await call("/api/instances", "POST", "owner-1", {
+        raw: "HTTP/1.1 200 OK\n\nok",
+      });
+      return ((await response.json()) as { id: string }).id;
+    };
+    const deletedId = await create();
+    const lockedId = await create();
+    await call(`/api/instances/${lockedId}/lock`, "PATCH", "owner-1", {
+      locked: true,
+    });
+    const deletedViewer = { readyState: 1, send: mock(), close: mock() };
+    const lockedViewer = { readyState: 1, send: mock(), close: mock() };
+    subscribeToLogStream(deletedId, deletedViewer);
+    subscribeToLogStream(lockedId, lockedViewer);
+
+    await call("/api/instances?dryRun=true", "DELETE", "owner-1", {});
+    expect(deletedViewer.close).not.toHaveBeenCalled();
+
+    const response = await call("/api/instances", "DELETE", "owner-1", {});
+
+    expect(await response.json()).toEqual({ deleted: 1, ids: [deletedId] });
+    expect(deletedViewer.close).toHaveBeenCalledWith(
+      1008,
+      "Instance access changed",
+    );
+    expect(lockedViewer.close).not.toHaveBeenCalled();
   });
 
   test("stores per-path responses and rejects duplicates", async () => {

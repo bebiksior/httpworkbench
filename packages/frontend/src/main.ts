@@ -12,7 +12,7 @@ import Tooltip from "primevue/tooltip";
 import App from "./App.vue";
 import router from "./router";
 
-export const Noir = definePreset(Aura, {
+const Noir = definePreset(Aura, {
   semantic: {
     primary: {
       50: "{zinc.50}",
@@ -71,18 +71,13 @@ app.use(PrimeVue, {
     preset: Noir,
     options: {
       darkModeSelector: ".darkmode",
-      // PrimeVue declares this order before Tailwind's stylesheet loads, so
-      // Tailwind's components and utilities layers come after it and win.
+      // PrimeVue prepends this layer-order declaration to <head>, so Tailwind's
+      // components and utilities layers come after primevue and win.
       cssLayer: { name: "primevue", order: "theme, base, primevue" },
     },
   },
 });
 app.use(ConfirmationService);
-// Every confirmation guards something destructive, so Enter must not accept it.
-const confirmation = app.config.globalProperties.$confirm;
-const requireConfirmation = confirmation.require;
-confirmation.require = (options) =>
-  requireConfirmation({ defaultFocus: "reject", ...options });
 app.use(ToastService);
 app.directive("tooltip", Tooltip);
 app.mount("#app");

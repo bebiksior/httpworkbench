@@ -9,6 +9,7 @@ import {
 import {
   addMailMessage,
   addMailMessages,
+  decodeRawMail,
   getMailMessage,
   listMailMessages,
   type MailMessageInsert,
@@ -17,6 +18,8 @@ import type { InboundMailDelivery } from "../smtp/session";
 import { decodeLogsCursor, encodeLogsCursor } from "../utils";
 import { createKeyedWaiters } from "../waiters";
 import {
+  extractCode,
+  extractEmailCode,
   flattenAddresses,
   inlineImages,
   listAttachments,
@@ -32,7 +35,7 @@ export const waitForMailboxMessage = messageWaiters.wait;
 type MailMessageInput = {
   mailboxId: string;
   direction: MailDirection;
-  raw: string;
+  raw: string | Uint8Array;
   mailFrom: string;
   rcptTo: string[];
   to?: string[];
@@ -40,13 +43,16 @@ type MailMessageInput = {
   timestamp: number;
 };
 
-const summarizeRaw = (raw: string) =>
+const toRawBytes = (raw: string | Uint8Array): Uint8Array =>
+  typeof raw === "string" ? Buffer.from(raw, "utf8") : raw;
+
+const summarizeRaw = (raw: Uint8Array) =>
   parseEmail(raw)
     .then(summarizeEmail)
     .catch(() => undefined);
 
 const toMailMessageRow = (
-  input: MailMessageInput,
+  input: MailMessageInput & { raw: Uint8Array },
   summary: Awaited<ReturnType<typeof summarizeRaw>>,
 ): MailMessageInsert => ({
   id: crypto.randomUUID(),
@@ -61,19 +67,27 @@ const toMailMessageRow = (
   subject: summary?.subject ?? "",
   preview: summary?.preview ?? "",
   attachmentCount: summary?.attachmentCount ?? 0,
-  sizeBytes: Buffer.byteLength(input.raw, "utf8"),
+  sizeBytes: input.raw.byteLength,
   messageId: summary?.messageId ?? null,
   mailFrom: input.mailFrom,
   rcptToJson: input.rcptTo,
   clientAddress: input.clientAddress ?? null,
-  raw: input.raw,
+  ...decodeRawMail(input.raw),
 });
 
-export const storeMailMessage = async (
+// The message has already left the server, so failing to keep a copy must not
+// look like a failed send that the caller would retry.
+export const storeSentMailMessage = async (
   input: MailMessageInput,
-): Promise<MailMessageSummary> => {
-  const summary = await summarizeRaw(input.raw);
-  return addMailMessage(toMailMessageRow(input, summary)).summary;
+): Promise<MailMessageSummary | undefined> => {
+  const raw = toRawBytes(input.raw);
+  const row = toMailMessageRow({ ...input, raw }, await summarizeRaw(raw));
+  try {
+    return addMailMessage(row).summary;
+  } catch (error) {
+    console.error("Failed to store a sent message", error);
+    return undefined;
+  }
 };
 
 // One SMTP transaction lands in every recipient mailbox or in none, so a
@@ -131,34 +145,50 @@ export const listMailboxMessages = (
   };
 };
 
-export const readMailMessage = async (
+export const readMailMessageWithCode = async (
   mailboxId: string,
   messageId: string,
   { withInlineImages = true }: { withInlineImages?: boolean } = {},
-): Promise<MailMessage | undefined> => {
+): Promise<{ message: MailMessage; code: string | undefined } | undefined> => {
   const stored = getMailMessage(mailboxId, messageId);
   if (stored === undefined) {
     return undefined;
   }
   const email = await parseEmail(stored.raw).catch(() => undefined);
   return {
-    ...stored.summary,
-    cc: flattenAddresses(email?.cc),
-    replyTo: flattenAddresses(email?.replyTo),
-    date: email?.date,
-    text: email === undefined ? stored.raw : email.text,
-    html:
-      email === undefined || !withInlineImages
-        ? email?.html
-        : inlineImages(email),
-    attachments: email === undefined ? [] : listAttachments(email),
-    headers: (email?.headers ?? []).map(({ originalKey, value }) => ({
-      key: originalKey,
-      value,
-    })),
-    envelope: stored.envelope,
+    message: {
+      ...stored.summary,
+      cc: flattenAddresses(email?.cc),
+      replyTo: flattenAddresses(email?.replyTo),
+      date: email?.date,
+      text:
+        email === undefined
+          ? stored.raw.toString(stored.rawEncoding)
+          : email.text,
+      html:
+        email === undefined || !withInlineImages
+          ? email?.html
+          : inlineImages(email),
+      attachments: email === undefined ? [] : listAttachments(email),
+      headers: (email?.headers ?? []).map(({ originalKey, value }) => ({
+        key: originalKey,
+        value,
+      })),
+      envelope: stored.envelope,
+    },
+    code:
+      email === undefined
+        ? extractCode(stored.summary.subject, stored.summary.preview)
+        : extractEmailCode(email),
   };
 };
+
+export const readMailMessage = async (
+  mailboxId: string,
+  messageId: string,
+  options?: { withInlineImages?: boolean },
+): Promise<MailMessage | undefined> =>
+  (await readMailMessageWithCode(mailboxId, messageId, options))?.message;
 
 export const readMailAttachment = async (
   mailboxId: string,

@@ -26,7 +26,8 @@ import {
 
 const dnsTcpIdleTimeoutMs = 10_000;
 const maxDnsTcpMessageBytes = 4 * 1024;
-const maxDnsTcpBufferedBytes = maxDnsTcpMessageBytes + 2;
+const maxDnsTcpBackpressureBytes = maxDnsTcpMessageBytes + 2;
+const maxDnsTcpBufferedBytes = 64 * 1024;
 const dnsLogWindowMs = 60_000;
 const maxDnsLogsPerWindow = 120;
 const maxDnsLogRateLimitEntries = 10_000;
@@ -329,10 +330,18 @@ const createTcpServer = (
   return createServer((socket: Socket) => {
     let pending = Buffer.alloc(0);
     let processing = false;
+    let closed = false;
+
+    const close = () => {
+      closed = true;
+      pending = Buffer.alloc(0);
+      socket.destroy();
+    };
 
     socket.setTimeout(dnsTcpIdleTimeoutMs);
-    socket.on("timeout", () => {
-      socket.destroy();
+    socket.on("timeout", close);
+    socket.on("close", () => {
+      closed = true;
     });
 
     const flush = async () => {
@@ -343,10 +352,10 @@ const createTcpServer = (
       processing = true;
 
       try {
-        while (pending.length >= 2) {
+        while (!closed && pending.length >= 2) {
           const length = pending.readUInt16BE(0);
           if (length === 0 || length > maxDnsTcpMessageBytes) {
-            socket.destroy();
+            close();
             return;
           }
 
@@ -365,9 +374,12 @@ const createTcpServer = (
             deps,
           });
 
-          if (response !== undefined) {
+          if (response !== undefined && !closed) {
             socket.write(response);
           }
+        }
+        if (!closed && pending.length < maxDnsTcpBackpressureBytes) {
+          socket.resume();
         }
       } finally {
         processing = false;
@@ -375,19 +387,27 @@ const createTcpServer = (
     };
 
     socket.on("data", (chunk: Buffer) => {
+      if (closed) {
+        return;
+      }
+
       if (pending.length + chunk.length > maxDnsTcpBufferedBytes) {
-        socket.destroy();
+        close();
         return;
       }
 
       pending = Buffer.concat([pending, chunk]);
+      if (pending.length >= maxDnsTcpBackpressureBytes) {
+        socket.pause();
+      }
       flush().catch((error) => {
         console.error("Failed to process DNS TCP request", error);
-        socket.destroy();
+        close();
       });
     });
 
     socket.on("error", (error) => {
+      closed = true;
       console.error("DNS TCP socket error", error);
     });
   });

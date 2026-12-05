@@ -4,12 +4,14 @@ import {
   useQuery,
   useQueryClient,
   type InfiniteData,
+  type QueryClient,
 } from "@tanstack/vue-query";
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
 import type {
   ExtendMailboxInput,
   Mailbox,
   MailFolder,
+  MailMessage,
   MailMessagesPage,
   SendMailInput,
   UpdateMailboxInput,
@@ -190,80 +192,222 @@ export const useDeleteMailbox = () => {
   });
 };
 
-export const useSendMail = (id: MaybeRefOrGetter<string>) => {
+type MessageTarget = { mailboxId: string; messageId: string };
+
+export const useSendMail = () => {
   const { queryClient, refreshList } = useMailboxCache();
   return useMutation({
-    mutationFn: (input: SendMailInput) => mailboxesApi.send(toValue(id), input),
-    onSuccess: () =>
+    mutationFn: ({
+      mailboxId,
+      input,
+    }: {
+      mailboxId: string;
+      input: SendMailInput;
+    }) => mailboxesApi.send(mailboxId, input),
+    onSuccess: (_data, { mailboxId }) =>
       Promise.all([
         refreshList(),
         queryClient.invalidateQueries({
-          queryKey: queryKeys.mailboxes.messages(toValue(id), "sent"),
+          queryKey: queryKeys.mailboxes.messages(mailboxId, "sent"),
         }),
       ]),
   });
 };
 
-export const useMarkMessageRead = (id: MaybeRefOrGetter<string>) => {
+type PendingMarkReads = {
+  count: number;
+  overlapped: boolean;
+  failed: boolean;
+  messageIds: Set<string>;
+};
+
+const pendingMarkReadsByClient = new WeakMap<
+  QueryClient,
+  Map<string, PendingMarkReads>
+>();
+
+const getMailboxPendingMarkReads = (queryClient: QueryClient) => {
+  let byMailbox = pendingMarkReadsByClient.get(queryClient);
+  if (byMailbox === undefined) {
+    byMailbox = new Map();
+    pendingMarkReadsByClient.set(queryClient, byMailbox);
+  }
+  return byMailbox;
+};
+
+const withMessageRead = (
+  data: InfiniteData<MailMessagesPage> | undefined,
+  messageId: string,
+  read: boolean,
+) =>
+  data === undefined
+    ? data
+    : {
+        ...data,
+        pages: data.pages.map((page) => ({
+          ...page,
+          messages: page.messages.map((message) =>
+            message.id === messageId ? { ...message, read } : message,
+          ),
+        })),
+      };
+
+const findMessageRead = (
+  data: InfiniteData<MailMessagesPage> | undefined,
+  messageId: string,
+): boolean | undefined => {
+  for (const page of data?.pages ?? []) {
+    const found = page.messages.find((message) => message.id === messageId);
+    if (found !== undefined) {
+      return found.read;
+    }
+  }
+  return undefined;
+};
+
+export const useMarkMessageRead = () => {
   const { queryClient, refreshList } = useMailboxCache();
   return useMutation({
-    mutationFn: (messageId: string) =>
-      mailboxesApi.setRead(toValue(id), messageId, true),
-    onMutate: async (messageId) => {
-      const inboxKey = queryKeys.mailboxes.messages(toValue(id), "inbox");
-      // An in-flight poll would otherwise overwrite the optimistic read flag.
-      await queryClient.cancelQueries({ queryKey: inboxKey });
+    mutationFn: ({ mailboxId, messageId }: MessageTarget) =>
+      mailboxesApi.setRead(mailboxId, messageId, true),
+    onMutate: async ({ mailboxId, messageId }) => {
+      const byMailbox = getMailboxPendingMarkReads(queryClient);
+      let pending = byMailbox.get(mailboxId);
+      if (pending === undefined) {
+        pending = {
+          count: 0,
+          overlapped: false,
+          failed: false,
+          messageIds: new Set(),
+        };
+        byMailbox.set(mailboxId, pending);
+      }
+      pending.count += 1;
+      if (pending.count > 1) {
+        pending.overlapped = true;
+      }
+      pending.messageIds.add(messageId);
+
+      const inboxKey = queryKeys.mailboxes.messages(mailboxId, "inbox");
+      const messageKey = queryKeys.mailboxes.message(mailboxId, messageId);
+      try {
+        await Promise.all([
+          queryClient.cancelQueries({ queryKey: inboxKey }),
+          queryClient.cancelQueries({ queryKey: messageKey }),
+        ]);
+      } catch (err) {
+        pending.count -= 1;
+        if (pending.count === 0) {
+          byMailbox.delete(mailboxId);
+        }
+        throw err;
+      }
+
+      const previousInboxRead = findMessageRead(
+        queryClient.getQueryData<InfiniteData<MailMessagesPage>>(inboxKey),
+        messageId,
+      );
+      const previousDetailRead =
+        queryClient.getQueryData<MailMessage>(messageKey)?.read;
+
       queryClient.setQueryData<InfiniteData<MailMessagesPage>>(
         inboxKey,
-        (data) =>
-          data === undefined
-            ? data
-            : {
-                ...data,
-                pages: data.pages.map((page) => ({
-                  ...page,
-                  messages: page.messages.map((message) =>
-                    message.id === messageId
-                      ? { ...message, read: true }
-                      : message,
-                  ),
-                })),
-              },
+        (data) => withMessageRead(data, messageId, true),
       );
+      queryClient.setQueryData<MailMessage>(messageKey, (current) =>
+        current === undefined ? current : { ...current, read: true },
+      );
+
+      return { previousInboxRead, previousDetailRead };
     },
-    onSettled: refreshList,
+    onError: (_err, { mailboxId, messageId }, context) => {
+      const pending = getMailboxPendingMarkReads(queryClient).get(mailboxId);
+      if (pending !== undefined) {
+        pending.failed = true;
+      }
+      if (context?.previousInboxRead !== undefined) {
+        const previousInboxRead = context.previousInboxRead;
+        queryClient.setQueryData<InfiniteData<MailMessagesPage>>(
+          queryKeys.mailboxes.messages(mailboxId, "inbox"),
+          (data) => withMessageRead(data, messageId, previousInboxRead),
+        );
+      }
+      if (context?.previousDetailRead !== undefined) {
+        const previousDetailRead = context.previousDetailRead;
+        queryClient.setQueryData<MailMessage>(
+          queryKeys.mailboxes.message(mailboxId, messageId),
+          (current) =>
+            current === undefined
+              ? current
+              : { ...current, read: previousDetailRead },
+        );
+      }
+    },
+    onSettled: (_data, _err, { mailboxId }) => {
+      const byMailbox = getMailboxPendingMarkReads(queryClient);
+      const pending = byMailbox.get(mailboxId);
+      if (pending === undefined) {
+        return refreshList();
+      }
+      pending.count -= 1;
+      if (pending.count > 0) {
+        return;
+      }
+      byMailbox.delete(mailboxId);
+      const invalidations = [refreshList()];
+      if (pending.overlapped || pending.failed) {
+        invalidations.push(
+          queryClient.invalidateQueries({
+            queryKey: queryKeys.mailboxes.messages(mailboxId, "inbox"),
+          }),
+        );
+        for (const id of pending.messageIds) {
+          invalidations.push(
+            queryClient.invalidateQueries({
+              queryKey: queryKeys.mailboxes.message(mailboxId, id),
+            }),
+          );
+        }
+      }
+      return Promise.all(invalidations);
+    },
   });
 };
 
-export const useDeleteMessage = (id: MaybeRefOrGetter<string>) => {
+export const useDeleteMessage = () => {
   const { queryClient, refreshList } = useMailboxCache();
   return useMutation({
-    mutationFn: (messageId: string) =>
-      mailboxesApi.deleteMessage(toValue(id), messageId),
-    onSuccess: (_data, messageId) => {
+    mutationFn: ({ mailboxId, messageId }: MessageTarget) =>
+      mailboxesApi.deleteMessage(mailboxId, messageId),
+    onSuccess: (_data, { mailboxId, messageId }) => {
       queryClient.removeQueries({
-        queryKey: queryKeys.mailboxes.message(toValue(id), messageId),
+        queryKey: queryKeys.mailboxes.message(mailboxId, messageId),
       });
       void refreshList();
       void queryClient.invalidateQueries({
-        queryKey: [...queryKeys.mailboxes.detail(toValue(id)), "messages"],
+        queryKey: [...queryKeys.mailboxes.detail(mailboxId), "messages"],
       });
     },
   });
 };
 
-export const useClearMessages = (id: MaybeRefOrGetter<string>) => {
+export const useClearMessages = () => {
   const { queryClient, refreshList } = useMailboxCache();
   return useMutation({
-    mutationFn: (folder: MailFolder) =>
-      mailboxesApi.clearMessages(toValue(id), folder),
-    onSuccess: (_data, folder) => {
+    mutationFn: ({
+      mailboxId,
+      folder,
+    }: {
+      mailboxId: string;
+      folder: MailFolder;
+    }) => mailboxesApi.clearMessages(mailboxId, folder),
+    onSuccess: (_data, { mailboxId, folder }) => {
       queryClient.removeQueries({
-        queryKey: [...queryKeys.mailboxes.detail(toValue(id)), "message"],
+        queryKey: [...queryKeys.mailboxes.detail(mailboxId), "message"],
       });
       void refreshList();
       void queryClient.invalidateQueries({
-        queryKey: queryKeys.mailboxes.messages(toValue(id), folder),
+        queryKey: queryKeys.mailboxes.messages(mailboxId, folder),
       });
     },
   });

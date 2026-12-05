@@ -82,8 +82,6 @@ const duringGuestAuth = (change: () => void) => {
 
 type StreamResult = { opened: boolean; closeCode: number; logs: string[] };
 
-// Opens the stream, broadcasts a log once it is open, and reports what the
-// client saw until the server closes the socket or the log arrives.
 const streamOnce = (
   instanceId: string,
   options: { headers?: Record<string, string>; protocols?: string[] } = {},

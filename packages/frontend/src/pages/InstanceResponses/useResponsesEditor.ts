@@ -2,6 +2,7 @@ import type { Instance, InstanceRoute, RouteMethod } from "shared";
 import { computed, ref, watch, type Ref } from "vue";
 import { useNotify } from "@/composables";
 import { useUpdateInstance } from "@/queries/domains/useInstances";
+import { normalizeLineEndings } from "@/utils/httpResponse";
 import {
   arrangeByOrder,
   canAddRoute,
@@ -17,11 +18,10 @@ import {
 
 export const FALLBACK_KEY = "default";
 
-const normalizeLineEndings = (value: string) => value.replace(/\r\n/g, "\n");
-
 export const useResponsesEditor = (instance: Ref<Instance>) => {
   const notify = useNotify();
-  const { mutateAsync: updateInstance, isPending } = useUpdateInstance();
+  const { mutateAsync: updateInstance, isPending: isUpdating } =
+    useUpdateInstance();
 
   const fallbackRaw = ref("");
   const savedFallbackRaw = ref("");
@@ -29,8 +29,6 @@ export const useResponsesEditor = (instance: Ref<Instance>) => {
   const savedRoutes = ref<InstanceRoute[]>([]);
   const selected = ref(FALLBACK_KEY);
   const rowOrder = ref<string[]>([]);
-  const isSaving = ref(false);
-  const isUpdating = computed(() => isPending.value || isSaving.value);
 
   const draftRoutes = computed(() => toInstanceRoutes(drafts.value));
   const errors = computed(() => validateRouteDrafts(drafts.value));
@@ -180,7 +178,6 @@ export const useResponsesEditor = (instance: Ref<Instance>) => {
     const raw = fallbackRaw.value;
     const routes = draftRoutes.value;
     const sentKeys = drafts.value.map((draft) => draft.key);
-    isSaving.value = true;
     try {
       const updated = await updateInstance({
         id: instanceId,
@@ -205,8 +202,6 @@ export const useResponsesEditor = (instance: Ref<Instance>) => {
         notify.error("Save failed", error);
       }
       return false;
-    } finally {
-      isSaving.value = false;
     }
   };
 

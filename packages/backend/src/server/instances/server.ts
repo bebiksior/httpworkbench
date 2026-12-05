@@ -11,6 +11,7 @@ import {
   getServableInstanceById,
   type ServableInstance,
 } from "../../storage/repositories/instances";
+import { createByteLruCache } from "../../storage/byteLruCache";
 import { broadcastLog } from "./logStream";
 import { HttpRequestBuffer, type BufferedRequest } from "./httpBuffer";
 import {
@@ -40,22 +41,18 @@ type InstanceSocket = Socket<SocketData>;
 const defaultConnectionTimeoutSeconds = 30;
 const INTERNAL_HEADER_NAMES = ["x-internal-real-ip"];
 const responseEncoder = new TextEncoder();
-const maxCachedResponseBytes = 64 * 1024 * 1024;
 
 type CachedResponse = {
   raw: string;
   encoded: Uint8Array;
   framing: ResponseFraming;
-  size: number;
 };
 
-const responseCache = new Map<string, CachedResponse>();
-let cachedResponseBytes = 0;
+const responseCache = createByteLruCache<string, CachedResponse>(
+  64 * 1024 * 1024,
+);
 
-export const resetInstanceResponseCacheForTests = () => {
-  responseCache.clear();
-  cachedResponseBytes = 0;
-};
+export const resetInstanceResponseCacheForTests = () => responseCache.clear();
 
 const selectInstanceResponse = (
   instance: ServableInstance,
@@ -82,42 +79,21 @@ const encodeInstanceResponse = (response: {
   const { cacheKey, raw } = response;
   const cached = responseCache.get(cacheKey);
   if (cached?.raw === raw) {
-    cached.raw = raw;
-    responseCache.delete(cacheKey);
-    responseCache.set(cacheKey, cached);
     return cached;
-  }
-
-  if (cached !== undefined) {
-    responseCache.delete(cacheKey);
-    cachedResponseBytes -= cached.size;
   }
 
   const normalized = adjustContentLength(raw);
   const encoded = responseEncoder.encode(normalized);
-  const size = encoded.byteLength + raw.length * 2;
   const entry = {
     raw,
     encoded,
     framing: describeResponseFraming(normalized),
-    size,
   };
-  if (size > maxCachedResponseBytes) {
-    return entry;
-  }
-
-  while (cachedResponseBytes + size > maxCachedResponseBytes) {
-    const oldestId = responseCache.keys().next().value;
-    if (oldestId === undefined) {
-      break;
-    }
-    const oldest = responseCache.get(oldestId);
-    responseCache.delete(oldestId);
-    cachedResponseBytes -= oldest?.size ?? 0;
-  }
-
-  responseCache.set(cacheKey, entry);
-  cachedResponseBytes += size;
+  responseCache.set(
+    cacheKey,
+    entry,
+    encoded.byteLength + (cacheKey.length + raw.length) * 2,
+  );
   return entry;
 };
 
@@ -158,38 +134,57 @@ const createHttpLog = (
   ...(route === undefined ? {} : { route }),
 });
 
+type ResolvedInstanceRequest =
+  | {
+      ok: true;
+      instance: ServableInstance;
+      clientAddress: string;
+      loggedRaw: string;
+    }
+  | { ok: false; error: string };
+
+const resolveInstanceRequest = (
+  rawRequest: string,
+  remoteAddress: string,
+): ResolvedInstanceRequest => {
+  const host = getHeaderValue(rawRequest, "host");
+  if (host === undefined || host === "") {
+    return { ok: false, error: "Missing Host header" };
+  }
+
+  const result = getInstanceIDFromHost(host);
+  if (result.kind === "error") {
+    return { ok: false, error: result.error };
+  }
+
+  const instance = getServableInstanceById(result.instanceId);
+  if (instance === undefined) {
+    return { ok: false, error: "Instance not found" };
+  }
+
+  return {
+    ok: true,
+    instance,
+    clientAddress:
+      getHeaderValue(rawRequest, "x-internal-real-ip") ?? remoteAddress,
+    loggedRaw: stripInternalHeaders(rawRequest, INTERNAL_HEADER_NAMES),
+  };
+};
+
 const tryLogInteraction = <T>(
   socket: Socket<T>,
   rawRequest: string,
 ): boolean => {
   try {
-    const host = getHeaderValue(rawRequest, "host");
-    if (host === undefined || host === "") {
+    const resolved = resolveInstanceRequest(rawRequest, socket.remoteAddress);
+    if (!resolved.ok) {
       return false;
     }
-
-    const result = getInstanceIDFromHost(host);
-    if (result.kind === "error") {
-      return false;
-    }
-
-    const instance = getServableInstanceById(result.instanceId);
-    if (instance === undefined) {
-      return false;
-    }
-
-    const clientAddress =
-      getHeaderValue(rawRequest, "x-internal-real-ip") ?? socket.remoteAddress;
-    const rawWithoutInternalHeaders = stripInternalHeaders(
-      rawRequest,
-      INTERNAL_HEADER_NAMES,
-    );
     const log = createHttpLog(
-      instance.id,
-      clientAddress,
-      rawWithoutInternalHeaders,
+      resolved.instance.id,
+      resolved.clientAddress,
+      resolved.loggedRaw,
     );
-
     const outcome = addLogWithOutcome(log);
     if (!outcome.tombstoned) {
       broadcastLog(log);
@@ -207,33 +202,16 @@ const handleRequest = async (
 ): Promise<Reply> => {
   let didLog = false;
   try {
-    const rawRequest = request.raw;
-    const host = getHeaderValue(rawRequest, "host");
-    if (host === undefined || host === "") {
-      return errorReply("400 Bad Request", "Missing Host header");
+    const resolved = resolveInstanceRequest(request.raw, socket.remoteAddress);
+    if (!resolved.ok) {
+      return errorReply("400 Bad Request", resolved.error);
     }
 
-    const result = getInstanceIDFromHost(host);
-    if (result.kind === "error") {
-      return errorReply("400 Bad Request", result.error);
-    }
-
-    const instance = getServableInstanceById(result.instanceId);
-    if (!instance) {
-      return errorReply("400 Bad Request", "Instance not found");
-    }
-
-    const clientAddress =
-      getHeaderValue(rawRequest, "x-internal-real-ip") ?? socket.remoteAddress;
-    const rawWithoutInternalHeaders = stripInternalHeaders(
-      rawRequest,
-      INTERNAL_HEADER_NAMES,
-    );
-    const response = selectInstanceResponse(instance, rawRequest);
+    const response = selectInstanceResponse(resolved.instance, request.raw);
     const log = createHttpLog(
-      instance.id,
-      clientAddress,
-      rawWithoutInternalHeaders,
+      resolved.instance.id,
+      resolved.clientAddress,
+      resolved.loggedRaw,
       response.route,
     );
 
@@ -297,8 +275,6 @@ const send = (
   });
 };
 
-// Pipelined requests wait in the buffer while an earlier response drains, so
-// reading stops once enough is queued instead of buffering without bound.
 const updateReading = (socket: InstanceSocket): void => {
   const state = socket.data;
   const reading = !state.buffer.hasBacklog();
@@ -359,7 +335,6 @@ export const createInstancesServer = (
   const server = listenFn<SocketData>({
     hostname: "0.0.0.0",
     port,
-    // Clients that send FIN after their request still read the response.
     allowHalfOpen: true,
     socket: {
       open(socket) {
@@ -379,8 +354,7 @@ export const createInstancesServer = (
         if (state.endAfterFlush) {
           return;
         }
-        // Bun's timeout is not pushed back by traffic, so every request gets
-        // its own deadline from its first byte.
+        // Start a fresh deadline when a request begins arriving on an idle socket.
         if (state.buffer.isEmpty()) {
           socket.timeout(connectionTimeoutSeconds);
         }
@@ -389,7 +363,12 @@ export const createInstancesServer = (
           updateReading(socket);
           return undefined;
         }
-        return serve(socket, connectionTimeoutSeconds);
+        return serve(socket, connectionTimeoutSeconds).catch(
+          (error: unknown) => {
+            console.error(error);
+            socket.end();
+          },
+        );
       },
       // Bun only calls this; without it a timed-out socket stays open.
       timeout(socket) {
@@ -408,6 +387,10 @@ export const createInstancesServer = (
       close(socket) {
         socket.data.closed = true;
         socket.data.flushed?.();
+      },
+      error(socket, error) {
+        console.error(error);
+        socket.end();
       },
     },
   });

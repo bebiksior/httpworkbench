@@ -525,3 +525,46 @@ test("does not report a backlog while the first request is still arriving", () =
   expect(buffer.isComplete()).toBe(false);
   expect(buffer.hasBacklog()).toBe(false);
 });
+
+test("skips at most one empty line before a request", () => {
+  const buffer = new HttpRequestBuffer();
+  buffer.append(encode("\r\n"));
+  expect(buffer.isEmpty()).toBe(false);
+  expect(buffer.hasError()).toBe(false);
+
+  buffer.append(encode("\r\n"));
+
+  expect(buffer.hasError()).toBe(true);
+  expect(buffer.getError()).toBe("Invalid request line");
+});
+
+test("skips one empty line again for each following request", () => {
+  const buffer = new HttpRequestBuffer();
+  buffer.append(encode(`\r\n${pipelinedGet(0)}\r\n${pipelinedGet(1)}`));
+
+  expect(buffer.takeRequest()?.raw).toBe(pipelinedGet(0));
+  expect(buffer.takeRequest()?.raw).toBe(pipelinedGet(1));
+  expect(buffer.isEmpty()).toBe(true);
+});
+
+test("bounds bytes queued behind a complete request", () => {
+  const buffer = new HttpRequestBuffer();
+  buffer.append(encode(pipelinedGet(0)));
+  buffer.append(new Uint8Array(65 * 1024 * 1024));
+
+  expect(buffer.hasError()).toBe(false);
+  expect(buffer.takeRequest()?.raw).toBe(pipelinedGet(0));
+  expect(buffer.hasError()).toBe(true);
+  expect(buffer.getError()).toBe("Too many pipelined requests");
+});
+
+test("bounds bytes queued after the chunk that completes a request", () => {
+  const buffer = new HttpRequestBuffer();
+  const oversized = new Uint8Array(66 * 1024 * 1024);
+  oversized.set(encode(pipelinedGet(0)));
+  buffer.append(oversized);
+
+  expect(buffer.takeRequest()?.raw).toBe(pipelinedGet(0));
+  expect(buffer.hasError()).toBe(true);
+  expect(buffer.getError()).toBe("Too many pipelined requests");
+});

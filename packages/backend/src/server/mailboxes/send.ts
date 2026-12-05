@@ -5,14 +5,14 @@ import {
   type SendMailInput,
   type SendRawMailInput,
 } from "shared";
-import { addressParser, type Email } from "postal-mime";
 import { mailSendingConfig, smtpConfig } from "../../config";
 import { getMailMessage } from "../../storage";
 import { createFixedWindowRateLimiter } from "../rateLimit";
 import { composeMessage } from "./compose";
 import { deliverMail } from "./delivery";
-import { storeMailMessage } from "./messages";
-import { flattenAddresses, htmlToText, parseEmail } from "./parse";
+import { storeSentMailMessage } from "./messages";
+import { sendsOnlyFrom } from "./originators";
+import { htmlToText, parseEmail } from "./parse";
 import { fail, type ServiceResult } from "../serviceResult";
 
 const instancesDomain = smtpConfig.instancesDomain;
@@ -24,6 +24,15 @@ const sendRateLimiter = createFixedWindowRateLimiter({
 });
 
 const byteLength = (value: string) => Buffer.byteLength(value, "utf8");
+
+const maxReplyIdBytes = 980;
+
+const fittingReplyId = (value: string) => {
+  const trimmed = value.trim();
+  return trimmed !== "" && byteLength(trimmed) <= maxReplyIdBytes
+    ? trimmed
+    : undefined;
+};
 
 const replyHeaders = async (
   mailboxId: string,
@@ -37,16 +46,23 @@ const replyHeaders = async (
     return {};
   }
   const email = await parseEmail(original.raw).catch(() => undefined);
+  const messageId = fittingReplyId(original.messageId);
+  const references = [
+    ...(email?.references ?? "").split(/\s+/),
+    original.messageId,
+  ]
+    .map(fittingReplyId)
+    .filter((value): value is string => value !== undefined)
+    .join(" ");
   return {
-    inReplyTo: original.messageId,
-    references: [email?.references, original.messageId]
-      .filter((value) => value !== undefined && value !== "")
-      .join(" "),
+    ...(messageId === undefined ? {} : { inReplyTo: messageId }),
+    ...(references === "" ? {} : { references }),
   };
 };
 
 type SendResult = ServiceResult<{
-  message: MailMessageSummary;
+  message?: MailMessageSummary;
+  saved: boolean;
   rejected: { address: string; error: string }[];
 }>;
 
@@ -94,7 +110,7 @@ const deliverFromMailbox = async (
     );
   }
 
-  const message = await storeMailMessage({
+  const message = await storeSentMailMessage({
     mailboxId: mailbox.id,
     direction: "outbound",
     raw,
@@ -103,7 +119,14 @@ const deliverFromMailbox = async (
     to,
     timestamp: Date.now(),
   });
-  return { ok: true, value: { message, rejected: result.rejected } };
+  return {
+    ok: true,
+    value: {
+      ...(message === undefined ? {} : { message }),
+      saved: message !== undefined,
+      rejected: result.rejected,
+    },
+  };
 };
 
 export const sendMailFromMailbox = async (
@@ -126,43 +149,6 @@ export const sendMailFromMailbox = async (
     ...(await replyHeaders(mailbox.id, input.inReplyTo)),
   });
   return deliverFromMailbox(mailbox, to, raw);
-};
-
-const originatorHeaders = new Set([
-  "from",
-  "sender",
-  "resent-from",
-  "resent-sender",
-]);
-
-const countRawOriginatorLines = (raw: string) => {
-  const headerEnd = raw.indexOf("\r\n\r\n");
-  return (
-    raw
-      .slice(0, headerEnd === -1 ? raw.length : headerEnd)
-      .match(/^[ \t]*(?:resent-)?(?:from|sender)[ \t]*:/gim)?.length ?? 0
-  );
-};
-
-// Recipients' mail clients may show any From, Sender or Resent-* address, and
-// parsers disagree on which of several From headers wins, so every one is checked.
-// The raw line count catches headers the parser dropped after a malformed line.
-const sendsOnlyFrom = (email: Email, raw: string, host: string) => {
-  const originators = email.headers.filter(({ key }) =>
-    originatorHeaders.has(key.trim()),
-  );
-  const addresses = originators.flatMap(({ value }) =>
-    flattenAddresses(addressParser(value)),
-  );
-  return (
-    originators.length === countRawOriginatorLines(raw) &&
-    originators.filter(({ key }) => key.trim() === "from").length === 1 &&
-    addresses.length > 0 &&
-    addresses.every(
-      ({ address }) =>
-        address.slice(address.lastIndexOf("@") + 1).toLowerCase() === host,
-    )
-  );
 };
 
 export const sendRawMailFromMailbox = async (
