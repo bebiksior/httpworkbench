@@ -1,122 +1,84 @@
-import { RangeSetBuilder, Transaction } from "@codemirror/state";
-import type { EditorState, Extension } from "@codemirror/state";
-import { Decoration, ViewPlugin, WidgetType } from "@codemirror/view";
-import type { DecorationSet, EditorView, ViewUpdate } from "@codemirror/view";
+import type { EditorState, Line } from "@codemirror/state";
+import { contentTypeValues, responseHeaderNames } from "./responseHeaders";
+import { statusCodeLabels } from "./statusCodeLabels";
 
-export type InlineHintSuggestion = {
+export type InlineHint = {
   cursor: number;
-  replaceFrom: number;
-  replaceTo: number;
+  from: number;
+  to: number;
   insert: string;
   displayText: string;
 };
 
-type InlineHint = {
-  extension: Extension;
-  accept: (view: EditorView) => boolean;
-};
+const statusHint = (line: Line, cursor: number): InlineHint | undefined => {
+  const match = /^HTTP\/\d+(?:\.\d+)?\s+(\d{3})/i.exec(line.text);
+  if (match?.[1] === undefined) return undefined;
+  const label = statusCodeLabels[match[1]];
+  if (label === undefined) return undefined;
 
-type InlineHintOptions = {
-  getSuggestion: (state: EditorState) => InlineHintSuggestion | undefined;
-};
-
-class InlineHintWidget extends WidgetType {
-  private text: string;
-
-  constructor(text: string) {
-    super();
-    this.text = text;
+  const from = match[0].length;
+  const start = line.to - line.text.slice(from).trimStart().length;
+  if (cursor < start) return undefined;
+  const typed = line.text.slice(start, cursor);
+  if (
+    typed.length >= label.length ||
+    !label.toLowerCase().startsWith(typed.toLowerCase())
+  ) {
+    return undefined;
   }
-
-  toDOM() {
-    const span = document.createElement("span");
-    span.className = "cm-inline-hint";
-    span.textContent = this.text;
-    return span;
-  }
-
-  ignoreEvent() {
-    return true;
-  }
-}
-
-const buildDecorations = (suggestion: InlineHintSuggestion | undefined) => {
-  if (suggestion === undefined) {
-    return Decoration.none;
-  }
-
-  const builder = new RangeSetBuilder<Decoration>();
-  builder.add(
-    suggestion.cursor,
-    suggestion.cursor,
-    Decoration.widget({
-      widget: new InlineHintWidget(suggestion.displayText),
-      side: 1,
-    }),
-  );
-  return builder.finish();
-};
-
-export const createInlineHint = ({
-  getSuggestion,
-}: InlineHintOptions): InlineHint => {
-  const plugin = ViewPlugin.fromClass(
-    class {
-      decorations: DecorationSet;
-      suggestion: InlineHintSuggestion | undefined;
-
-      constructor(view: EditorView) {
-        const { suggestion, decorations } = this.compute(view.state);
-        this.suggestion = suggestion;
-        this.decorations = decorations;
-      }
-
-      update(update: ViewUpdate) {
-        if (update.docChanged || update.selectionSet) {
-          const { suggestion, decorations } = this.compute(update.state);
-          this.suggestion = suggestion;
-          this.decorations = decorations;
-        }
-      }
-
-      private compute(state: EditorState) {
-        const suggestion = getSuggestion(state);
-        return {
-          suggestion,
-          decorations: buildDecorations(suggestion),
-        };
-      }
-    },
-    {
-      decorations: (value) => value.decorations,
-    },
-  );
-
-  const accept = (view: EditorView) => {
-    const pluginState = view.plugin(plugin);
-    if (pluginState?.suggestion === undefined) {
-      return false;
-    }
-
-    view.dispatch({
-      changes: {
-        from: pluginState.suggestion.replaceFrom,
-        to: pluginState.suggestion.replaceTo,
-        insert: pluginState.suggestion.insert,
-      },
-      selection: {
-        anchor:
-          pluginState.suggestion.replaceFrom +
-          pluginState.suggestion.insert.length,
-      },
-      annotations: Transaction.userEvent.of("input.complete"),
-    });
-
-    return true;
+  const insert = ` ${label}`;
+  return {
+    cursor,
+    from,
+    to: line.to,
+    insert,
+    displayText: cursor === from ? insert : label.slice(typed.length),
   };
+};
+
+const headerHint = (line: Line, cursor: number): InlineHint | undefined => {
+  const colon = line.text.indexOf(":");
+  if (
+    colon !== -1 &&
+    line.text.slice(0, colon).trim().toLowerCase() !== "content-type"
+  ) {
+    return undefined;
+  }
+
+  const from = line.to - line.text.slice(colon + 1).trimStart().length;
+  if (cursor <= from) return undefined;
+  const typed = line.text
+    .slice(from - line.from, cursor - line.from)
+    .toLowerCase();
+  const candidates = colon === -1 ? responseHeaderNames : contentTypeValues;
+  const match = candidates.find((candidate) =>
+    candidate.toLowerCase().startsWith(typed),
+  );
+  if (match === undefined) return undefined;
+  const insert = colon === -1 ? `${match}: ` : match;
+  if (typed.length >= insert.length) return undefined;
 
   return {
-    extension: plugin,
-    accept,
+    cursor,
+    from,
+    to: cursor,
+    insert,
+    displayText: insert.slice(typed.length),
   };
+};
+
+export const getInlineHint = ({
+  selection,
+  doc,
+}: EditorState): InlineHint | undefined => {
+  if (selection.ranges.length !== 1 || !selection.main.empty) return undefined;
+  const cursor = selection.main.head;
+  const line = doc.lineAt(cursor);
+  if (line.text.slice(cursor - line.from).trim() !== "") return undefined;
+  if (line.number === 1) return statusHint(line, cursor);
+
+  for (let n = 2; n < line.number; n++) {
+    if (doc.line(n).text.trim() === "") return undefined;
+  }
+  return headerHint(line, cursor);
 };
