@@ -47,12 +47,12 @@ const handlePasswordLogin = async () => {
   <div class="flex min-h-dvh items-center justify-center">
     <div class="flex flex-col gap-4 items-center max-w-md">
       <Message
-        v-if="authStore.error"
+        v-if="authStore.error !== undefined"
         severity="error"
         :closable="false"
         class="w-full"
       >
-        {{ authStore.error.message }}
+        {{ authStore.error }}
       </Message>
       <Button
         v-if="config.authMode === 'google'"

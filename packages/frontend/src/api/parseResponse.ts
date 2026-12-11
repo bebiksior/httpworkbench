@@ -1,5 +1,4 @@
 import type { z } from "zod";
-import { ValidationError } from "./errors";
 
 export const parseResponse = <Schema extends z.ZodType>(
   schema: Schema,
@@ -8,9 +7,7 @@ export const parseResponse = <Schema extends z.ZodType>(
 ): z.infer<Schema> => {
   const result = schema.safeParse(data);
   if (!result.success) {
-    throw new ValidationError(
-      `Invalid ${description} response: ${result.error.message}`,
-    );
+    throw new Error(`Invalid ${description} response: ${result.error.message}`);
   }
   return result.data;
 };

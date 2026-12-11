@@ -2,7 +2,7 @@ import { defineStore } from "pinia";
 import { type User, UserSchema } from "shared";
 import { computed, ref } from "vue";
 import { apiClient } from "@/api/client";
-import { ApiError, UnauthorizedError, ValidationError } from "@/api/errors";
+import { UnauthorizedError } from "@/api/errors";
 import { parseResponse } from "@/api/parseResponse";
 import { getErrorMessage } from "@/utils/error";
 import { clearListQueryMemory } from "@/utils/listQueryMemory";
@@ -28,16 +28,11 @@ const writeGuestSession = (active: boolean) => {
   } catch {}
 };
 
-type AuthError = {
-  message: string;
-  code: "NETWORK_ERROR" | "VALIDATION_ERROR" | "UNAUTHORIZED" | "UNKNOWN";
-};
-
 export const useAuthStore = defineStore("auth", () => {
   const user = ref<User | undefined>(undefined);
   const isLoading = ref(true);
   const isInitialized = ref(false);
-  const error = ref<AuthError | undefined>(undefined);
+  const error = ref<string>();
   const guestSession = ref(readGuestSession());
 
   const isAuthenticated = computed(() => user.value !== undefined);
@@ -94,15 +89,7 @@ export const useAuthStore = defineStore("auth", () => {
       if (err instanceof UnauthorizedError) {
         return;
       }
-      error.value = {
-        message: getErrorMessage(err),
-        code:
-          err instanceof ValidationError
-            ? "VALIDATION_ERROR"
-            : err instanceof ApiError
-              ? "UNKNOWN"
-              : "NETWORK_ERROR",
-      };
+      error.value = getErrorMessage(err);
       console.error("Fetch user error:", err);
     } finally {
       isLoading.value = false;
@@ -133,20 +120,10 @@ export const useAuthStore = defineStore("auth", () => {
       return true;
     } catch (err) {
       setUser(undefined);
-      error.value = {
-        message:
-          err instanceof UnauthorizedError
-            ? invalidCredentialsMessage
-            : getErrorMessage(err),
-        code:
-          err instanceof UnauthorizedError
-            ? "UNAUTHORIZED"
-            : err instanceof ValidationError
-              ? "VALIDATION_ERROR"
-              : err instanceof ApiError
-                ? "UNKNOWN"
-                : "NETWORK_ERROR",
-      };
+      error.value =
+        err instanceof UnauthorizedError
+          ? invalidCredentialsMessage
+          : getErrorMessage(err);
       console.error("Sign-in error:", err);
       return false;
     } finally {
@@ -186,10 +163,7 @@ export const useAuthStore = defineStore("auth", () => {
       setUser(undefined);
       window.location.href = "/login";
     } catch (err) {
-      error.value = {
-        message: getErrorMessage(err),
-        code: err instanceof ApiError ? "UNKNOWN" : "NETWORK_ERROR",
-      };
+      error.value = getErrorMessage(err);
       console.error("Logout error:", err);
     }
   };
