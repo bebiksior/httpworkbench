@@ -1,4 +1,4 @@
-import type { Address, Attachment } from "postal-mime";
+import PostalMime, { type Address, type Attachment } from "postal-mime";
 import type { EmailAddress } from "shared";
 import { byteStringToBytes } from "./quotedPrintable";
 
@@ -170,7 +170,6 @@ export const inlineCidImages = (
 export const parseSmtpLogPreview = async (
   raw: string,
 ): Promise<SmtpLogPreview> => {
-  const { default: PostalMime } = await import("postal-mime");
   const { envelope, message } = splitSmtpLog(raw);
   const source = isByteStringLog(envelope)
     ? byteStringToBytes(message)

@@ -3,16 +3,16 @@ import { toRefs } from "vue";
 import { EmailFrame, RemoteContentNotice } from "@/components/EmailFrame";
 import { HttpEditor } from "@/components/HttpEditor";
 import { MessageSummary } from "./MessageSummary";
-import type { SmtpLogDisplayMode } from "./useSmtpLogDisplay";
+import { smtpDisplayMode as mode } from "./displayMode";
+import { useSmtpLogSource } from "./useSmtpLogSource";
 import { useSmtpLogRender } from "./useSmtpLogRender";
 
 const props = defineProps<{
   logId: string;
   raw: string;
-  displayedRaw: string;
-  mode: SmtpLogDisplayMode;
 }>();
-const { logId, raw, mode } = toRefs(props);
+const { logId, raw } = toRefs(props);
+const displayedRaw = useSmtpLogSource(raw);
 
 const { render, renderFailed, allowRemote } = useSmtpLogRender(
   logId,

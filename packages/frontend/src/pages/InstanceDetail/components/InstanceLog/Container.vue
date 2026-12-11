@@ -7,8 +7,8 @@ import { HTTPLog } from "./components/HTTPLog";
 import { DNSLog } from "./components/DNSLog";
 import {
   smtpLogDisplayModes,
-  useSmtpLogDisplay,
-} from "./components/SMTPLog/useSmtpLogDisplay";
+  smtpDisplayMode,
+} from "./components/SMTPLog/displayMode";
 
 const SMTPLog = defineAsyncComponent(() =>
   import("./components/SMTPLog").then((module) => module.SMTPLog),
@@ -23,11 +23,6 @@ const emit = defineEmits<{
 }>();
 
 const { log } = toRefs(props);
-const {
-  displayMode: smtpDisplayMode,
-  displayedRaw: smtpDisplayedRaw,
-  setDisplayMode: setSmtpDisplayMode,
-} = useSmtpLogDisplay(() => log.value.raw);
 
 const badgeClass = computed(() => {
   switch (log.value.type) {
@@ -139,7 +134,7 @@ const handleMouseLeave = (event: MouseEvent) => {
               ? 'bg-white text-surface-900 shadow-sm dark:bg-surface-700 dark:text-surface-0'
               : 'text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-0'
           "
-          @click.stop="setSmtpDisplayMode(entry.id)"
+          @click.stop="smtpDisplayMode = entry.id"
         >
           {{ entry.label }}
         </button>
@@ -152,8 +147,6 @@ const handleMouseLeave = (event: MouseEvent) => {
         v-else-if="log.type === 'smtp'"
         :log-id="log.id"
         :raw="log.raw"
-        :displayed-raw="smtpDisplayedRaw"
-        :mode="smtpDisplayMode"
       />
       <div v-else class="p-4 text-surface-700 dark:text-surface-400">
         Unknown log type

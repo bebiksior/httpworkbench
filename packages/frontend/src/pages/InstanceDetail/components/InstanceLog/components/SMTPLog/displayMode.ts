@@ -1,8 +1,6 @@
 import { useStorage } from "@vueuse/core";
-import { computed, readonly, toValue, type MaybeRefOrGetter } from "vue";
-import { decodeSmtpLog } from "./decodeMime";
 
-export type SmtpLogDisplayMode = "raw" | "decoded" | "html";
+type SmtpLogDisplayMode = "raw" | "decoded" | "html";
 
 export const smtpLogDisplayModes: {
   id: SmtpLogDisplayMode;
@@ -21,7 +19,7 @@ export const smtpLogDisplayModes: {
 const isSmtpLogDisplayMode = (value: string): value is SmtpLogDisplayMode =>
   smtpLogDisplayModes.some((mode) => mode.id === value);
 
-const displayMode = useStorage<SmtpLogDisplayMode>(
+export const smtpDisplayMode = useStorage<SmtpLogDisplayMode>(
   "httpworkbench.smtp.displayMode",
   "html",
   undefined,
@@ -34,22 +32,3 @@ const displayMode = useStorage<SmtpLogDisplayMode>(
     },
   },
 );
-const sharedDisplayMode = readonly(displayMode);
-
-const setDisplayMode = (mode: SmtpLogDisplayMode) => {
-  displayMode.value = mode;
-};
-
-export const useSmtpLogDisplay = (raw: MaybeRefOrGetter<string>) => {
-  const displayedRaw = computed(() =>
-    displayMode.value === "decoded"
-      ? decodeSmtpLog(toValue(raw))
-      : toValue(raw),
-  );
-
-  return {
-    displayMode: sharedDisplayMode,
-    displayedRaw,
-    setDisplayMode,
-  };
-};
