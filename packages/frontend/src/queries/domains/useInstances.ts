@@ -1,15 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
 import { storeToRefs } from "pinia";
+import { MAX_GUEST_INSTANCE_SUMMARIES } from "shared";
 import type {
-  CreateInstanceInput,
+  CreateGuestInstanceInput,
   Instance,
   InstanceDetailResponse,
   InstanceSummary,
   RenameInstanceInput,
+  SaveInstanceInput,
   SetInstanceLockedInput,
   SetInstancePublicInput,
-  UpdateInstanceInput,
 } from "shared";
 import { guestInstancesApi } from "@/api/domains/guestInstances";
 import { instancesApi } from "@/api/domains/instances";
@@ -29,32 +30,27 @@ type InstancesOptions = {
   refetchInterval?: number | false;
 };
 
-const GUEST_SUMMARY_BATCH_SIZE = 100;
-
 export const loadGuestInstanceSummaries = async (
   records: readonly GuestInstanceRecord[],
   loadBatch = guestInstancesApi.getSummaries,
 ) => {
-  const batches: GuestInstanceRecord[][] = [];
+  const summaries: InstanceSummary[] = [];
   for (
     let index = 0;
     index < records.length;
-    index += GUEST_SUMMARY_BATCH_SIZE
+    index += MAX_GUEST_INSTANCE_SUMMARIES
   ) {
-    batches.push(records.slice(index, index + GUEST_SUMMARY_BATCH_SIZE));
+    const instances = records
+      .slice(index, index + MAX_GUEST_INSTANCE_SUMMARIES)
+      .map(({ id, token }) => ({ id, token }));
+    const batch = await loadBatch({ instances });
+    summaries.push(...batch);
   }
-  const pages: InstanceSummary[][] = [];
-  for (const batch of batches) {
-    pages.push(
-      await loadBatch({
-        instances: batch.map(({ id, token }) => ({ id, token })),
-      }),
-    );
-  }
-  return pages.flat();
+  return summaries;
 };
 
 const useInstanceAccess = () => {
+  const queryClient = useQueryClient();
   const guestInstancesStore = useGuestInstancesStore();
   const { isGuest } = storeToRefs(useAuthStore());
   const guestToken = (id: string) => {
@@ -64,18 +60,25 @@ const useInstanceAccess = () => {
     }
     return token;
   };
+  const createGuestInstance = async (input: CreateGuestInstanceInput) => {
+    const { instance, token } = await guestInstancesApi.create(input);
+    guestInstancesStore.trackInstance(instance.id, token);
+    return instance;
+  };
+  const refreshInstance = (instance: Instance) =>
+    invalidateInstanceQueries(queryClient, instance.id);
   return {
-    queryClient: useQueryClient(),
+    queryClient,
     isGuest,
     guestInstancesStore,
     guestToken,
+    createGuestInstance,
+    refreshInstance,
   };
 };
 
 export const useInstances = (options?: InstancesOptions) => {
-  const authStore = useAuthStore();
-  const guestInstancesStore = useGuestInstancesStore();
-  const { isGuest } = storeToRefs(authStore);
+  const { isGuest, guestInstancesStore } = useInstanceAccess();
   const { ids, records } = storeToRefs(guestInstancesStore);
 
   const guestKey = computed(() =>
@@ -85,19 +88,13 @@ export const useInstances = (options?: InstancesOptions) => {
   const fetchGuestInstances = async () => {
     guestInstancesStore.cleanupExpired();
     const tracked = [...records.value];
-    if (tracked.length === 0) {
-      return [];
-    }
-
     const instances = await loadGuestInstanceSummaries(tracked);
     const foundIds = new Set(instances.map((instance) => instance.id));
     const missing = tracked
       .map(({ id }) => id)
       .filter((id) => !foundIds.has(id));
 
-    if (missing.length > 0) {
-      missing.forEach((id) => guestInstancesStore.forgetInstance(id));
-    }
+    guestInstancesStore.forgetInstances(missing);
 
     return instances;
   };
@@ -106,12 +103,8 @@ export const useInstances = (options?: InstancesOptions) => {
     queryKey: computed(() =>
       instanceListQueryKey(isGuest.value, guestKey.value),
     ),
-    queryFn: async () => {
-      if (isGuest.value) {
-        return fetchGuestInstances();
-      }
-      return instancesApi.getAll();
-    },
+    queryFn: () =>
+      isGuest.value ? fetchGuestInstances() : instancesApi.getAll(),
     enabled: computed(() => toValue(options?.enabled ?? true)),
     refetchInterval: options?.refetchInterval,
     refetchIntervalInBackground: false,
@@ -120,40 +113,28 @@ export const useInstances = (options?: InstancesOptions) => {
 };
 
 export const useCreateInstance = () => {
-  const { queryClient, isGuest, guestInstancesStore } = useInstanceAccess();
+  const { queryClient, isGuest, createGuestInstance } = useInstanceAccess();
 
   return useMutation({
-    mutationFn: async (input: CreateInstanceInput) => {
-      if (isGuest.value) {
-        const created = await guestInstancesApi.create(input);
-        guestInstancesStore.trackInstance(created.instance.id, created.token);
-        return created.instance;
-      }
-      return instancesApi.create(input);
-    },
-    onSuccess: async () => {
-      await invalidateInstanceQueries(queryClient);
-    },
+    mutationFn: (input: SaveInstanceInput) =>
+      isGuest.value ? createGuestInstance(input) : instancesApi.create(input),
+    onSuccess: () => invalidateInstanceQueries(queryClient),
   });
 };
 
-const getCloneLabel = (label: string) => {
+const getCloneLabel = (label: string | undefined) => {
   const suffix = " (copy)";
-  const trimmed = label.trim();
-  if (trimmed === "") {
+  const trimmed = label?.trim();
+  if (trimmed === undefined || trimmed === "") {
     return undefined;
   }
 
   const maxBaseLength = 100 - suffix.length;
-  if (trimmed.length <= maxBaseLength) {
-    return `${trimmed}${suffix}`;
-  }
-
   return `${trimmed.slice(0, maxBaseLength)}${suffix}`;
 };
 
 export const useCloneInstance = () => {
-  const { queryClient, isGuest, guestInstancesStore, guestToken } =
+  const { refreshInstance, isGuest, createGuestInstance, guestToken } =
     useInstanceAccess();
 
   return useMutation({
@@ -167,9 +148,7 @@ export const useCloneInstance = () => {
                 : instancesApi.getById(source.id))
             ).instance;
       if (isGuest.value) {
-        const created = await guestInstancesApi.create({ raw: instance.raw });
-        guestInstancesStore.trackInstance(created.instance.id, created.token);
-        return created.instance;
+        return createGuestInstance({ raw: instance.raw });
       }
 
       const created = await instancesApi.create({
@@ -178,35 +157,28 @@ export const useCloneInstance = () => {
         routes: instance.routes,
       });
 
-      const clonedLabel =
-        instance.label === undefined
-          ? undefined
-          : getCloneLabel(instance.label);
+      const clonedLabel = getCloneLabel(instance.label);
       if (clonedLabel === undefined) {
         return created;
       }
 
       return instancesApi.rename(created.id, { label: clonedLabel });
     },
-    onSuccess: async (instance) => {
-      await invalidateInstanceQueries(queryClient, instance.id);
-    },
+    onSuccess: refreshInstance,
   });
 };
 
 export const useUpdateInstance = () => {
-  const { queryClient, isGuest, guestToken } = useInstanceAccess();
+  const { refreshInstance, isGuest, guestToken } = useInstanceAccess();
 
   return useMutation({
-    mutationFn: ({ id, input }: { id: string; input: UpdateInstanceInput }) => {
+    mutationFn: ({ id, input }: { id: string; input: SaveInstanceInput }) => {
       if (isGuest.value) {
         return guestInstancesApi.update(id, guestToken(id), input);
       }
       return instancesApi.update(id, input);
     },
-    onSuccess: async (data) => {
-      await invalidateInstanceQueries(queryClient, data.id);
-    },
+    onSuccess: refreshInstance,
   });
 };
 
@@ -238,7 +210,7 @@ export const useDeleteInstance = () => {
     },
     onSuccess: (_, id) => {
       if (isGuest.value) {
-        guestInstancesStore.forgetInstance(id);
+        guestInstancesStore.forgetInstances([id]);
       }
     },
     onSettled: () => invalidateInstanceQueries(queryClient),
@@ -256,7 +228,7 @@ export const useDeleteAllInstances = () => {
       }
       for (const id of unlockedIds) {
         await guestInstancesApi.delete(id, guestToken(id));
-        guestInstancesStore.forgetInstance(id);
+        guestInstancesStore.forgetInstances([id]);
       }
       return unlockedIds.length;
     },
@@ -301,7 +273,7 @@ export const useClearLogs = () => {
 };
 
 export const useExtendInstance = () => {
-  const { queryClient, isGuest } = useInstanceAccess();
+  const { refreshInstance, isGuest } = useInstanceAccess();
 
   return useMutation({
     mutationFn: async (id: string) => {
@@ -310,14 +282,12 @@ export const useExtendInstance = () => {
       }
       return instancesApi.extend(id);
     },
-    onSuccess: async (data) => {
-      await invalidateInstanceQueries(queryClient, data.id);
-    },
+    onSuccess: refreshInstance,
   });
 };
 
 export const useRenameInstance = () => {
-  const { queryClient, isGuest } = useInstanceAccess();
+  const { refreshInstance, isGuest } = useInstanceAccess();
 
   return useMutation({
     mutationFn: async ({
@@ -332,14 +302,12 @@ export const useRenameInstance = () => {
       }
       return instancesApi.rename(id, input);
     },
-    onSuccess: async (data) => {
-      await invalidateInstanceQueries(queryClient, data.id);
-    },
+    onSuccess: refreshInstance,
   });
 };
 
 export const useSetInstanceLocked = () => {
-  const { queryClient, isGuest, guestToken } = useInstanceAccess();
+  const { refreshInstance, isGuest, guestToken } = useInstanceAccess();
 
   return useMutation({
     mutationFn: async ({ id, locked }: { id: string; locked: boolean }) => {
@@ -349,14 +317,12 @@ export const useSetInstanceLocked = () => {
       }
       return instancesApi.setLocked(id, input);
     },
-    onSuccess: async (data) => {
-      await invalidateInstanceQueries(queryClient, data.id);
-    },
+    onSuccess: refreshInstance,
   });
 };
 
 export const useSetInstancePublic = () => {
-  const { queryClient, isGuest } = useInstanceAccess();
+  const { refreshInstance, isGuest } = useInstanceAccess();
 
   return useMutation({
     mutationFn: async ({ id, isPublic }: { id: string; isPublic: boolean }) => {
@@ -366,8 +332,6 @@ export const useSetInstancePublic = () => {
       }
       return instancesApi.setPublic(id, input);
     },
-    onSuccess: async (data) => {
-      await invalidateInstanceQueries(queryClient, data.id);
-    },
+    onSuccess: refreshInstance,
   });
 };

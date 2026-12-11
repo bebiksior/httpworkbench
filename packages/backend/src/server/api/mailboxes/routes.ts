@@ -1,10 +1,9 @@
 import { Elysia } from "elysia";
 import {
-  CreateMailboxSchema,
   ExtendMailboxSchema,
+  SaveMailboxSchema,
   SetMailboxLockedSchema,
   SetMailboxPublicSchema,
-  UpdateMailboxSchema,
 } from "shared";
 import { instancePolicies, smtpConfig } from "../../../config";
 import { authPlugin } from "../../auth";
@@ -50,7 +49,7 @@ const routes = new Elysia({ name: "routes/mailboxes" })
       ),
     {
       scope: "mailboxes:write",
-      body: CreateMailboxSchema,
+      body: SaveMailboxSchema,
       detail: {
         tags: ["Mailboxes"],
         summary: "Create a mailbox",
@@ -79,7 +78,7 @@ const routes = new Elysia({ name: "routes/mailboxes" })
       respond(updateOwnedMailbox(params.id, user.id, body)),
     {
       scope: "mailboxes:write",
-      body: UpdateMailboxSchema,
+      body: SaveMailboxSchema,
       detail: {
         tags: ["Mailboxes"],
         summary: "Update a mailbox",

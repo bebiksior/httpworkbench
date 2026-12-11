@@ -1,14 +1,13 @@
 import type {
-  CreateMailboxInput,
   ExtendMailboxInput,
-  Mailbox,
-  MailboxSummary,
   MailFolder,
   MailMessage,
   MailMessagesPage,
+  Mailbox,
+  MailboxSummary,
+  SaveMailboxInput,
   SendMailInput,
   SendMailResponse,
-  UpdateMailboxInput,
 } from "shared";
 import {
   MailboxesResponseSchema,
@@ -36,14 +35,14 @@ export const mailboxesApi = {
       "mailbox",
     ),
 
-  create: async (input: CreateMailboxInput = {}): Promise<Mailbox> =>
+  create: async (input: SaveMailboxInput = {}): Promise<Mailbox> =>
     parseResponse(
       MailboxSchema,
       await apiClient.post<unknown>(apiPaths.mailboxes, input),
       "create mailbox",
     ),
 
-  update: async (id: string, input: UpdateMailboxInput): Promise<Mailbox> =>
+  update: async (id: string, input: SaveMailboxInput): Promise<Mailbox> =>
     parseResponse(
       MailboxSchema,
       await apiClient.patch<unknown>(apiPaths.mailbox(id), input),

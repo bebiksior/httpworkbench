@@ -1,4 +1,4 @@
-import type { Webhook } from "shared";
+import type { SaveWebhookInput, Webhook } from "shared";
 import { asc, eq, inArray } from "drizzle-orm";
 import { getDb } from "../db";
 import { toDomainWebhook, toWebhookRow } from "../records";
@@ -17,7 +17,7 @@ export function getWebhooksByOwner(ownerId: string): Webhook[] {
     .where(eq(webhooks.ownerId, ownerId))
     .orderBy(asc(webhooks.createdAt), asc(webhooks.id))
     .all()
-    .map((row) => toDomainWebhook(row));
+    .map(toDomainWebhook);
 }
 
 export function getWebhookById(id: string): Webhook | undefined {
@@ -27,31 +27,19 @@ export function getWebhookById(id: string): Webhook | undefined {
 
 export function updateWebhook(
   id: string,
-  updates: { name: string; url: string; message?: string },
+  updates: SaveWebhookInput,
 ): Webhook | undefined {
-  const current = getWebhookById(id);
-  if (current === undefined) {
-    return undefined;
-  }
-
-  const next = {
-    ...current,
-    name: updates.name,
-    url: updates.url,
-    message: updates.message,
-  };
-
-  getDb()
+  const row = getDb()
     .update(webhooks)
     .set({
-      name: next.name,
-      url: next.url,
-      message: next.message ?? null,
+      name: updates.name,
+      url: updates.url,
+      message: updates.message ?? null,
     })
     .where(eq(webhooks.id, id))
-    .run();
-
-  return next;
+    .returning()
+    .get();
+  return row === undefined ? undefined : toDomainWebhook(row);
 }
 
 export function deleteWebhook(id: string): void {
@@ -68,13 +56,9 @@ export function getWebhooksByIds(ids: string[]): Webhook[] {
     .from(webhooks)
     .where(inArray(webhooks.id, ids))
     .all()
-    .map((row) => toDomainWebhook(row));
+    .map(toDomainWebhook);
 
-  const webhooksById = new Map(
-    rows.map((row) => {
-      return [row.id, row] as const;
-    }),
-  );
+  const webhooksById = new Map(rows.map((webhook) => [webhook.id, webhook]));
 
   return ids.flatMap((id) => {
     const webhook = webhooksById.get(id);

@@ -1,14 +1,12 @@
 import type {
-  CreateWebhookInput,
+  SaveWebhookInput,
   TestWebhookInput,
-  UpdateWebhookInput,
   Webhook,
   WebhooksResponse,
 } from "shared";
 import {
-  CreateWebhookSchema,
+  SaveWebhookSchema,
   TestWebhookSchema,
-  UpdateWebhookSchema,
   WebhookSchema,
   WebhooksResponseSchema,
 } from "shared";
@@ -22,10 +20,10 @@ export const webhooksApi = {
     return parseResponse(WebhooksResponseSchema, data, "webhooks");
   },
 
-  createWebhook: async (input: CreateWebhookInput): Promise<Webhook> => {
+  createWebhook: async (input: SaveWebhookInput): Promise<Webhook> => {
     const data = await apiClient.post<unknown>(
       apiPaths.webhooks,
-      CreateWebhookSchema.parse(input),
+      SaveWebhookSchema.parse(input),
     );
     return parseResponse(WebhookSchema, data, "create webhook");
   },
@@ -39,11 +37,11 @@ export const webhooksApi = {
 
   updateWebhook: async (
     id: string,
-    input: UpdateWebhookInput,
+    input: SaveWebhookInput,
   ): Promise<Webhook> => {
     const data = await apiClient.patch<unknown>(
       apiPaths.webhook(id),
-      UpdateWebhookSchema.parse(input),
+      SaveWebhookSchema.parse(input),
     );
     return parseResponse(WebhookSchema, data, "update webhook");
   },

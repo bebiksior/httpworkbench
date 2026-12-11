@@ -74,9 +74,10 @@ describe("buildInstanceDetailPlaceholder", () => {
     const queryClient = new QueryClient();
     const targetDetail = makeDetail("target");
 
-    queryClient.setQueryData(queryKeys.instances.logs("target"), [
-      makeLog("log"),
-    ]);
+    queryClient.setQueryData(
+      [...queryKeys.instances.detail("target"), "logs"],
+      [makeLog("log")],
+    );
     queryClient.setQueryData(
       [...queryKeys.instances.detail("target"), "user"],
       targetDetail,

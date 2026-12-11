@@ -1,11 +1,10 @@
 import { describe, expect, test } from "vitest";
 import {
-  CreateInstanceSchema,
   CreateGuestInstanceSchema,
   GuestInstanceSummariesRequestSchema,
   InstanceSchema,
   InstancesResponseSchema,
-  UpdateInstanceSchema,
+  SaveInstanceSchema,
 } from "..";
 
 const instance = {
@@ -19,8 +18,7 @@ const instance = {
 describe("static-only instance contracts", () => {
   test("accepts static-only create and update payloads", () => {
     const payload = { raw: instance.raw, webhookIds: ["webhook-1"] };
-    expect(CreateInstanceSchema.parse(payload)).toEqual(payload);
-    expect(UpdateInstanceSchema.parse(payload)).toEqual(payload);
+    expect(SaveInstanceSchema.parse(payload)).toEqual(payload);
   });
 
   test("requires raw content and rejects legacy dynamic fields", () => {
@@ -28,13 +26,13 @@ describe("static-only instance contracts", () => {
       InstanceSchema.safeParse({ ...instance, raw: undefined }).success,
     ).toBe(false);
     expect(
-      CreateInstanceSchema.safeParse({
+      SaveInstanceSchema.safeParse({
         kind: "dynamic",
         processors: [{ name: "handler", code: "return response" }],
       }).success,
     ).toBe(false);
     expect(
-      CreateInstanceSchema.safeParse({
+      SaveInstanceSchema.safeParse({
         raw: instance.raw,
         kind: "dynamic",
         processors: [],

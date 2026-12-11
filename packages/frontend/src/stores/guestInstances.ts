@@ -56,8 +56,10 @@ export const useGuestInstancesStore = defineStore("guestInstances", () => {
   const getToken = (id: string) =>
     records.value.find((record) => record.id === id)?.token;
 
-  const forgetInstance = (id: string) => {
-    setRecords(records.value.filter((record) => record.id !== id));
+  const forgetInstances = (ids: string[]) => {
+    if (ids.length === 0) return;
+    const removed = new Set(ids);
+    setRecords(records.value.filter((record) => !removed.has(record.id)));
   };
 
   const reset = () => {
@@ -69,7 +71,7 @@ export const useGuestInstancesStore = defineStore("guestInstances", () => {
     ids: computed(() => records.value.map((record) => record.id)),
     getToken,
     trackInstance,
-    forgetInstance,
+    forgetInstances,
     cleanupExpired,
     reset,
   };

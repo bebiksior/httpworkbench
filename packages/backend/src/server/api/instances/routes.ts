@@ -1,11 +1,10 @@
 import { Elysia, status } from "elysia";
 import { z } from "zod";
 import {
-  CreateInstanceSchema,
   RenameInstanceSchema,
+  SaveInstanceSchema,
   SetInstanceLockedSchema,
   SetInstancePublicSchema,
-  UpdateInstanceSchema,
 } from "shared";
 import { getInstanceById, getInstanceSummariesByOwner } from "../../../storage";
 import { apiKeyMissingScope, authPlugin } from "../../auth";
@@ -76,7 +75,7 @@ export const instancesRoutes = new Elysia({ name: "routes/instances" })
     },
     {
       scope: "instances:write",
-      body: CreateInstanceSchema,
+      body: SaveInstanceSchema,
       detail: {
         tags: ["Instances"],
         summary: "Create an instance",
@@ -164,7 +163,7 @@ export const instancesRoutes = new Elysia({ name: "routes/instances" })
     },
     {
       scope: "instances:write",
-      body: UpdateInstanceSchema,
+      body: SaveInstanceSchema,
       detail: {
         tags: ["Instances"],
         summary: "Replace an instance",

@@ -20,7 +20,6 @@ const {
   isLoadingInstance,
   logs,
   heldLogs,
-  showNotFound,
   hasOlderLogs,
   isLoadingOlder,
   loadOlderLogs,
@@ -99,14 +98,7 @@ const logListResetKey = computed(() =>
           @hide-panel="setSidePanelHidden(true)"
         />
 
-        <InstanceDataLoading v-else-if="!showNotFound" :instance="instance" />
-
-        <div
-          v-else-if="showNotFound"
-          class="flex flex-1 items-center justify-center px-6 py-10 text-center text-surface-700 dark:text-surface-400"
-        >
-          Instance not found
-        </div>
+        <InstanceDataLoading v-else :instance="instance" />
       </div>
     </div>
 
@@ -175,9 +167,7 @@ const logListResetKey = computed(() =>
     .instance-detail-side-panel-content {
     min-width: max-content;
   }
-}
 
-@media (min-width: 1024px) {
   .instance-detail-side-panel-hidden {
     width: 0 !important;
     flex-basis: 0 !important;

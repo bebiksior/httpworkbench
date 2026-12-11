@@ -116,23 +116,14 @@ export const MailMessagesPageSchema = z.object({
 
 export type MailMessagesPage = z.infer<typeof MailMessagesPageSchema>;
 
-export const CreateMailboxSchema = z
+export const SaveMailboxSchema = z
   .object({
     localPart: MailboxLocalPartSchema.optional(),
     label: MailboxLabelSchema.optional(),
   })
   .strict();
 
-export type CreateMailboxInput = z.infer<typeof CreateMailboxSchema>;
-
-export const UpdateMailboxSchema = z
-  .object({
-    localPart: MailboxLocalPartSchema.optional(),
-    label: MailboxLabelSchema.optional(),
-  })
-  .strict();
-
-export type UpdateMailboxInput = z.infer<typeof UpdateMailboxSchema>;
+export type SaveMailboxInput = z.infer<typeof SaveMailboxSchema>;
 
 export const SetMailboxLockedSchema = z
   .object({ locked: z.boolean() })

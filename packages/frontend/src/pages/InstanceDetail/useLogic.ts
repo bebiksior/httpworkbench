@@ -3,7 +3,7 @@ import { storeToRefs } from "pinia";
 import { useRoute, useRouter } from "vue-router";
 import { NotFoundError } from "@/api/errors";
 import { guestInstancesApi } from "@/api/domains/guestInstances";
-import { instancesApi } from "@/api/domains/instances";
+import { instancesApi, OLDER_LOGS_PAGE_SIZE } from "@/api/domains/instances";
 import { useNotify } from "@/composables";
 import { useInstanceDetail } from "@/queries/domains/useInstanceDetail";
 import { useAuthStore } from "@/stores/auth";
@@ -11,8 +11,6 @@ import { useGuestInstancesStore } from "@/stores/guestInstances";
 import { useInstanceDetailPreferencesStore } from "@/stores/instanceDetailPreferences";
 import { isPresent } from "@/utils/types";
 import { useInstanceLogStream } from "./logStream/useInstanceLogStream";
-
-const OLDER_LOGS_PAGE_SIZE = 100;
 
 type LogView = { isReading: Ref<boolean> };
 
@@ -32,7 +30,7 @@ export const useInstanceDetailLogic = (
       ? selectedLogTypes.value[0]
       : undefined,
   );
-  const { data, isPending, isPlaceholderData, isFetched, error, refetch } =
+  const { data, isPending, isPlaceholderData, error, refetch } =
     useInstanceDetail(instanceId);
   const getGuestToken = () =>
     authStore.isGuest
@@ -111,13 +109,5 @@ export const useInstanceDetailLogic = (
     hasOlderLogs: logStream.hasOlderLogs,
     isLoadingOlder: logStream.isLoadingOlder,
     loadOlderLogs,
-    showNotFound: computed(
-      () =>
-        isFetched.value &&
-        !isPending.value &&
-        data.value?.instance === undefined &&
-        error.value === undefined,
-    ),
-    error,
   };
 };

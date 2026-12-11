@@ -1,9 +1,5 @@
 import { Elysia, status } from "elysia";
-import {
-  CreateWebhookSchema,
-  TestWebhookSchema,
-  UpdateWebhookSchema,
-} from "shared";
+import { SaveWebhookSchema, TestWebhookSchema } from "shared";
 import {
   addWebhook,
   deleteWebhook,
@@ -57,7 +53,7 @@ export const webhooksRoutes = new Elysia({ name: "routes/webhooks" })
       });
       return status(201, webhook);
     },
-    { session: true, body: CreateWebhookSchema },
+    { session: true, body: SaveWebhookSchema },
   )
   .post(
     "/api/webhooks/test",
@@ -114,7 +110,7 @@ export const webhooksRoutes = new Elysia({ name: "routes/webhooks" })
       }
       return updated;
     },
-    { session: true, body: UpdateWebhookSchema },
+    { session: true, body: SaveWebhookSchema },
   )
   .delete(
     "/api/webhooks/:id",

@@ -10,7 +10,7 @@ import { InstanceRouteSchema, MAX_INSTANCE_ROUTES } from "../routes";
 
 const RoutesInputSchema = z.array(InstanceRouteSchema).max(MAX_INSTANCE_ROUTES);
 
-export const CreateInstanceSchema = z
+export const SaveInstanceSchema = z
   .object({
     raw: z.string().max(INSTANCE_RAW_LIMIT_BYTES),
     webhookIds: z.array(z.string().min(1).max(100)).max(100).optional(),
@@ -18,17 +18,7 @@ export const CreateInstanceSchema = z
   })
   .strict();
 
-export type CreateInstanceInput = z.infer<typeof CreateInstanceSchema>;
-
-export const UpdateInstanceSchema = z
-  .object({
-    raw: z.string().max(INSTANCE_RAW_LIMIT_BYTES),
-    webhookIds: z.array(z.string().min(1).max(100)).max(100).optional(),
-    routes: RoutesInputSchema.optional(),
-  })
-  .strict();
-
-export type UpdateInstanceInput = z.infer<typeof UpdateInstanceSchema>;
+export type SaveInstanceInput = z.infer<typeof SaveInstanceSchema>;
 
 export const InstanceDetailResponseSchema = z.object({
   instance: InstanceSchema,
@@ -78,9 +68,13 @@ export type GuestInstanceCreateResponse = z.infer<
   typeof GuestInstanceCreateResponseSchema
 >;
 
+export const MAX_GUEST_INSTANCE_SUMMARIES = 100;
+
 export const GuestInstanceSummariesRequestSchema = z
   .object({
-    instances: z.array(GuestInstanceReferenceSchema).max(100),
+    instances: z
+      .array(GuestInstanceReferenceSchema)
+      .max(MAX_GUEST_INSTANCE_SUMMARIES),
   })
   .strict();
 
@@ -88,9 +82,9 @@ export type GuestInstanceSummariesRequest = z.infer<
   typeof GuestInstanceSummariesRequestSchema
 >;
 
-export const RecentLogsPageResponseSchema = z.object({
-  logs: z.array(LogSchema),
-  olderLogsCursor: z.string().optional(),
+export const RecentLogsPageResponseSchema = InstanceDetailResponseSchema.pick({
+  logs: true,
+  olderLogsCursor: true,
 });
 
 export type RecentLogsPageResponse = z.infer<

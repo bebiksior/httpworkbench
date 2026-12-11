@@ -1,32 +1,35 @@
 import type {
-  CreateInstanceInput,
   Instance,
   InstanceDetailResponse,
   InstanceSummary,
   LogType,
   RecentLogsPageResponse,
   RenameInstanceInput,
+  SaveInstanceInput,
   SetInstanceLockedInput,
   SetInstancePublicInput,
-  UpdateInstanceInput,
 } from "shared";
 import {
-  CreateInstanceSchema,
   InstanceDetailResponseSchema,
   InstanceSchema,
   InstancesResponseSchema,
   RecentLogsPageResponseSchema,
   RenameInstanceSchema,
+  SaveInstanceSchema,
   SetInstanceLockedSchema,
   SetInstancePublicSchema,
-  UpdateInstanceSchema,
 } from "shared";
 import { apiClient } from "../client";
 import { parseResponse } from "../parseResponse";
 import { apiPaths } from "../paths";
 
+export const OLDER_LOGS_PAGE_SIZE = 100;
+
 export const recentLogsQuery = (cursor: string, type?: LogType) => {
-  const params = new URLSearchParams({ limit: "100", cursor });
+  const params = new URLSearchParams({
+    limit: String(OLDER_LOGS_PAGE_SIZE),
+    cursor,
+  });
   if (type !== undefined) {
     params.set("type", type);
   }
@@ -55,8 +58,8 @@ export const instancesApi = {
     return parseResponse(RecentLogsPageResponseSchema, data, "older logs");
   },
 
-  create: async (input: CreateInstanceInput): Promise<Instance> => {
-    const validatedInput = CreateInstanceSchema.parse(input);
+  create: async (input: SaveInstanceInput): Promise<Instance> => {
+    const validatedInput = SaveInstanceSchema.parse(input);
     const data = await apiClient.post<unknown>(
       apiPaths.instances,
       validatedInput,
@@ -64,8 +67,8 @@ export const instancesApi = {
     return parseResponse(InstanceSchema, data, "create instance");
   },
 
-  update: async (id: string, input: UpdateInstanceInput): Promise<Instance> => {
-    const validatedInput = UpdateInstanceSchema.parse(input);
+  update: async (id: string, input: SaveInstanceInput): Promise<Instance> => {
+    const validatedInput = SaveInstanceSchema.parse(input);
     const data = await apiClient.put<unknown>(
       apiPaths.instance(id),
       validatedInput,

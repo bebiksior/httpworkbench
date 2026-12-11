@@ -1,10 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
-import type {
-  CreateWebhookInput,
-  TestWebhookInput,
-  UpdateWebhookInput,
-} from "shared";
+import type { SaveWebhookInput, TestWebhookInput } from "shared";
 import { webhooksApi } from "@/api/domains/webhooks";
 import { queryKeys } from "../keys";
 
@@ -24,7 +20,7 @@ export function useCreateWebhook() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: CreateWebhookInput) => webhooksApi.createWebhook(input),
+    mutationFn: (input: SaveWebhookInput) => webhooksApi.createWebhook(input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.webhooks.all });
     },
@@ -41,7 +37,7 @@ export function useUpdateWebhook() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, input }: { id: string; input: UpdateWebhookInput }) =>
+    mutationFn: ({ id, input }: { id: string; input: SaveWebhookInput }) =>
       webhooksApi.updateWebhook(id, input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.webhooks.all });

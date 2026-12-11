@@ -129,20 +129,18 @@ const useInstanceDetailRequest = () => {
   ];
 
   const fetchInstanceDetail = async (id: string) => {
-    const useGuestApi = isGuest.value && ids.value.includes(id);
+    if (!isGuest.value || !ids.value.includes(id)) {
+      return instancesApi.getById(id);
+    }
     try {
-      if (useGuestApi) {
-        const token = guestInstancesStore.getToken(id);
-        if (token === undefined) {
-          guestInstancesStore.forgetInstance(id);
-          throw new NotFoundError("Guest instance credentials are missing");
-        }
-        return await guestInstancesApi.getById(id, token);
+      const token = guestInstancesStore.getToken(id);
+      if (token === undefined) {
+        throw new NotFoundError("Guest instance credentials are missing");
       }
-      return await instancesApi.getById(id);
+      return await guestInstancesApi.getById(id, token);
     } catch (error) {
-      if (useGuestApi && error instanceof NotFoundError) {
-        guestInstancesStore.forgetInstance(id);
+      if (error instanceof NotFoundError) {
+        guestInstancesStore.forgetInstances([id]);
       }
       throw error;
     }

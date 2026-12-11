@@ -9,12 +9,12 @@ import {
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
 import type {
   ExtendMailboxInput,
-  Mailbox,
   MailFolder,
   MailMessage,
   MailMessagesPage,
+  Mailbox,
+  SaveMailboxInput,
   SendMailInput,
-  UpdateMailboxInput,
 } from "shared";
 import { mailboxesApi } from "@/api/domains/mailboxes";
 import { NotFoundError } from "@/api/errors";
@@ -148,7 +148,7 @@ export const useCreateMailbox = () => {
 export const useUpdateMailbox = () => {
   const { storeMailbox } = useMailboxCache();
   return useMutation({
-    mutationFn: ({ id, input }: { id: string; input: UpdateMailboxInput }) =>
+    mutationFn: ({ id, input }: { id: string; input: SaveMailboxInput }) =>
       mailboxesApi.update(id, input),
     onSuccess: storeMailbox,
   });

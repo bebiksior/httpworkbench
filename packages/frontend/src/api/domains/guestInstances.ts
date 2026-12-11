@@ -7,8 +7,8 @@ import type {
   InstanceSummary,
   LogType,
   RecentLogsPageResponse,
+  SaveInstanceInput,
   SetInstanceLockedInput,
-  UpdateInstanceInput,
 } from "shared";
 import {
   CreateGuestInstanceSchema,
@@ -77,7 +77,7 @@ export const guestInstancesApi = {
   update: async (
     id: string,
     token: string,
-    input: UpdateInstanceInput,
+    input: SaveInstanceInput,
   ): Promise<Instance> => {
     const validatedInput = CreateGuestInstanceSchema.parse({ raw: input.raw });
     const data = await apiClient.put<unknown>(

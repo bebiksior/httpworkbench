@@ -2,7 +2,7 @@ import {
   mailboxAddress,
   type Mailbox,
   type MailboxSummary,
-  type UpdateMailboxInput,
+  type SaveMailboxInput,
 } from "shared";
 import { instancePolicies, smtpConfig } from "../../config";
 import {
@@ -91,7 +91,7 @@ export const createMailbox = (input: {
 export const updateOwnedMailbox = (
   mailboxId: string,
   ownerId: string,
-  patch: UpdateMailboxInput,
+  patch: SaveMailboxInput,
 ): ServiceResult<Mailbox> => {
   const owned = getOwnedMailbox(mailboxId, ownerId);
   if (!owned.ok) {
