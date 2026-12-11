@@ -6,7 +6,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import * as path from "node:path";
-import type { SetupState } from "./types";
+import { stepOrder, type SetupState } from "./types";
 
 const stateDirectoryName = ".httpworkbench";
 const stateFileName = "setup-state.json";
@@ -24,7 +24,7 @@ export const loadState = (rootDir: string): SetupState | undefined => {
   try {
     const content = readFileSync(filePath, "utf8");
     const parsed = JSON.parse(content) as SetupState;
-    if (parsed.version !== 1) {
+    if (parsed.version !== 1 || !stepOrder.includes(parsed.currentStep)) {
       return undefined;
     }
     return parsed;

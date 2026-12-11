@@ -4,11 +4,9 @@ import {
   buildFinalChecklist,
   createInitialState,
   ensureConfig,
-  getNextWizardStep,
-  getStepIndex,
+  getRemainingWizardSteps,
   rootDir,
   shouldRestartAtCollectConfig,
-  stepOrder,
 } from "./flow";
 import {
   runDnsRecordsVerification,
@@ -22,6 +20,14 @@ import { collectConfig } from "./prompts";
 import { clearState, loadState, saveState } from "./state";
 import { intro, log, outro, promptSelect } from "./ui";
 import type { SetupConfig } from "./types";
+
+const configuredSteps = {
+  "verify-dns-records": runDnsRecordsVerification,
+  oauth: showOauthInstructions,
+  "start-stack": startStack,
+  "verify-http": runHttpVerification,
+  "verify-dns-service": runDnsServiceVerification,
+};
 
 const main = async (): Promise<void> => {
   intro(pc.bold("HTTP Workbench Setup Wizard"));
@@ -72,77 +78,17 @@ const main = async (): Promise<void> => {
     state.currentStep = "collect-config";
   }
 
-  for (const step of stepOrder.slice(getStepIndex(state.currentStep))) {
-    if (step === "done") {
-      break;
-    }
-
+  for (const step of getRemainingWizardSteps(state.currentStep)) {
+    state.currentStep = step;
     saveState(rootDir, state);
 
-    switch (step) {
-      case "preflight": {
-        const preflight = await runPreflight(state);
-        state = {
-          ...state,
-          currentStep: getNextWizardStep(step),
-          detectedServerIp: preflight.detectedServerIp,
-        };
-        break;
-      }
-      case "collect-config": {
-        config = await collectConfig(config, state);
-        state = {
-          ...state,
-          currentStep: getNextWizardStep(step),
-          serverIp: config.serverIp,
-        };
-        break;
-      }
-      case "verify-dns-records": {
-        const resolvedConfig = ensureConfig(config, step);
-        await runDnsRecordsVerification(resolvedConfig);
-        state = {
-          ...state,
-          currentStep: getNextWizardStep(step),
-        };
-        break;
-      }
-      case "oauth": {
-        const resolvedConfig = ensureConfig(config, step);
-        await showOauthInstructions(resolvedConfig);
-        state = {
-          ...state,
-          currentStep: getNextWizardStep(step),
-        };
-        break;
-      }
-      case "start-stack": {
-        const resolvedConfig = ensureConfig(config, step);
-        await startStack(resolvedConfig);
-        state = {
-          ...state,
-          currentStep: getNextWizardStep(step),
-        };
-        break;
-      }
-      case "verify-http": {
-        const resolvedConfig = ensureConfig(config, step);
-        await runHttpVerification(resolvedConfig);
-        state = {
-          ...state,
-          currentStep: getNextWizardStep(step),
-        };
-        break;
-      }
-      case "verify-dns-service": {
-        const resolvedConfig = ensureConfig(config, step);
-        await runDnsServiceVerification(resolvedConfig);
-        state = {
-          ...state,
-          currentStep: getNextWizardStep(step),
-        };
-        break;
-      }
+    if (step === "preflight") {
+      state.detectedServerIp = await runPreflight(state);
+    } else if (step === "collect-config") {
+      config = await collectConfig(config, state);
+      state.serverIp = config.serverIp;
+    } else {
+      await configuredSteps[step](ensureConfig(config, step));
     }
   }
 

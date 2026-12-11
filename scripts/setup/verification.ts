@@ -18,13 +18,9 @@ const resolveWithFallback = async <T>(
   }
 };
 
-const resolveARecords = async (
-  hostname: string,
-  servers?: string[],
-): Promise<string[]> => {
-  const result = await resolveWithFallback(
-    (resolver) => resolver.resolve4(hostname),
-    servers,
+const resolveARecords = async (hostname: string): Promise<string[]> => {
+  const result = await resolveWithFallback((resolver) =>
+    resolver.resolve4(hostname),
   );
   return result ?? [];
 };
@@ -98,64 +94,22 @@ export const buildDnsRecordsResult = (params: {
   ns2Records: string[];
   delegatedNameservers: string[];
 }): VerificationResult => {
-  const mainDns = buildMainDnsRecordsResult({
-    config: params.config,
-    rootRecords: params.rootRecords,
-  });
-  const delegation = buildDnsDelegationResult({
-    config: params.config,
-    ns1Records: params.ns1Records,
-    ns2Records: params.ns2Records,
-    delegatedNameservers: params.delegatedNameservers,
-  });
-
-  return buildVerificationResult([...mainDns.items, ...delegation.items]);
-};
-
-const buildMainDnsRecordsResult = (params: {
-  config: SetupConfig;
-  rootRecords: string[];
-}): VerificationResult => {
-  const { config, rootRecords } = params;
-
-  return buildVerificationResult([
-    {
-      label: `${config.domain} resolves to the server IP`,
-      ok: rootRecords.includes(config.serverIp),
-      details:
-        rootRecords.length === 0
-          ? "No A record is visible yet."
-          : `Resolved to: ${rootRecords.join(", ")}`,
-    },
-  ]);
-};
-
-const buildDnsDelegationResult = (params: {
-  config: SetupConfig;
-  ns1Records: string[];
-  ns2Records: string[];
-  delegatedNameservers: string[];
-}): VerificationResult => {
-  const { config, ns1Records, ns2Records, delegatedNameservers } = params;
+  const { config, rootRecords, ns1Records, ns2Records, delegatedNameservers } =
+    params;
   const expectedNameservers = config.dnsNameservers.map(normalizeDnsName);
+  const addressCheck = (host: string, records: string[]): CheckResult => ({
+    label: `${host} resolves to the server IP`,
+    ok: records.includes(config.serverIp),
+    details:
+      records.length === 0
+        ? "No A record is visible yet."
+        : `Resolved to: ${records.join(", ")}`,
+  });
 
   return buildVerificationResult([
-    {
-      label: `${expectedNameservers[0]} resolves to the server IP`,
-      ok: ns1Records.includes(config.serverIp),
-      details:
-        ns1Records.length === 0
-          ? "No A record is visible yet."
-          : `Resolved to: ${ns1Records.join(", ")}`,
-    },
-    {
-      label: `${expectedNameservers[1]} resolves to the server IP`,
-      ok: ns2Records.includes(config.serverIp),
-      details:
-        ns2Records.length === 0
-          ? "No A record is visible yet."
-          : `Resolved to: ${ns2Records.join(", ")}`,
-    },
+    addressCheck(config.domain, rootRecords),
+    addressCheck(expectedNameservers[0] ?? "ns1", ns1Records),
+    addressCheck(expectedNameservers[1] ?? "ns2", ns2Records),
     {
       label: `${config.instancesDomain} delegates to the configured nameservers`,
       ok: expectedNameservers.every((nameserver) =>

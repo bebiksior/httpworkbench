@@ -1,14 +1,17 @@
 import type { AuthMode } from "shared";
 
-export type WizardStepId =
-  | "preflight"
-  | "collect-config"
-  | "verify-dns-records"
-  | "oauth"
-  | "start-stack"
-  | "verify-http"
-  | "verify-dns-service"
-  | "done";
+export const stepOrder = [
+  "preflight",
+  "collect-config",
+  "verify-dns-records",
+  "oauth",
+  "start-stack",
+  "verify-http",
+  "verify-dns-service",
+  "done",
+] as const;
+
+export type WizardStepId = (typeof stepOrder)[number];
 
 export type SetupConfig = {
   domain: string;

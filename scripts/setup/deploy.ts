@@ -29,7 +29,6 @@ const runVerificationStep = async (params: {
   title: string;
   instructions: string;
   verify: () => Promise<VerificationResult>;
-  continueLabel?: string;
 }): Promise<void> => {
   note(params.instructions, params.title);
 
@@ -44,7 +43,7 @@ const runVerificationStep = async (params: {
         },
         {
           value: "skip",
-          label: params.continueLabel ?? "Skip this check",
+          label: "Skip this check",
           hint: "Continue for now",
         },
       ],

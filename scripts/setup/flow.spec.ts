@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 
 vi.mock("./commands", () => ({
@@ -9,9 +12,10 @@ import {
   ensureConfig,
   getAdminAccountCommand,
   getComposeCommand,
-  getNextWizardStep,
+  getRemainingWizardSteps,
   shouldRestartAtCollectConfig,
 } from "./flow";
+import { loadState, saveState } from "./state";
 import type { SetupConfig, SetupState } from "./types";
 
 const baseConfig: SetupConfig = {
@@ -62,11 +66,46 @@ describe("setup flow helpers", () => {
     ).toBe(true);
   });
 
-  test("computes the next wizard step for the mandatory interaction flow", () => {
-    expect(getNextWizardStep("collect-config")).toBe("verify-dns-records");
-    expect(getNextWizardStep("verify-dns-records")).toBe("oauth");
-    expect(getNextWizardStep("oauth")).toBe("start-stack");
-    expect(getNextWizardStep("verify-http")).toBe("verify-dns-service");
+  test("ignores obsolete checkpoints instead of treating them as completed setup", ({
+    onTestFinished,
+  }) => {
+    const dir = mkdtempSync(join(tmpdir(), "httpworkbench-setup-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const saved: SetupState = { version: 1, currentStep: "verify-http" };
+    saveState(dir, saved);
+    expect(loadState(dir)).toEqual(saved);
+    writeFileSync(
+      join(dir, ".httpworkbench", "setup-state.json"),
+      JSON.stringify({ ...saved, currentStep: "verify-main-dns" }),
+    );
+    expect(loadState(dir)).toBeUndefined();
+  });
+
+  test("resumes at the interrupted step without rerunning the stack start", () => {
+    expect(getRemainingWizardSteps("verify-http")).toEqual([
+      "verify-http",
+      "verify-dns-service",
+    ]);
+    expect(getRemainingWizardSteps("done")).toEqual([]);
+  });
+
+  test("recollects incomplete config on resume without skipping preflight", () => {
+    const config = { ...baseConfig, jwtSecret: undefined };
+    expect(
+      shouldRestartAtCollectConfig(
+        { version: 1, currentStep: "preflight" },
+        config,
+      ),
+    ).toBe(false);
+    expect(
+      shouldRestartAtCollectConfig(
+        { version: 1, currentStep: "verify-http" },
+        config,
+      ),
+    ).toBe(true);
+    expect(() => ensureConfig(config, "verify-http")).toThrow(
+      "Missing saved configuration",
+    );
   });
 
   test("always uses the DNS compose override and updated interaction checklist", () => {

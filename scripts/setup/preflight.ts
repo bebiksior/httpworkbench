@@ -55,9 +55,7 @@ export const buildPort53CheckResult = (
   };
 };
 
-export const runPreflight = async (
-  state: SetupState | undefined,
-): Promise<Pick<SetupState, "detectedServerIp">> => {
+export const runPreflight = async (state: SetupState) => {
   const progress = spinner();
   progress.start("Checking server prerequisites");
 
@@ -83,30 +81,29 @@ export const runPreflight = async (
   ]);
 
   const detectedServerIp =
-    state?.detectedServerIp ?? (await detectPublicServerIp());
-  const port53Usage = await detectPort53Usage();
-  const port53Check = buildPort53CheckResult(port53Usage);
+    state.detectedServerIp ?? (await detectPublicServerIp());
+  const checks = [
+    ...dependencies,
+    buildPort53CheckResult(await detectPort53Usage()),
+  ];
 
   progress.stop("Preflight checks complete");
 
   note(
     [
-      renderChecks([...dependencies, port53Check]),
+      renderChecks(checks),
       "",
       `Detected public IPv4: ${detectedServerIp ?? "not detected automatically"}`,
     ].join("\n"),
     "Preflight",
   );
 
-  const missingRequired = [...dependencies, port53Check].filter(
-    (item) => !item.ok,
-  );
-  if (missingRequired.length > 0) {
+  if (checks.some((item) => !item.ok)) {
     log.error(
       "Required prerequisites are missing. Install them and rerun the wizard.",
     );
     process.exit(1);
   }
 
-  return { detectedServerIp };
+  return detectedServerIp;
 };

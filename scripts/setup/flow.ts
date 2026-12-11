@@ -1,78 +1,27 @@
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getDockerComposeBaseCommand } from "./commands";
-import type { SetupConfig, SetupState, WizardStepId } from "./types";
+import {
+  stepOrder,
+  type SetupConfig,
+  type SetupState,
+  type WizardStepId,
+} from "./types";
 
 export const rootDir = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../..",
 );
 
-export const stepOrder: WizardStepId[] = [
-  "preflight",
-  "collect-config",
-  "verify-dns-records",
-  "oauth",
-  "start-stack",
-  "verify-http",
-  "verify-dns-service",
-  "done",
-];
-
 export const createInitialState = (): SetupState => {
   return {
     version: 1,
-    currentStep: "preflight",
+    currentStep: stepOrder[0],
   };
 };
 
-export const getStepIndex = (step: WizardStepId): number => {
-  return stepOrder.indexOf(step);
-};
-
-const isMissingConfigValue = (value: string | undefined): boolean => {
-  return value === undefined || value === "";
-};
-
-export const shouldRestartAtCollectConfig = (
-  state: SetupState,
-  config: Partial<SetupConfig>,
-): boolean => {
-  return (
-    getStepIndex(state.currentStep) > getStepIndex("collect-config") &&
-    (isMissingConfigValue(config.domain) ||
-      isMissingConfigValue(config.instancesDomain) ||
-      isMissingConfigValue(config.instancesAcmeChallengeDomain) ||
-      isMissingConfigValue(config.serverIp) ||
-      isMissingConfigValue(config.credentialsEncryptionKey) ||
-      config.dnsEnabled !== true ||
-      (config.authMode === "google" &&
-        (isMissingConfigValue(config.googleClientId) ||
-          isMissingConfigValue(config.googleClientSecret))) ||
-      isMissingConfigValue(config.cloudflareApiToken))
-  );
-};
-
-export const getNextWizardStep = (
-  step: Exclude<WizardStepId, "done">,
-): WizardStepId => {
-  switch (step) {
-    case "preflight":
-      return "collect-config";
-    case "collect-config":
-      return "verify-dns-records";
-    case "verify-dns-records":
-      return "oauth";
-    case "oauth":
-      return "start-stack";
-    case "start-stack":
-      return "verify-http";
-    case "verify-http":
-      return "verify-dns-service";
-    case "verify-dns-service":
-      return "done";
-  }
-};
+export const getRemainingWizardSteps = (from: WizardStepId) =>
+  stepOrder.slice(stepOrder.indexOf(from)).filter((step) => step !== "done");
 
 const getComposeFilesCommand = (
   config: Pick<SetupConfig, "smtpEnabled">,
@@ -110,10 +59,7 @@ export const buildFinalChecklist = (config: SetupConfig): string[] => {
   ];
 };
 
-export const ensureConfig = (
-  config: Partial<SetupConfig>,
-  currentStep: WizardStepId,
-): SetupConfig => {
+const hasRequiredConfig = (config: Partial<SetupConfig>) => {
   const required = [
     config.domain,
     config.frontendUrl,
@@ -129,15 +75,26 @@ export const ensureConfig = (
     config.cloudflareApiToken,
   ];
 
-  const hasRequiredNameservers =
-    config.dnsNameservers !== undefined && config.dnsNameservers.length > 0;
+  return (
+    required.every((value) => value !== undefined && value !== "") &&
+    config.dnsEnabled === true &&
+    config.dnsPort !== undefined &&
+    (config.dnsNameservers?.length ?? 0) > 0
+  );
+};
 
-  if (
-    required.some((value) => value === undefined || value === "") ||
-    config.dnsEnabled !== true ||
-    config.dnsPort === undefined ||
-    !hasRequiredNameservers
-  ) {
+export const shouldRestartAtCollectConfig = (
+  state: SetupState,
+  config: Partial<SetupConfig>,
+) =>
+  stepOrder.indexOf(state.currentStep) > stepOrder.indexOf("collect-config") &&
+  !hasRequiredConfig(config);
+
+export const ensureConfig = (
+  config: Partial<SetupConfig>,
+  currentStep: WizardStepId,
+): SetupConfig => {
+  if (!hasRequiredConfig(config)) {
     throw new Error(
       `Missing saved configuration before ${currentStep}. Please rerun the collect-config step.`,
     );
