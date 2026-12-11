@@ -50,8 +50,8 @@ export const useUnsavedChanges = (options: {
     },
   });
 
-  onBeforeRouteLeave((to, _from, next) => leaveGuard(to, next));
-  onBeforeRouteUpdate((to, from, next) =>
-    to.params.id === from.params.id ? next() : leaveGuard(to, next),
+  onBeforeRouteLeave(leaveGuard);
+  onBeforeRouteUpdate(
+    (to, from) => to.params.id === from.params.id || leaveGuard(to),
   );
 };

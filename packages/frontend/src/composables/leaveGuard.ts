@@ -13,16 +13,15 @@ export const createLeaveGuard = ({
   confirmLeave,
   navigate,
 }: LeaveGuardOptions) => {
-  return (to: { fullPath: string }, next: (allow?: false) => void) => {
+  return (to: { fullPath: string }) => {
     if (!isDirty()) {
-      next();
-      return;
+      return true;
     }
 
-    next(false);
     confirmLeave(() => {
       markClean();
       navigate(to.fullPath);
     });
+    return false;
   };
 };

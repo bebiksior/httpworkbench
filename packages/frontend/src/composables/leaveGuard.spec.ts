@@ -3,7 +3,6 @@ import { createLeaveGuard } from "./leaveGuard";
 
 describe("createLeaveGuard", () => {
   const setup = (dirty: boolean) => {
-    const next = vi.fn();
     const markClean = vi.fn();
     const navigate = vi.fn();
     const confirmLeave = vi.fn();
@@ -13,32 +12,28 @@ describe("createLeaveGuard", () => {
       confirmLeave,
       navigate,
     });
-    return { guard, next, markClean, navigate, confirmLeave };
+    return { guard, markClean, navigate, confirmLeave };
   };
 
   test("allows leaving without unsaved changes", () => {
-    const { guard, next, confirmLeave } = setup(false);
+    const { guard, confirmLeave } = setup(false);
 
-    guard({ fullPath: "/instances/abc123" }, next);
-
-    expect(next).toHaveBeenCalledWith();
+    expect(guard({ fullPath: "/instances/abc123" })).toBe(true);
     expect(confirmLeave).not.toHaveBeenCalled();
   });
 
   test("blocks and asks for confirmation with unsaved changes", () => {
-    const { guard, next, navigate, confirmLeave } = setup(true);
+    const { guard, navigate, confirmLeave } = setup(true);
 
-    guard({ fullPath: "/instances/abc123" }, next);
-
-    expect(next).toHaveBeenCalledWith(false);
+    expect(guard({ fullPath: "/instances/abc123" })).toBe(false);
     expect(confirmLeave).toHaveBeenCalledTimes(1);
     expect(navigate).not.toHaveBeenCalled();
   });
 
   test("navigates to the blocked target once confirmed", () => {
-    const { guard, next, markClean, navigate, confirmLeave } = setup(true);
+    const { guard, markClean, navigate, confirmLeave } = setup(true);
 
-    guard({ fullPath: "/instances/abc123" }, next);
+    guard({ fullPath: "/instances/abc123" });
     confirmLeave.mock.calls[0]?.[0]();
 
     expect(markClean).toHaveBeenCalledTimes(1);
@@ -49,9 +44,9 @@ describe("createLeaveGuard", () => {
   });
 
   test("stays on the page when confirmation is dismissed", () => {
-    const { guard, next, markClean, navigate } = setup(true);
+    const { guard, markClean, navigate } = setup(true);
 
-    guard({ fullPath: "/instances/abc123" }, next);
+    guard({ fullPath: "/instances/abc123" });
 
     expect(markClean).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
