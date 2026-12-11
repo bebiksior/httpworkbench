@@ -7,14 +7,13 @@ import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 import { computed, onBeforeUnmount, onMounted, ref, toRefs, watch } from "vue";
 import { useThemeStore } from "@/stores/theme";
-import { getEditorLanguageExtension, type EditorSyntax } from "./language";
+import { editorLanguages, type EditorSyntax } from "./language";
 import { httpHintExtensions } from "./extensions/hints";
 import { disableGrammarlyExtension } from "./extensions/disableGrammarly";
 import { readonlyEditorExtensions } from "./extensions/readonly";
 import { createSaveKeymap } from "./extensions/saveKeymap";
 import { oneLight } from "./extensions/lightTheme";
 import { replaceDocument } from "./replaceDocument";
-import { sizingTheme } from "./sizingTheme";
 import TextPreview from "./TextPreview.vue";
 
 const themeStore = useThemeStore();
@@ -24,9 +23,8 @@ const props = defineProps<{
   readonly?: boolean;
   autoHeight?: boolean;
   maxHeight?: string;
-  height?: string;
   isDirty?: boolean;
-  syntax?: EditorSyntax;
+  syntax: EditorSyntax;
   ariaLabel?: string;
   flush?: boolean;
   deferred?: boolean;
@@ -37,17 +35,8 @@ const emit = defineEmits<{
   (e: "save"): void;
 }>();
 
-const {
-  modelValue,
-  readonly,
-  autoHeight,
-  maxHeight,
-  height,
-  isDirty,
-  syntax,
-  ariaLabel,
-  deferred,
-} = toRefs(props);
+const { modelValue, readonly, isDirty, syntax, ariaLabel, deferred } =
+  toRefs(props);
 
 const saveKeymap = createSaveKeymap({
   onSave: () => emit("save"),
@@ -56,13 +45,8 @@ const saveKeymap = createSaveKeymap({
 
 const extensions = computed(() => {
   const exts: Extension[] = [
-    getEditorLanguageExtension(syntax.value),
+    editorLanguages[syntax.value],
     themeStore.mode === "dark" ? oneDark : oneLight,
-    sizingTheme({
-      autoHeight: autoHeight.value ?? false,
-      maxHeight: maxHeight.value,
-      height: height.value,
-    }),
   ];
   if (ariaLabel.value !== undefined) {
     exts.push(
@@ -147,8 +131,9 @@ watch(modelValue, (value) => {
 <template>
   <div
     class="http-editor overflow-hidden"
+    :style="{ '--editor-max-height': maxHeight }"
     :class="[
-      { 'h-full': !autoHeight && height === undefined },
+      { 'h-full': !autoHeight },
       flush
         ? ''
         : 'rounded-md border border-surface-200 transition-colors focus-within:border-surface-400 dark:border-surface-700 dark:focus-within:border-surface-500',
@@ -165,10 +150,16 @@ watch(modelValue, (value) => {
 </template>
 
 <style>
+.http-editor .cm-editor {
+  min-height: 50px;
+  max-height: var(--editor-max-height, none);
+}
 .http-editor.h-full .cm-editor {
   height: 100%;
+  min-height: 200px;
 }
 .http-editor .cm-scroller {
+  overflow: auto;
   font-family: "Menlo", "Monaco", "Courier New", monospace;
 }
 .http-editor .cm-scroller::-webkit-scrollbar,
@@ -199,18 +190,15 @@ watch(modelValue, (value) => {
 .http-editor .cm-content .cm-response-body-json.tok-string {
   color: rgb(152, 195, 121);
 }
-.http-editor .cm-content .cm-response-body-html.tok-attributeName,
 .http-editor .cm-content .cm-response-body-html.tok-propertyName,
 .http-editor .cm-content .cm-response-body-html.tok-labelName,
 .http-editor .cm-content .cm-response-body-json.tok-propertyName {
   color: rgb(224, 108, 117);
 }
-.http-editor .cm-content .cm-response-body-html.tok-typeName,
-.http-editor .cm-content .cm-response-body-html.tok-name {
+.http-editor .cm-content .cm-response-body-html.tok-typeName {
   color: rgb(229, 192, 123);
 }
 .http-editor .cm-content .cm-response-body-html.tok-punctuation,
-.http-editor .cm-content .cm-response-body-html.tok-angleBracket,
 .http-editor .cm-content .cm-response-body-json.tok-punctuation {
   color: rgb(171, 178, 191);
 }
@@ -220,14 +208,11 @@ watch(modelValue, (value) => {
 .http-editor .cm-content .cm-response-body-html.tok-comment {
   color: rgb(171, 178, 191);
 }
-.http-editor .cm-content .cm-response-body-json.tok-number,
-.http-editor .cm-content .cm-response-body-json.tok-integer,
-.http-editor .cm-content .cm-response-body-json.tok-float {
+.http-editor .cm-content .cm-response-body-json.tok-number {
   color: rgb(229, 192, 123);
 }
 .http-editor .cm-content .cm-response-body-json.tok-bool,
-.http-editor .cm-content .cm-response-body-json.tok-null,
-.http-editor .cm-content .cm-response-body-json.tok-atom {
+.http-editor .cm-content .cm-response-body-json.tok-keyword {
   color: rgb(86, 182, 194);
 }
 </style>

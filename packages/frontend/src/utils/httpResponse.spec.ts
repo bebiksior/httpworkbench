@@ -1,10 +1,9 @@
 import { describe, expect, test } from "vitest";
 import {
-  detectResponseBodySyntax,
+  getResponseBodySyntaxSource,
   detectContentTypeFromFileName,
   extractHttpBody,
   formatStaticHttpResponse,
-  getHttpHeaderValue,
   normalizeLineEndings,
   splitHttpResponse,
 } from "./httpResponse";
@@ -77,21 +76,16 @@ describe("splitting raw HTTP responses", () => {
   });
 });
 
-describe("getHttpHeaderValue", () => {
-  test("reads headers case-insensitively from a raw response", () => {
-    const raw = [
-      "HTTP/1.1 200 OK",
-      "Content-Type: application/json",
-      "",
-      '{"ok":true}',
-    ].join("\r\n");
-
-    expect(getHttpHeaderValue(raw, "content-type")).toBe("application/json");
-    expect(getHttpHeaderValue(raw, "Content-Type")).toBe("application/json");
+describe("getResponseBodySyntaxSource", () => {
+  test("finds the body offset and honors mixed-case headers before sniffing", () => {
+    const header = "HTTP/1.1 200 OK\r\ncOntent-TYpe: application/json\r\n\r\n";
+    const body = "<div>Hello</div>";
+    expect(getResponseBodySyntaxSource(header + body)).toEqual({
+      syntax: "json",
+      body,
+      bodyStart: header.length,
+    });
   });
-});
-
-describe("detectResponseBodySyntax", () => {
   test.each([
     ["application/json", "json"],
     ["application/problem+json", "json"],
@@ -106,7 +100,7 @@ describe("detectResponseBodySyntax", () => {
       "hello",
     ].join("\r\n");
 
-    expect(detectResponseBodySyntax(raw)).toBe(syntax);
+    expect(getResponseBodySyntaxSource(raw)?.syntax).toBe(syntax);
   });
 
   test.each([
@@ -115,7 +109,7 @@ describe("detectResponseBodySyntax", () => {
   ])("sniffs %s when Content-Type is missing", (body, syntax) => {
     const raw = ["HTTP/1.1 200 OK", "X-Test: true", "", body].join("\r\n");
 
-    expect(detectResponseBodySyntax(raw)).toBe(syntax);
+    expect(getResponseBodySyntaxSource(raw)?.syntax).toBe(syntax);
   });
 
   test("returns undefined for unrecognized content types and bodies", () => {
@@ -126,7 +120,7 @@ describe("detectResponseBodySyntax", () => {
       "hello world",
     ].join("\r\n");
 
-    expect(detectResponseBodySyntax(raw)).toBeUndefined();
+    expect(getResponseBodySyntaxSource(raw)?.syntax).toBeUndefined();
   });
 });
 

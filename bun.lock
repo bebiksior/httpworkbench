@@ -57,7 +57,6 @@
       "name": "frontend",
       "version": "0.0.0",
       "dependencies": {
-        "@codemirror/autocomplete": "^6.20.1",
         "@codemirror/commands": "^6.10.3",
         "@codemirror/lang-html": "^6.4.11",
         "@codemirror/lang-javascript": "^6.2.4",

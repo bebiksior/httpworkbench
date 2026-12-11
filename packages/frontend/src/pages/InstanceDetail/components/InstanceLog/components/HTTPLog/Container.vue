@@ -10,7 +10,7 @@ defineProps<{
 <template>
   <HttpEditor
     :model-value="log.raw"
-    syntax="request"
+    syntax="http"
     readonly
     deferred
     auto-height

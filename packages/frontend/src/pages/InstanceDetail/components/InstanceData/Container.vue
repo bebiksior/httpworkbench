@@ -208,7 +208,7 @@ const openWebhooksDialog = () => {
           :model-value="rawContent"
           :is-dirty="isDirty"
           :readonly="!canManageInstance"
-          syntax="response"
+          syntax="http"
           @update:modelValue="handleEditorChange"
           @save="handleSave"
         />

@@ -142,7 +142,7 @@ useUnsavedChanges({ isDirty, discard, save: handleSave });
               ? `Response for ${activeRoute.path}`
               : 'Default response'
           "
-          syntax="response"
+          syntax="http"
           flush
           @update:model-value="setContent"
           @save="handleSave"

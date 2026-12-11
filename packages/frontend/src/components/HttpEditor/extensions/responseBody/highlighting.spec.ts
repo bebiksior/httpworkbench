@@ -1,80 +1,59 @@
+import { EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+import { basicSetup } from "codemirror";
 import { describe, expect, test } from "vitest";
-import { getResponseBodyHighlightRanges } from "./highlighting";
+import { editorLanguages } from "../../language";
 
-describe("getResponseBodyHighlightRanges", () => {
-  test("returns no ranges when there is no header separator", () => {
-    const raw = "HTTP/1.1 200 OK\nContent-Type: application/json";
+const createState = (doc: string) =>
+  EditorState.create({ doc, extensions: [basicSetup, editorLanguages.http] });
 
-    expect(getResponseBodyHighlightRanges(raw)).toEqual([]);
-  });
+const tokens = (state: EditorState) => {
+  const result: { text: string; classes: string }[] = [];
+  for (const marks of state.facet(EditorView.decorations)) {
+    if (typeof marks === "function") continue;
+    marks.between(0, state.doc.length, (from, to, mark) => {
+      result.push({ text: state.sliceDoc(from, to), classes: mark.spec.class });
+    });
+  }
+  return result;
+};
 
-  test("highlights JSON bodies when Content-Type is JSON", () => {
-    const raw = [
-      "HTTP/1.1 200 OK",
-      "Content-Type: application/json",
-      "",
-      '{"ok":true}',
-    ].join("\r\n");
-
-    const ranges = getResponseBodyHighlightRanges(raw);
-    expect(ranges.length).toBeGreaterThan(0);
-    expect(
-      ranges.some((range) => range.classes.includes("tok-propertyName")),
-    ).toBe(true);
-  });
-
-  test("highlights body-only JSON", () => {
-    const ranges = getResponseBodyHighlightRanges('{"ok":true}');
-
-    expect(ranges.length).toBeGreaterThan(0);
-    expect(
-      ranges.some((range) => range.classes.includes("tok-propertyName")),
-    ).toBe(true);
-  });
-
-  test("highlights HTML bodies when Content-Type changes to HTML", () => {
-    const raw = [
-      "HTTP/1.1 200 OK",
-      "Content-Type: text/html",
-      "",
-      "<div>Hello</div>",
-    ].join("\r\n");
-
-    const ranges = getResponseBodyHighlightRanges(raw);
-    expect(ranges.length).toBeGreaterThan(0);
-    expect(ranges.some((range) => range.classes.includes("tok-typeName"))).toBe(
-      true,
+describe("response body highlighting", () => {
+  test("updates the marked text and offsets when the content type changes", () => {
+    const json = createState(
+      'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{"ok":true}',
     );
+    expect(tokens(json)).toContainEqual({
+      text: '"ok"',
+      classes: expect.stringContaining("tok-propertyName"),
+    });
+
+    const html = json.update({
+      changes: {
+        from: 0,
+        to: json.doc.length,
+        insert:
+          "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<div>Hello</div>",
+      },
+    }).state;
+    expect(tokens(html)).toContainEqual({
+      text: "div",
+      classes: expect.stringContaining("tok-typeName"),
+    });
+    const headers = html.update({
+      changes: { from: html.doc.line(2).to, to: html.doc.length },
+    }).state;
+    expect(tokens(headers)).toEqual([]);
   });
 
-  test("highlights body-only HTML", () => {
-    const ranges = getResponseBodyHighlightRanges("<div>Hello</div>");
-
-    expect(ranges.length).toBeGreaterThan(0);
-    expect(ranges.some((range) => range.classes.includes("tok-typeName"))).toBe(
-      true,
-    );
-  });
-
-  test("keeps highlighting malformed JSON when the header declares JSON", () => {
-    const raw = [
-      "HTTP/1.1 200 OK",
-      "Content-Type: application/json",
-      "",
-      '{"ok": }',
-    ].join("\r\n");
-
-    expect(getResponseBodyHighlightRanges(raw).length).toBeGreaterThan(0);
-  });
-
-  test("keeps highlighting malformed HTML when the header declares HTML", () => {
-    const raw = [
-      "HTTP/1.1 200 OK",
-      "Content-Type: text/html",
-      "",
-      "<div><span>Hello",
-    ].join("\r\n");
-
-    expect(getResponseBodyHighlightRanges(raw).length).toBeGreaterThan(0);
+  test.each([
+    ['{"ok":true}', "tok-propertyName"],
+    ["<div>Hello</div>", "tok-typeName"],
+    ['Content-Type: application/json\r\n\r\n{"ok": }', "tok-propertyName"],
+    ["Content-Type: text/html\r\n\r\n<div><span>Hello", "tok-typeName"],
+  ])("highlights body-only or incomplete content in %s", (raw, token) => {
+    expect(
+      tokens(createState(raw)).some(({ classes }) => classes.includes(token)),
+    ).toBe(true);
   });
 });

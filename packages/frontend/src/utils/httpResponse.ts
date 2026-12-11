@@ -26,7 +26,7 @@ const HTTP_HEADER_SEPARATOR = /\r?\n\r?\n/;
 const HTTP_LINE_BREAK = /\r?\n/;
 const HTML_BODY_PREFIX = /^<(!doctype html\b|html\b|[a-z][\w:-]*\b)/i;
 
-export type ResponseBodySyntax = "html" | "json";
+type ResponseBodySyntax = "html" | "json";
 
 type HttpResponseSections = {
   headerBlock: string;
@@ -74,18 +74,7 @@ export const splitHttpResponse = (
   };
 };
 
-export const getHttpHeaderValue = (
-  rawOrHeaderBlock: string | undefined,
-  headerName: string,
-): string | undefined => {
-  if (rawOrHeaderBlock === undefined || rawOrHeaderBlock === "") {
-    return undefined;
-  }
-
-  const normalizedHeaderName = headerName.toLowerCase();
-  const headerBlock =
-    splitHttpResponse(rawOrHeaderBlock)?.headerBlock ?? rawOrHeaderBlock;
-
+const getContentType = (headerBlock: string) => {
   for (const line of headerBlock.split(HTTP_LINE_BREAK)) {
     const separatorIndex = line.indexOf(":");
     if (separatorIndex === -1) {
@@ -96,7 +85,7 @@ export const getHttpHeaderValue = (
       .slice(0, separatorIndex)
       .trim()
       .toLowerCase();
-    if (currentHeaderName !== normalizedHeaderName) {
+    if (currentHeaderName !== "content-type") {
       continue;
     }
 
@@ -129,18 +118,10 @@ const getResponseBodySyntaxFromContentType = (
   return undefined;
 };
 
-export const sniffResponseBodySyntax = (
-  body: string | undefined,
+const sniffResponseBodySyntax = (
+  body: string,
 ): ResponseBodySyntax | undefined => {
-  if (body === undefined || body === "") {
-    return undefined;
-  }
-
   const trimmed = body.trim();
-  if (trimmed === "") {
-    return undefined;
-  }
-
   if (
     (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
     (trimmed.startsWith("[") && trimmed.endsWith("]"))
@@ -149,7 +130,7 @@ export const sniffResponseBodySyntax = (
       JSON.parse(trimmed);
       return "json";
     } catch {
-      // Fall through to HTML sniffing when the payload only looks JSON-like.
+      return undefined;
     }
   }
 
@@ -160,29 +141,22 @@ export const sniffResponseBodySyntax = (
   return undefined;
 };
 
-export const detectResponseBodySyntax = (
-  raw: string | undefined,
-): ResponseBodySyntax | undefined => {
+export const getResponseBodySyntaxSource = (raw: string) => {
   const sections = splitHttpResponse(raw);
-  if (sections === undefined) {
+  const body = sections?.body ?? raw;
+  if (body === "") {
     return undefined;
   }
-
-  const syntaxFromHeader = getResponseBodySyntaxFromContentType(
-    getHttpHeaderValue(sections.headerBlock, "content-type"),
-  );
-  if (syntaxFromHeader !== undefined) {
-    return syntaxFromHeader;
+  const contentType =
+    sections === undefined ? undefined : getContentType(sections.headerBlock);
+  const syntax =
+    getResponseBodySyntaxFromContentType(contentType) ??
+    sniffResponseBodySyntax(body);
+  if (syntax === undefined) {
+    return undefined;
   }
-
-  return sniffResponseBodySyntax(sections.body);
+  return { syntax, body, bodyStart: sections?.bodyStart ?? 0 };
 };
 
-export const extractHttpBody = (raw: string | undefined): string => {
-  const sections = splitHttpResponse(raw);
-  if (sections === undefined) {
-    return raw ?? "";
-  }
-
-  return sections.body;
-};
+export const extractHttpBody = (raw: string | undefined) =>
+  splitHttpResponse(raw)?.body ?? raw ?? "";

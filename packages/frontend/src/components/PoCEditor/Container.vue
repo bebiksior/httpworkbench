@@ -52,12 +52,11 @@ const handleChange = (value: string) => {
   </div>
 </template>
 
-<style>
-/* Ensure CodeMirror takes full height */
-.cm-editor {
+<style scoped>
+:deep(.cm-editor) {
   height: 100%;
 }
-.cm-scroller {
+:deep(.cm-scroller) {
   overflow: auto;
 }
 </style>

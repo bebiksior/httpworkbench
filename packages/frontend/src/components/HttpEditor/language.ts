@@ -1,11 +1,7 @@
-import type { Extension } from "@codemirror/state";
 import { StreamLanguage } from "@codemirror/language";
 import { http } from "@codemirror/legacy-modes/mode/http";
 import { simpleMode } from "@codemirror/legacy-modes/mode/simple-mode";
-import { responseBodyJsonHelpers } from "./extensions/responseBody/jsonHelpers";
 import { responseBodyHighlighting } from "./extensions/responseBody/highlighting";
-
-export type EditorSyntax = "dns" | "http" | "request" | "response" | "smtp";
 
 const dns = simpleMode({
   start: [
@@ -41,20 +37,10 @@ const smtp = simpleMode({
   ],
 });
 
-const editorLanguageExtensions: Record<EditorSyntax, Extension> = {
+export const editorLanguages = {
   dns: StreamLanguage.define(dns),
   smtp: StreamLanguage.define(smtp),
-  http: StreamLanguage.define(http),
-  request: [StreamLanguage.define(http), responseBodyHighlighting()],
-  response: [
-    StreamLanguage.define(http),
-    responseBodyHighlighting(),
-    responseBodyJsonHelpers(),
-  ],
+  http: [StreamLanguage.define(http), responseBodyHighlighting],
 };
 
-export const getEditorLanguageExtension = (
-  syntax: EditorSyntax = "http",
-): Extension => {
-  return editorLanguageExtensions[syntax];
-};
+export type EditorSyntax = keyof typeof editorLanguages;
