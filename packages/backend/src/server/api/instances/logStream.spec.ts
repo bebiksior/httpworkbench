@@ -7,19 +7,13 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { Elysia, type AnyElysia } from "elysia";
 import type { Instance } from "shared";
 import {
-  addInstance,
-  addUser,
-  closeDb,
-  deleteInstance,
-  getDb,
-  initDb,
-} from "../../../storage";
+  createTestDatabase,
+  removeTestDatabase,
+} from "../../../test/testDatabase";
+import { addInstance, addUser, deleteInstance, getDb } from "../../../storage";
 import { instances } from "../../../storage/schema";
 
 process.env.JWT_SECRET = "instance-log-stream-test-secret";
@@ -116,11 +110,7 @@ const streamOnce = (
 
 describe("instance log stream access", () => {
   beforeEach(() => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-log-stream-"));
-    const result = initDb({ dataDir, reset: true });
-    if (result.kind === "error") {
-      throw result.error;
-    }
+    dataDir = createTestDatabase("log-stream");
     addUser({ id: ownerId, googleId: "google-1", createdAt: 1 });
     server = new Elysia().use(instanceLogStreamRoutes).listen(0);
   });
@@ -132,8 +122,7 @@ describe("instance log stream access", () => {
     spies = [];
     server?.stop(true);
     server = undefined;
-    closeDb();
-    rmSync(dataDir, { recursive: true, force: true });
+    removeTestDatabase(dataDir);
   });
 
   test("streams logs to a viewer whose access holds", async () => {

@@ -1,5 +1,9 @@
 import { mockFetch } from "../../test/mockFetch";
 import {
+  createTestDatabase,
+  removeTestDatabase,
+} from "../../test/testDatabase";
+import {
   afterAll,
   afterEach,
   beforeAll,
@@ -13,9 +17,6 @@ import {
   Client,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { Elysia } from "elysia";
 import type { ApiKeyScope } from "shared";
@@ -109,7 +110,7 @@ const addSms = (account: FakeAccount, rentalId: string, text: string) => {
 };
 
 const [
-  { addUser, closeDb, getDb, initDb },
+  { addUser, getDb },
   { issueAuthToken },
   { createApiKeyForUser },
   { phonesRoutes },
@@ -206,8 +207,7 @@ describe("phones", () => {
   });
 
   beforeEach(() => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-phones-"));
-    initDb({ dataDir, reset: true });
+    dataDir = createTestDatabase("phones");
     addUser({ id: "alice", googleId: "google-a", createdAt: 1 });
     addUser({ id: "bob", googleId: "google-b", createdAt: 1 });
     accounts.clear();
@@ -226,8 +226,7 @@ describe("phones", () => {
   });
 
   afterEach(() => {
-    closeDb();
-    rmSync(dataDir, { recursive: true, force: true });
+    removeTestDatabase(dataDir);
   });
 
   test("stores credentials encrypted and only returns them masked", async () => {

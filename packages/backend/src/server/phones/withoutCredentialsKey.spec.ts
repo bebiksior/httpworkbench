@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import {
+  createTestDatabase,
+  removeTestDatabase,
+} from "../../test/testDatabase";
 
 process.env.JWT_SECRET = "phones-test-secret";
 delete process.env.CREDENTIALS_ENCRYPTION_KEY;
@@ -11,7 +12,7 @@ const legacyAliceCiphertext =
   "v1.TV9sLj7X8yH7oh9s.QJwRQW8ON4ylZCXR_fXMw2So0jmslmxZYHvOnFqzQ-rxAFRl86k8hJqffcaCMiaylTTTuJffF6cD2f6FFjbeGz4Xd1Ed3JCSy_I";
 
 const [
-  { addUser, closeDb, getDb, initDb },
+  { addUser, getDb },
   {
     listPhoneProviderConfigs,
     resealPhoneProviderCredentials,
@@ -23,14 +24,12 @@ describe("phone providers without CREDENTIALS_ENCRYPTION_KEY", () => {
   let dataDir = "";
 
   beforeEach(() => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-phones-nokey-"));
-    initDb({ dataDir, reset: true });
+    dataDir = createTestDatabase("phones-nokey");
     addUser({ id: "alice", googleId: "google-a", createdAt: 1 });
   });
 
   afterEach(() => {
-    closeDb();
-    rmSync(dataDir, { recursive: true, force: true });
+    removeTestDatabase(dataDir);
   });
 
   test("refuses to store new credentials", async () => {

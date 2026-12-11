@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { closeDb, initDb } from "../../storage";
+import {
+  createTestDatabase,
+  removeTestDatabase,
+} from "../../test/testDatabase";
 
 process.env.JWT_SECRET = "guest-access-test-secret";
 
@@ -19,16 +19,11 @@ let dataDir = "";
 
 describe("guest management access", () => {
   beforeEach(() => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-guest-access-"));
-    const result = initDb({ dataDir, reset: true });
-    if (result.kind === "error") {
-      throw result.error;
-    }
+    dataDir = createTestDatabase("guest-access");
   });
 
   afterEach(() => {
-    closeDb();
-    rmSync(dataDir, { recursive: true, force: true });
+    removeTestDatabase(dataDir);
   });
 
   test("authenticates only the generated token and parses safe transports", async () => {

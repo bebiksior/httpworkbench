@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { Elysia } from "elysia";
+import {
+  createTestDatabase,
+  removeTestDatabase,
+} from "../../../test/testDatabase";
 import { instancePolicies } from "../../../config";
-import { closeDb, getDb, initDb } from "../../../storage";
+import { getDb } from "../../../storage";
 import { logs } from "../../../storage/schema";
 
 process.env.JWT_SECRET = "guest-instance-routes-test-secret";
@@ -47,19 +48,14 @@ const createGuest = async (body = "created") => {
 
 describe("guest instance routes", () => {
   beforeEach(() => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-guest-route-"));
     clientId = crypto.randomUUID();
-    const result = initDb({ dataDir, reset: true });
-    if (result.kind === "error") {
-      throw result.error;
-    }
+    dataDir = createTestDatabase("guest-route");
     instancePolicies.allowGuest = true;
   });
 
   afterEach(() => {
     instancePolicies.allowGuest = originalAllowGuest;
-    closeDb();
-    rmSync(dataDir, { recursive: true, force: true });
+    removeTestDatabase(dataDir);
   });
 
   test("returns a management token and requires it for reads and updates", async () => {

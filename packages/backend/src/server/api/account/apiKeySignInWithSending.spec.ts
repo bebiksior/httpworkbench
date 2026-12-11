@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { Elysia } from "elysia";
 import { API_KEY_SCOPES } from "shared";
 import type { ApiKeyScope } from "shared";
-import { addUser, closeDb, initDb } from "../../../storage";
+import {
+  createTestDatabase,
+  removeTestDatabase,
+} from "../../../test/testDatabase";
+import { addUser } from "../../../storage";
 
 process.env.AUTH_MODE = "password";
 process.env.JWT_SECRET = "api-key-sign-in-sending-test-secret";
@@ -40,17 +41,12 @@ const withoutSend = API_KEY_SCOPES.filter(
 
 describe("API key sign-in with mail sending enabled", () => {
   beforeEach(() => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-sign-in-"));
-    const result = initDb({ dataDir, reset: true });
-    if (result.kind === "error") {
-      throw result.error;
-    }
+    dataDir = createTestDatabase("sign-in");
     addUser({ id: userId, googleId: "google-1", createdAt: 1 });
   });
 
   afterEach(() => {
-    closeDb();
-    rmSync(dataDir, { recursive: true, force: true });
+    removeTestDatabase(dataDir);
   });
 
   test("requires the send scope once sending is offered", async () => {

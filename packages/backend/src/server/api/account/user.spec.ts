@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { Elysia } from "elysia";
+import {
+  createTestDatabase,
+  removeTestDatabase,
+} from "../../../test/testDatabase";
 
 process.env.JWT_SECRET = "user-routes-test-secret";
 
-const { addUser, closeDb, getDb, getPendingNoticesForUser, initDb } =
+const { addUser, getDb, getPendingNoticesForUser } =
   await import("../../../storage");
 const { userNotices } = await import("../../../storage/schema");
 const { issueAuthToken } = await import("../../auth");
@@ -46,11 +47,7 @@ const pendingIds = (userId = "user-1") =>
 
 describe("user notice routes", () => {
   beforeEach(() => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-user-route-"));
-    const result = initDb({ dataDir, reset: true });
-    if (result.kind === "error") {
-      throw result.error;
-    }
+    dataDir = createTestDatabase("user-route");
     addUser({ id: "user-1", googleId: "google-1", createdAt: 1 });
     addUser({ id: "user-2", googleId: "google-2", createdAt: 1 });
     addNotice("n1");
@@ -59,8 +56,7 @@ describe("user notice routes", () => {
   });
 
   afterEach(() => {
-    closeDb();
-    rmSync(dataDir, { recursive: true, force: true });
+    removeTestDatabase(dataDir);
   });
 
   test("acknowledges only the shown notices so later ones stay pending", async () => {

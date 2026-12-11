@@ -7,23 +7,22 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import {
   GuestManagementTokenSchema,
   GUEST_MAX_ACTIVE_INSTANCES,
   GUEST_OWNER_ID,
 } from "shared";
+import {
+  createTestDatabase,
+  removeTestDatabase,
+} from "../../test/testDatabase";
 import { instancePolicies } from "../../config";
 import {
   addMailbox,
   addWebhook,
-  closeDb,
   deleteInstance,
   getDb,
   getInstanceById,
-  initDb,
 } from "../../storage";
 import { instances } from "../../storage/schema";
 
@@ -56,19 +55,14 @@ const addOwnedWebhook = (id: string, ownerId: string) =>
 
 describe("instance service", () => {
   beforeEach(() => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-service-"));
-    const result = initDb({ dataDir, reset: true });
-    if (result.kind === "error") {
-      throw result.error;
-    }
+    dataDir = createTestDatabase("service");
     instancePolicies.maxInstancesPerOwner = undefined;
   });
 
   afterEach(() => {
     instancePolicies.maxInstancesPerOwner = originalInstanceLimit;
     instancePolicies.defaultTtlMs = originalDefaultTtlMs;
-    closeDb();
-    rmSync(dataDir, { recursive: true, force: true });
+    removeTestDatabase(dataDir);
   });
 
   test.each([undefined, 14 * 24 * 60 * 60 * 1000])(

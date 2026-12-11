@@ -10,9 +10,10 @@ import {
   Client,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import {
+  createTestDatabase,
+  removeTestDatabase,
+} from "../../test/testDatabase";
 import type { RunningSmtpServer } from "../smtp";
 
 const smtpPort = 20_000 + Math.floor(Math.random() * 20_000);
@@ -24,14 +25,7 @@ process.env.SMTP_SENDING_ENABLED = "true";
 process.env.SMTP_PORT = String(smtpPort);
 
 const [
-  {
-    addMailMessage,
-    addUser,
-    closeDb,
-    getMailboxById,
-    hasActiveMailbox,
-    initDb,
-  },
+  { addMailMessage, addUser, getMailboxById, hasActiveMailbox },
   { createApiKeyForUser },
   { closeMcpHandler, handleMcpRequest },
   { createSmtpServer },
@@ -75,11 +69,11 @@ const connectClient = async (apiKey: string) => {
 };
 
 describe("MCP mailbox tools", () => {
-  const dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-mcp-mail-"));
+  let dataDir = "";
   let smtpServer: RunningSmtpServer;
 
   beforeAll(async () => {
-    initDb({ dataDir, reset: true });
+    dataDir = createTestDatabase("mcp-mail");
     addUser({ id: "owner-1", googleId: "google-1", createdAt: 1 });
     smtpServer = await createSmtpServer({
       deps: {
@@ -97,8 +91,7 @@ describe("MCP mailbox tools", () => {
   afterAll(async () => {
     await smtpServer.stop();
     await closeMcpHandler();
-    closeDb();
-    rmSync(dataDir, { recursive: true, force: true });
+    removeTestDatabase(dataDir);
   });
 
   let apiKey = "";

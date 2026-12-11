@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { Elysia } from "elysia";
 import type { ApiKeyScope } from "shared";
 import {
-  closeDb,
+  createTestDatabase,
+  removeTestDatabase,
+} from "../../../test/testDatabase";
+import {
   getLocalCredentialsByUsername,
-  initDb,
   setLocalPassword,
 } from "../../../storage";
 
@@ -39,17 +38,12 @@ const sessionCookie = (response: Response) =>
 
 describe("password sign-in", () => {
   beforeEach(() => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-oauth-"));
-    const result = initDb({ dataDir, reset: true });
-    if (result.kind === "error") {
-      throw result.error;
-    }
+    dataDir = createTestDatabase("oauth");
     setLocalPassword("admin", passwordHash);
   });
 
   afterEach(() => {
-    closeDb();
-    rmSync(dataDir, { recursive: true, force: true });
+    removeTestDatabase(dataDir);
   });
 
   test("issues a session cookie for valid credentials", async () => {

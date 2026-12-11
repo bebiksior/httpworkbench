@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { Elysia } from "elysia";
+import {
+  createTestDatabase,
+  removeTestDatabase,
+} from "../../test/testDatabase";
 
 process.env.JWT_SECRET = "conditional-list-test-secret";
 process.env.SMTP_ENABLED = "true";
 
-const { addInstance, addMailbox, addUser, closeDb, initDb } =
-  await import("../../storage");
+const { addInstance, addMailbox, addUser } = await import("../../storage");
 const { issueAuthToken } = await import("../auth");
 const { instancesRoutes } = await import("./instances/routes");
 const { mailboxesRoutes } = await import("./mailboxes/routes");
@@ -51,19 +51,14 @@ describe.each([
   { pathName: "/api/mailboxes", add: addOwnedMailbox },
 ])("conditional GET $pathName", ({ pathName, add }) => {
   beforeEach(() => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-conditional-"));
-    const result = initDb({ dataDir, reset: true });
-    if (result.kind === "error") {
-      throw result.error;
-    }
+    dataDir = createTestDatabase("conditional");
     addUser({ id: "owner-1", googleId: "google-1", createdAt: 1 });
     addUser({ id: "owner-2", googleId: "google-2", createdAt: 1 });
     add("first001");
   });
 
   afterEach(() => {
-    closeDb();
-    rmSync(dataDir, { recursive: true, force: true });
+    removeTestDatabase(dataDir);
   });
 
   test("makes browsers revalidate a private response", async () => {

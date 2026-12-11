@@ -1,10 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import type { AnyElysia } from "elysia";
 import { INSTANCE_RAW_LIMIT_BYTES } from "shared";
-import { addUser, closeDb, initDb } from "../storage";
+import { createTestDatabase, removeTestDatabase } from "../test/testDatabase";
+import { addUser } from "../storage";
 
 process.env.JWT_SECRET = "api-server-test-secret";
 process.env.GOOGLE_CLIENT_ID = "api-server-test-client";
@@ -19,19 +17,14 @@ let apiServer: AnyElysia | undefined;
 
 describe("API server transport limits", () => {
   beforeEach(() => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-api-server-"));
-    const result = initDb({ dataDir, reset: true });
-    if (result.kind === "error") {
-      throw result.error;
-    }
+    dataDir = createTestDatabase("api-server");
     addUser({ id: "owner-1", googleId: "google-1", createdAt: 1 });
   });
 
   afterEach(() => {
     apiServer?.stop(true);
     apiServer = undefined;
-    closeDb();
-    rmSync(dataDir, { recursive: true, force: true });
+    removeTestDatabase(dataDir);
   });
 
   test("accepts a maximally sized raw response after JSON escaping", async () => {

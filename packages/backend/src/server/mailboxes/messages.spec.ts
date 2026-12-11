@@ -1,16 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
 import { createConnection } from "node:net";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import {
+  createTestDatabase,
+  removeTestDatabase,
+} from "../../test/testDatabase";
 import {
   addMailbox,
   addUser,
-  closeDb,
   deleteMailbox,
   getMailMessage,
   hasActiveMailbox,
-  initDb,
   listMailMessages,
 } from "../../storage";
 import { createSmtpServer } from "../smtp/server";
@@ -83,11 +82,7 @@ const isSettled = async (promise: Promise<void>) =>
 
 describe("inbound mailbox delivery", () => {
   beforeEach(() => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-inbound-"));
-    const result = initDb({ dataDir, reset: true });
-    if (result.kind === "error") {
-      throw result.error;
-    }
+    dataDir = createTestDatabase("inbound");
     addUser({ id: "owner-1", googleId: "google-1", createdAt: 1 });
     for (const id of ["inbox-a", "inbox-b"]) {
       addMailbox({ id, ownerId: "owner-1", localPart: id, createdAt: 1 });
@@ -95,8 +90,7 @@ describe("inbound mailbox delivery", () => {
   });
 
   afterEach(() => {
-    closeDb();
-    rmSync(dataDir, { recursive: true, force: true });
+    removeTestDatabase(dataDir);
   });
 
   test("stores a message in no mailbox when one of them cannot take it", async () => {

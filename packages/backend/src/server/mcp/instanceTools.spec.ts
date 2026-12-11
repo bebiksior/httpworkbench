@@ -10,17 +10,16 @@ import {
   Client,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import {
+  createTestDatabase,
+  removeTestDatabase,
+} from "../../test/testDatabase";
 import {
   addInstance,
   addUser,
-  closeDb,
   getInstanceById,
   getDb,
   getInstanceSummariesByOwner,
-  initDb,
 } from "../../storage";
 import { userNotices } from "../../storage/schema";
 
@@ -77,11 +76,7 @@ describe("MCP instance tools", () => {
   let apiKey = "";
 
   beforeEach(() => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-mcp-tools-"));
-    const result = initDb({ dataDir, reset: true });
-    if (result.kind === "error") {
-      throw result.error;
-    }
+    dataDir = createTestDatabase("mcp-tools");
     addUser({ id: "owner-1", googleId: "google-1", createdAt: 1 });
     addInstance({
       id: "instance-1",
@@ -100,8 +95,7 @@ describe("MCP instance tools", () => {
   });
 
   afterEach(() => {
-    closeDb();
-    rmSync(dataDir, { recursive: true, force: true });
+    removeTestDatabase(dataDir);
   });
 
   afterAll(async () => {

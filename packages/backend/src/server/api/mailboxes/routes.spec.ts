@@ -1,20 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { Elysia } from "elysia";
+import {
+  createTestDatabase,
+  removeTestDatabase,
+} from "../../../test/testDatabase";
 
 process.env.JWT_SECRET = "mailbox-routes-test-secret";
 process.env.SMTP_ENABLED = "true";
 
-const {
-  addMailbox,
-  addMailMessage,
-  addUser,
-  closeDb,
-  hasActiveMailbox,
-  initDb,
-} = await import("../../../storage");
+const { addMailbox, addMailMessage, addUser, hasActiveMailbox } =
+  await import("../../../storage");
 
 const { issueAuthToken } = await import("../../auth");
 const { mailboxesRoutes } = await import("./routes");
@@ -51,11 +46,7 @@ const call = async (
 
 describe("mailbox routes", () => {
   beforeEach(() => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-mailbox-route-"));
-    const result = initDb({ dataDir, reset: true });
-    if (result.kind === "error") {
-      throw result.error;
-    }
+    dataDir = createTestDatabase("mailbox-route");
     addUser({ id: "owner-1", googleId: "google-1", createdAt: 1 });
     addUser({ id: "viewer-1", googleId: "google-2", createdAt: 1 });
     addMailbox({
@@ -68,8 +59,7 @@ describe("mailbox routes", () => {
   });
 
   afterEach(() => {
-    closeDb();
-    rmSync(dataDir, { recursive: true, force: true });
+    removeTestDatabase(dataDir);
   });
 
   test("creates mailboxes that expire", async () => {

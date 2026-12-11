@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { Elysia } from "elysia";
-import { addUser, closeDb, getDb, initDb } from "../../../storage";
+import {
+  createTestDatabase,
+  removeTestDatabase,
+} from "../../../test/testDatabase";
+import { addUser, getDb } from "../../../storage";
 
 process.env.JWT_SECRET = "api-key-routes-test-secret";
 
@@ -49,17 +50,12 @@ const insertLegacyKey = (id: string, scopesJson: string) => {
 
 describe("API key routes", () => {
   beforeEach(() => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-api-keys-"));
-    const result = initDb({ dataDir, reset: true });
-    if (result.kind === "error") {
-      throw result.error;
-    }
+    dataDir = createTestDatabase("api-keys");
     addUser({ id: userId, googleId: "google-1", createdAt: 1 });
   });
 
   afterEach(() => {
-    closeDb();
-    rmSync(dataDir, { recursive: true, force: true });
+    removeTestDatabase(dataDir);
   });
 
   test("cannot revoke another user's key", async () => {

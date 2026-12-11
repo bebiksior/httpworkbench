@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import type { InstanceInput } from "shared";
+import {
+  createTestDatabase,
+  removeTestDatabase,
+} from "../../test/testDatabase";
 import { instancePolicies } from "../../config";
-import { addInstance, addLog, closeDb, getDb, initDb } from "../../storage";
+import { addInstance, addLog, getDb } from "../../storage";
 import { instances, logs } from "../../storage/schema";
 import { subscribeToLogStream } from "./logStream";
 import { runInstanceMaintenance } from "./maintenance";
@@ -36,17 +37,12 @@ const remainingIds = () =>
 
 describe("instance maintenance", () => {
   beforeEach(() => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-maintenance-"));
-    const result = initDb({ dataDir, reset: true });
-    if (result.kind === "error") {
-      throw result.error;
-    }
+    dataDir = createTestDatabase("maintenance");
   });
 
   afterEach(() => {
     instancePolicies.reapUnusedAfterMs = originalReapUnusedAfterMs;
-    closeDb();
-    rmSync(dataDir, { recursive: true, force: true });
+    removeTestDatabase(dataDir);
   });
 
   test("removes expired instances and their logs", () => {

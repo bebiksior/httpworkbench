@@ -1,5 +1,9 @@
 import { mockFetch } from "../../test/mockFetch";
 import {
+  createTestDatabase,
+  removeTestDatabase,
+} from "../../test/testDatabase";
+import {
   afterAll,
   afterEach,
   beforeAll,
@@ -9,11 +13,8 @@ import {
   mock,
   test,
 } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { Elysia } from "elysia";
-import { addUser, closeDb, initDb } from "../../storage";
+import { addUser } from "../../storage";
 
 process.env.JWT_SECRET = "webhook-routes-test-secret";
 process.env.FRONTEND_URL ??= "http://localhost:5173";
@@ -35,17 +36,12 @@ describe("webhook routes", () => {
   });
 
   beforeEach(() => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-webhook-route-"));
-    const result = initDb({ dataDir, reset: true });
-    if (result.kind === "error") {
-      throw result.error;
-    }
+    dataDir = createTestDatabase("webhook-route");
     addUser({ id: "owner-1", googleId: "google-1", createdAt: 1 });
   });
 
   afterEach(() => {
-    closeDb();
-    rmSync(dataDir, { recursive: true, force: true });
+    removeTestDatabase(dataDir);
   });
 
   test("rate limits outbound webhook tests per user", async () => {

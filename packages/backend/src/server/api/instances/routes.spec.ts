@@ -1,16 +1,10 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { Elysia } from "elysia";
 import {
-  addUser,
-  addWebhook,
-  closeDb,
-  getDb,
-  getInstanceById,
-  initDb,
-} from "../../../storage";
+  createTestDatabase,
+  removeTestDatabase,
+} from "../../../test/testDatabase";
+import { addUser, addWebhook, getDb, getInstanceById } from "../../../storage";
 import { logs } from "../../../storage/schema";
 
 process.env.JWT_SECRET = "instance-routes-test-secret";
@@ -45,18 +39,13 @@ const call = async (
 
 describe("authenticated instance routes", () => {
   beforeEach(() => {
-    dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-route-"));
-    const result = initDb({ dataDir, reset: true });
-    if (result.kind === "error") {
-      throw result.error;
-    }
+    dataDir = createTestDatabase("route");
     addUser({ id: "owner-1", googleId: "google-1", createdAt: 1 });
     addUser({ id: "owner-2", googleId: "google-2", createdAt: 1 });
   });
 
   afterEach(() => {
-    closeDb();
-    rmSync(dataDir, { recursive: true, force: true });
+    removeTestDatabase(dataDir);
   });
 
   test("creates and updates a static-only instance", async () => {

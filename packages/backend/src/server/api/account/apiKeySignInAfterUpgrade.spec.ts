@@ -19,9 +19,8 @@ const { createApiKeySecret, hashApiKeySecret } =
 
 const app = new Elysia().use(oauthRoutes);
 
-// Migrations 0000-0007 and these five scopes are unchanged from origin/main.
-const MAIN_MIGRATION_COUNT = 8;
-const MAIN_SCOPES = [
+const MIGRATIONS_THROUGH_PASSWORD_AUTH = 8;
+const PRE_MAILBOX_SCOPES = [
   "instances:read",
   "instances:write",
   "instances:delete",
@@ -98,7 +97,7 @@ const storedScopes = (id: string) => {
   return row === null ? undefined : JSON.parse(row.scopesJson);
 };
 
-describe("API key sign-in after upgrading from origin/main", () => {
+describe("API key sign-in across the mailbox migration", () => {
   beforeEach(() => {
     dataDir = mkdtempSync(path.join(tmpdir(), "httpworkbench-upgrade-"));
   });
@@ -108,9 +107,9 @@ describe("API key sign-in after upgrading from origin/main", () => {
     rmSync(dataDir, { recursive: true, force: true });
   });
 
-  test("a key with every scope on main keeps dashboard sign-in", async () => {
-    const secrets = createDatabase(MAIN_MIGRATION_COUNT, [
-      { id: "full", scopes: MAIN_SCOPES },
+  test("a key with every pre-mailbox scope keeps dashboard sign-in", async () => {
+    const secrets = createDatabase(MIGRATIONS_THROUGH_PASSWORD_AUTH, [
+      { id: "full", scopes: PRE_MAILBOX_SCOPES },
     ]);
     expect(initDb({ dataDir }).kind).toBe("ok");
 
@@ -118,9 +117,11 @@ describe("API key sign-in after upgrading from origin/main", () => {
     expect(response.status).toBe(200);
   });
 
-  test("a key missing one of the main scopes gains nothing", async () => {
-    const narrow = MAIN_SCOPES.filter((scope) => scope !== "logs:stream");
-    const secrets = createDatabase(MAIN_MIGRATION_COUNT, [
+  test("a key missing one pre-mailbox scope gains nothing", async () => {
+    const narrow = PRE_MAILBOX_SCOPES.filter(
+      (scope) => scope !== "logs:stream",
+    );
+    const secrets = createDatabase(MIGRATIONS_THROUGH_PASSWORD_AUTH, [
       { id: "narrow", scopes: narrow },
     ]);
     expect(initDb({ dataDir }).kind).toBe("ok");
@@ -133,10 +134,10 @@ describe("API key sign-in after upgrading from origin/main", () => {
   test("databases that already have mailboxes keep five-scope keys narrow", () => {
     const migrationsThroughPhones = 14;
     createDatabase(migrationsThroughPhones, [
-      { id: "instances-and-logs", scopes: MAIN_SCOPES },
+      { id: "instances-and-logs", scopes: PRE_MAILBOX_SCOPES },
     ]);
     expect(initDb({ dataDir }).kind).toBe("ok");
 
-    expect(storedScopes("instances-and-logs")).toEqual(MAIN_SCOPES);
+    expect(storedScopes("instances-and-logs")).toEqual(PRE_MAILBOX_SCOPES);
   });
 });
