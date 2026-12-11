@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useClipboard, useTimestamp } from "@vueuse/core";
+import { useClipboard, useIntervalFn, useTimestamp } from "@vueuse/core";
 import Button from "primevue/button";
 import type { Phone, PhoneWake } from "shared";
 import { computed, toRefs } from "vue";
@@ -19,7 +19,7 @@ const emit = defineEmits<{
 }>();
 
 const { copy, copied } = useClipboard({ copiedDuring: 1200, legacy: true });
-const now = useTimestamp({ interval: 1_000 });
+const now = useTimestamp({ scheduler: (tick) => useIntervalFn(tick, 1_000) });
 const wakeWindow = computed(() =>
   wake.value === undefined
     ? undefined

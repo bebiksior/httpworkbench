@@ -4,31 +4,29 @@
   "type": "module",
   "private": true,
   "devDependencies": {
-    "@modelcontextprotocol/client": "^2.0.0",
-    "@types/bun": "latest",
+    "@modelcontextprotocol/client": "^2.5.0",
+    "@types/bun": "^1.4.5",
     "@types/dns-packet": "^5.6.5",
-    "drizzle-kit": "^0.31.10"
-  },
-  "peerDependencies": {
-    "typescript": "^5.9.3"
+    "drizzle-kit": "^0.31.11",
+    "typescript": "^7.0.2"
   },
   "scripts": {
     "dev": "bun --env-file=../../.env src/index.ts",
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "tsc --noEmit",
     "drizzle:generate": "drizzle-kit generate --config drizzle.config.ts",
     "user:password": "bun --env-file=../../.env scripts/user-password.ts"
   },
   "dependencies": {
-    "@elysiajs/openapi": "^1.4.15",
-    "@modelcontextprotocol/server": "^2.0.0",
+    "@elysiajs/openapi": "^1.4.17",
+    "@modelcontextprotocol/server": "^2.5.0",
     "arctic": "^3.7.0",
     "dns-packet": "^5.6.1",
-    "drizzle-orm": "^0.45.2",
-    "elysia": "^1.4.28",
-    "jose": "^6.2.3",
-    "postal-mime": "^4.2.0",
+    "drizzle-orm": "^0.45.4",
+    "elysia": "^1.4.32",
+    "jose": "^6.3.1",
+    "postal-mime": "^4.2.1",
     "shared": "workspace:*",
     "urlguard": "^1.0.0",
-    "zod": "^4.3.6"
+    "zod": "^4.6.7"
   }
 }

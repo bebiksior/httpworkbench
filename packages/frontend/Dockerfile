@@ -1,4 +1,4 @@
-FROM oven/bun:1.4.0 AS base
+FROM oven/bun:1.4.5 AS base
 WORKDIR /app
 
 FROM base AS deps
@@ -32,12 +32,10 @@ COPY . .
 WORKDIR /app/packages/frontend
 RUN bun run build:skipts
 
-# Caddy Builder Stage
 FROM caddy:builder-alpine AS caddy-builder
 RUN xcaddy build \
     --with github.com/caddy-dns/cloudflare
 
-# Final Stage
 FROM caddy:alpine
 COPY --from=caddy-builder /usr/bin/caddy /usr/bin/caddy
 COPY --from=build /app/packages/frontend/dist /srv/frontend

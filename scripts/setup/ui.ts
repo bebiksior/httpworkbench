@@ -10,6 +10,7 @@ import {
   select,
   spinner,
   text,
+  type CANCEL_SYMBOL,
   type TextOptions,
   type PasswordOptions,
   type ConfirmOptions,
@@ -28,7 +29,7 @@ export const cancelled = (message: string): never => {
   process.exit(0);
 };
 
-const unwrapPrompt = <T>(value: T | symbol): T => {
+const unwrapPrompt = <T>(value: T | typeof CANCEL_SYMBOL): T => {
   if (isCancel(value)) {
     return cancelled(
       "Setup paused. Re-run the wizard to continue from the same step.",

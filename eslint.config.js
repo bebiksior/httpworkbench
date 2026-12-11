@@ -4,12 +4,42 @@ import tsparser from "@typescript-eslint/parser";
 import pluginVue from "eslint-plugin-vue";
 import vueParser from "vue-eslint-parser";
 import globals from "globals";
-import prettier from "eslint-plugin-prettier";
 import prettierConfig from "eslint-config-prettier";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const tsconfigRootDir = dirname(fileURLToPath(import.meta.url));
+
+const plugins = { "@typescript-eslint": tseslint };
+const rules = {
+  "@typescript-eslint/no-unused-vars": [
+    "error",
+    {
+      argsIgnorePattern: "^_",
+      varsIgnorePattern: "^_",
+    },
+  ],
+  "@typescript-eslint/no-explicit-any": "error",
+  "@typescript-eslint/prefer-optional-chain": "error",
+  "@typescript-eslint/no-non-null-assertion": "error",
+  "@typescript-eslint/strict-boolean-expressions": "error",
+  "no-empty": "off",
+};
+
+const typescript = (files, project, globals) => ({
+  files: [files],
+  languageOptions: {
+    parser: tsparser,
+    parserOptions: { tsconfigRootDir, project },
+    globals,
+  },
+  plugins,
+  rules: { ...tseslint.configs.recommended.rules, ...rules },
+});
+
+const bunGlobals = { ...globals.node, Bun: "readonly" };
+const browserGlobals = { ...globals.browser, ...globals.es2021 };
+const frontendProject = "./packages/frontend/tsconfig.app.json";
 
 export default [
   {
@@ -25,149 +55,18 @@ export default [
   },
   js.configs.recommended,
   prettierConfig,
-  {
-    files: ["packages/backend/**/*.ts"],
-    languageOptions: {
-      parser: tsparser,
-      parserOptions: {
-        ecmaVersion: "latest",
-        sourceType: "module",
-        tsconfigRootDir,
-        project: "./packages/backend/tsconfig.json",
-      },
-      globals: {
-        ...globals.node,
-        Bun: "readonly",
-      },
-    },
-    plugins: {
-      "@typescript-eslint": tseslint,
-      prettier: prettier,
-    },
-    rules: {
-      ...tseslint.configs.recommended.rules,
-      "@typescript-eslint/no-unused-vars": [
-        "error",
-        {
-          argsIgnorePattern: "^_",
-          varsIgnorePattern: "^_",
-        },
-      ],
-      "@typescript-eslint/no-explicit-any": "error",
-      "@typescript-eslint/prefer-optional-chain": "error",
-      "@typescript-eslint/no-non-null-assertion": "error",
-      "@typescript-eslint/strict-boolean-expressions": "error",
-      "no-empty": "off",
-      "prettier/prettier": "error",
-    },
-  },
-  {
-    files: ["scripts/**/*.ts"],
-    languageOptions: {
-      parser: tsparser,
-      parserOptions: {
-        ecmaVersion: "latest",
-        sourceType: "module",
-        tsconfigRootDir,
-        project: "./scripts/tsconfig.json",
-      },
-      globals: {
-        ...globals.node,
-        Bun: "readonly",
-      },
-    },
-    plugins: {
-      "@typescript-eslint": tseslint,
-      prettier: prettier,
-    },
-    rules: {
-      ...tseslint.configs.recommended.rules,
-      "@typescript-eslint/no-unused-vars": [
-        "error",
-        {
-          argsIgnorePattern: "^_",
-          varsIgnorePattern: "^_",
-        },
-      ],
-      "@typescript-eslint/no-explicit-any": "error",
-      "@typescript-eslint/prefer-optional-chain": "error",
-      "@typescript-eslint/no-non-null-assertion": "error",
-      "@typescript-eslint/strict-boolean-expressions": "error",
-      "no-empty": "off",
-      "prettier/prettier": "error",
-    },
-  },
-  {
-    files: ["packages/shared/**/*.ts"],
-    languageOptions: {
-      parser: tsparser,
-      parserOptions: {
-        ecmaVersion: "latest",
-        sourceType: "module",
-        tsconfigRootDir,
-        project: "./packages/shared/tsconfig.json",
-      },
-      globals: {
-        ...globals.es2021,
-      },
-    },
-    plugins: {
-      "@typescript-eslint": tseslint,
-      prettier: prettier,
-    },
-    rules: {
-      ...tseslint.configs.recommended.rules,
-      "@typescript-eslint/no-unused-vars": [
-        "error",
-        {
-          argsIgnorePattern: "^_",
-          varsIgnorePattern: "^_",
-        },
-      ],
-      "@typescript-eslint/no-explicit-any": "error",
-      "@typescript-eslint/prefer-optional-chain": "error",
-      "@typescript-eslint/no-non-null-assertion": "error",
-      "@typescript-eslint/strict-boolean-expressions": "error",
-      "no-empty": "off",
-      "prettier/prettier": "error",
-    },
-  },
-  {
-    files: ["packages/frontend/**/*.ts"],
-    languageOptions: {
-      parser: tsparser,
-      parserOptions: {
-        ecmaVersion: "latest",
-        sourceType: "module",
-        tsconfigRootDir,
-        project: "./packages/frontend/tsconfig.app.json",
-      },
-      globals: {
-        ...globals.browser,
-        ...globals.es2021,
-      },
-    },
-    plugins: {
-      "@typescript-eslint": tseslint,
-      prettier: prettier,
-    },
-    rules: {
-      ...tseslint.configs.recommended.rules,
-      "@typescript-eslint/no-unused-vars": [
-        "error",
-        {
-          argsIgnorePattern: "^_",
-          varsIgnorePattern: "^_",
-        },
-      ],
-      "@typescript-eslint/no-explicit-any": "error",
-      "@typescript-eslint/prefer-optional-chain": "error",
-      "@typescript-eslint/no-non-null-assertion": "error",
-      "@typescript-eslint/strict-boolean-expressions": "error",
-      "no-empty": "off",
-      "prettier/prettier": "error",
-    },
-  },
+  typescript(
+    "packages/backend/**/*.ts",
+    "./packages/backend/tsconfig.json",
+    bunGlobals,
+  ),
+  typescript("scripts/**/*.ts", "./scripts/tsconfig.json", bunGlobals),
+  typescript(
+    "packages/shared/**/*.ts",
+    "./packages/shared/tsconfig.json",
+    globals.es2021,
+  ),
+  typescript("packages/frontend/**/*.ts", frontendProject, browserGlobals),
   ...pluginVue.configs["flat/recommended"],
   {
     files: ["**/*.vue"],
@@ -179,17 +78,11 @@ export default [
         parser: tsparser,
         extraFileExtensions: [".vue"],
         tsconfigRootDir,
-        project: "./packages/frontend/tsconfig.app.json",
+        project: frontendProject,
       },
-      globals: {
-        ...globals.browser,
-        ...globals.es2021,
-      },
+      globals: browserGlobals,
     },
-    plugins: {
-      "@typescript-eslint": tseslint,
-      prettier: prettier,
-    },
+    plugins,
     rules: {
       "vue/multi-word-component-names": "off",
       "vue/require-default-prop": "off",
@@ -201,20 +94,9 @@ export default [
       "vue/html-self-closing": "off",
       "vue/v-on-event-hyphenation": "off",
       "vue/html-closing-bracket-newline": "off",
-      "@typescript-eslint/no-unused-vars": [
-        "error",
-        {
-          argsIgnorePattern: "^_",
-          varsIgnorePattern: "^_",
-        },
-      ],
-      "@typescript-eslint/no-explicit-any": "error",
-      "@typescript-eslint/prefer-optional-chain": "error",
-      "@typescript-eslint/no-non-null-assertion": "error",
-      "@typescript-eslint/strict-boolean-expressions": "error",
+      ...rules,
       "no-unused-vars": "off",
       "no-undef": "off",
-      "prettier/prettier": "error",
     },
   },
 ];

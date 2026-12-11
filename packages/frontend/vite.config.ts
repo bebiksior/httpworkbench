@@ -5,7 +5,10 @@ import vue from "@vitejs/plugin-vue";
 import { defineConfig, loadEnv, type PluginOption } from "vite";
 
 const rootPackageJson = JSON.parse(
-  fs.readFileSync(path.resolve(__dirname, "../../package.json"), "utf-8"),
+  fs.readFileSync(
+    path.resolve(import.meta.dirname, "../../package.json"),
+    "utf-8",
+  ),
 );
 
 const updateFontDisplay = (): PluginOption => ({
@@ -28,7 +31,7 @@ const updateFontDisplay = (): PluginOption => ({
 });
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, path.resolve(__dirname, "../.."), "");
+  const env = loadEnv(mode, path.resolve(import.meta.dirname, "../.."), "");
   const readBuildEnv = (key: string, fallback = "") =>
     process.env[key] ?? env[key] ?? fallback;
 
@@ -39,7 +42,7 @@ export default defineConfig(({ mode }) => {
     plugins: [vue(), tailwindcss(), updateFontDisplay()],
     resolve: {
       alias: {
-        "@": path.resolve(__dirname, "src"),
+        "@": path.resolve(import.meta.dirname, "src"),
       },
       dedupe: [
         "vue",

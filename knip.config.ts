@@ -3,8 +3,7 @@ import type { KnipConfig } from "knip";
 const config: KnipConfig = {
   workspaces: {
     "packages/frontend": {
-      entry: ["index.html"],
-      project: ["src/**/*.{ts,vue}"],
+      project: ["src/**/*.{ts,vue,css}"],
     },
     "packages/backend": {
       project: ["src/**/*.ts"],
@@ -16,7 +15,6 @@ const config: KnipConfig = {
   vue: {
     enabled: true,
   },
-  ignoreDependencies: ["tailwindcss", "tailwindcss-primeui"],
 };
 
 export default config;

@@ -1,4 +1,4 @@
-FROM oven/bun:1.4.0 AS base
+FROM oven/bun:1.4.5 AS base
 WORKDIR /app
 
 FROM base AS install
@@ -11,6 +11,7 @@ RUN bun install --frozen-lockfile
 FROM base AS release
 COPY --from=install /app /app
 
+COPY tsconfig.base.json ./
 COPY packages/backend packages/backend
 COPY packages/shared packages/shared
 
