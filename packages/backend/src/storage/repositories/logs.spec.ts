@@ -1,7 +1,7 @@
 import { mockFetch } from "../../test/mockFetch";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { count, eq } from "drizzle-orm";
-import type { Instance, Log, Webhook } from "shared";
+import type { Instance, InstanceModeration, Log, Webhook } from "shared";
 import { abusePolicy, instanceRemoval } from "../../config/abuse";
 import {
   createTestDatabase,
@@ -20,7 +20,6 @@ import {
   addLog,
   clearLogsForInstance,
   flushPendingWebhookNotifications,
-  getLogsForInstance,
   getLogsForInstancePage,
   getRecentLogsForInstance,
   getRecentLogsForInstancePage,
@@ -30,10 +29,10 @@ import {
   addInstance,
   countActiveInstancesByOwner,
   deleteInstance,
+  getActiveWebhookIdsForInstance,
   getInstanceAccessMetadata,
   getInstanceById,
   getServableInstanceById,
-  getWebhookIdsForInstance,
   hasActiveInstance,
 } from "./instances";
 import { removeExpiredInstances } from "./instanceExpiry";
@@ -81,18 +80,7 @@ const seedStorage = (
     instances: Instance[];
     logs: Log[];
     webhooks: Webhook[];
-    instanceModerations: Array<{
-      instanceId: string;
-      window5mStartMs: number;
-      requestsInWindow5m: number;
-      strikeCommittedForWindow: boolean;
-      strikeTimestampsMs: number[];
-      discordMutedUntilMs?: number;
-      window15mStartMs: number;
-      requestsInWindow15m: number;
-      lastMinuteBucketStartMs: number;
-      requestsInCurrentMinute: number;
-    }>;
+    instanceModerations: InstanceModeration[];
   }>,
 ) => {
   for (const webhook of overrides?.webhooks ?? []) {
@@ -111,6 +99,9 @@ const seedStorage = (
       .run();
   }
 };
+
+const getLogsForInstance = (instanceId: string) =>
+  getRecentLogsForInstance(instanceId, 100);
 
 const getModerationForInstance = (instanceId: string) => {
   const row = getDb()
@@ -169,7 +160,10 @@ describe("addLog", () => {
     expect(getLogsForInstance("inst-1")).toEqual([log]);
   });
 
-  const seedNoisyInstance = (instance: Instance) =>
+  const seedNoisyInstance = (
+    instance: Instance,
+    overrides?: Partial<InstanceModeration>,
+  ) =>
     seedStorage({
       instances: [instance],
       instanceModerations: [
@@ -183,9 +177,36 @@ describe("addLog", () => {
           requestsInWindow15m: abusePolicy.immediateTombstoneRequests5m - 1,
           lastMinuteBucketStartMs: 1_000,
           requestsInCurrentMinute: 0,
+          ...overrides,
         },
       ],
     });
+
+  test("counts one strike per window and expires strikes and mutes independently", () => {
+    const now = 1_000;
+    const cutoff = now - abusePolicy.strikeTimestampsMaxAgeMs;
+    seedNoisyInstance(createInstance(), {
+      requestsInWindow5m: abusePolicy.strikeRequestThreshold5m - 1,
+      requestsInCurrentMinute: abusePolicy.discordMuteThresholdPerMinute - 1,
+      strikeTimestampsMs: [cutoff - 1, cutoff],
+    });
+
+    addLog(createLog({ timestamp: now }));
+    addLog(createLog({ timestamp: now }));
+    expect(getModerationForInstance("inst-1")).toMatchObject({
+      strikeTimestampsMs: [cutoff, now],
+      strikeCommittedForWindow: true,
+      discordMutedUntilMs: now + abusePolicy.discordMuteDurationMs,
+    });
+
+    addLog(createLog({ timestamp: now + abusePolicy.window5mMs }));
+    expect(getModerationForInstance("inst-1")).toMatchObject({
+      requestsInWindow5m: 1,
+      strikeTimestampsMs: [now],
+      strikeCommittedForWindow: false,
+      discordMutedUntilMs: undefined,
+    });
+  });
 
   test("keeps noisy instances while removal is disabled", () => {
     instanceRemoval.enabled = false;
@@ -600,6 +621,8 @@ describe("addLog", () => {
     expect(hasActiveInstance("inst-1")).toBe(true);
     expect(hasActiveInstance("expired")).toBe(false);
     expect(getServableInstanceById("expired")).toBeUndefined();
-    expect(getWebhookIdsForInstance("inst-1")).toEqual(["webhook-logs-test"]);
+    expect(getActiveWebhookIdsForInstance("inst-1")).toEqual([
+      "webhook-logs-test",
+    ]);
   });
 });

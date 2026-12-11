@@ -1,5 +1,4 @@
 import type { UserNotice } from "shared";
-import { UserNoticeSchema } from "shared";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { getDb } from "../db";
 import { toDomainUserNotice } from "../records";
@@ -14,37 +13,20 @@ export function getPendingNoticesForUser(userId: string): UserNotice[] {
     )
     .orderBy(asc(userNotices.createdAt), asc(userNotices.id))
     .all()
-    .map((row) => toDomainUserNotice(row));
+    .map(toDomainUserNotice);
 }
 
 export function acknowledgeUserNotice(
   noticeId: string,
   userId: string,
 ): UserNotice | undefined {
-  const currentRow = getDb()
-    .select()
-    .from(userNotices)
-    .where(and(eq(userNotices.id, noticeId), eq(userNotices.userId, userId)))
-    .get();
-
-  if (currentRow === undefined) {
-    return undefined;
-  }
-
-  const current = toDomainUserNotice(currentRow);
-  const updated: UserNotice = {
-    ...current,
-    acknowledgedAt: Date.now(),
-  };
-  UserNoticeSchema.parse(updated);
-
-  getDb()
+  const row = getDb()
     .update(userNotices)
-    .set({ acknowledgedAt: updated.acknowledgedAt ?? null })
+    .set({ acknowledgedAt: Date.now() })
     .where(and(eq(userNotices.id, noticeId), eq(userNotices.userId, userId)))
-    .run();
-
-  return updated;
+    .returning()
+    .get();
+  return row === undefined ? undefined : toDomainUserNotice(row);
 }
 
 export function acknowledgeUserNotices(userId: string, ids?: string[]): number {

@@ -1,5 +1,4 @@
-import type { Log, LogType } from "shared";
-import { LogSchema } from "shared";
+import { LogSchema, type Log, type LogType } from "shared";
 import { and, asc, desc, eq, gt, gte, lt, sql } from "drizzle-orm";
 import { getDb, preparedStatement, type DbTransaction } from "../db";
 import {
@@ -32,11 +31,7 @@ const notifyWebhooks = (log: Log, now: number): void => {
   }
 };
 
-const toLog = ({
-  route,
-  seq: _seq,
-  ...log
-}: Omit<Log, "route"> & { route: string | null; seq?: number }): Log =>
+const toLog = ({ route, seq: _seq, ...log }: typeof logs.$inferSelect): Log =>
   route === null ? log : { ...log, route };
 
 export type AddLogOutcome = { log: Log; tombstoned: boolean };
@@ -140,26 +135,6 @@ export async function flushPendingWebhookNotifications(): Promise<void> {
   await flushDiscordNotificationQueue();
 }
 
-const logColumns = {
-  id: logs.id,
-  instanceId: logs.instanceId,
-  type: logs.type,
-  timestamp: logs.timestamp,
-  address: logs.address,
-  raw: logs.raw,
-  route: logs.route,
-};
-
-export function getLogsForInstance(instanceId: string): Log[] {
-  return getDb()
-    .select(logColumns)
-    .from(logs)
-    .where(eq(logs.instanceId, instanceId))
-    .orderBy(asc(logs.seq))
-    .all()
-    .map(toLog);
-}
-
 export function getRecentLogsForInstance(
   instanceId: string,
   limit: number,
@@ -190,7 +165,7 @@ export function getRecentLogsForInstancePage(
     filters.push(eq(logs.type, input.type));
   }
   const rows = getDb()
-    .select({ seq: logs.seq, ...logColumns })
+    .select()
     .from(logs)
     .where(and(...filters))
     .orderBy(desc(logs.seq))
@@ -239,7 +214,7 @@ export function getLogsForInstancePage(input: GetLogsPageInput): LogsPage {
   }
 
   const rows = getDb()
-    .select({ seq: logs.seq, ...logColumns })
+    .select()
     .from(logs)
     .where(and(...filters))
     .orderBy(asc(logs.seq))

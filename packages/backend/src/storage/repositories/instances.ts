@@ -1,10 +1,10 @@
 import {
   GUEST_OWNER_ID,
+  InstanceSchema,
   type Instance,
   type InstanceInput,
   type InstanceRoute,
 } from "shared";
-import { InstanceSchema } from "shared";
 import {
   and,
   asc,
@@ -260,10 +260,6 @@ export function getInstanceAccessMetadata(
   id: string,
 ): InstanceAccessMetadata | undefined {
   return instanceAccessMetadataStatement().get({ id, now: Date.now() });
-}
-
-export function getWebhookIdsForInstance(instanceId: string): string[] {
-  return readWebhookIds(getDb(), instanceId);
 }
 
 const activeWebhookIdsStatement = preparedStatement((db) =>

@@ -73,30 +73,18 @@ export const broadcastLog = (log: Log) => {
   const payload = JSON.stringify(log);
   const payloadBytes = Buffer.byteLength(payload);
   for (const socket of sockets) {
-    if (socket.readyState === 1) {
-      let bufferedBytes = 0;
-      try {
-        bufferedBytes = socket.getBufferedAmount?.() ?? 0;
-      } catch {
-        closeSocket(socket, 1013, "Log stream client is too slow");
-        sockets.delete(socket);
-        continue;
-      }
-
-      if (payloadBytes + bufferedBytes > maxSocketBufferedBytes) {
-        closeSocket(socket, 1013, "Log stream client is too slow");
-        sockets.delete(socket);
-        continue;
-      }
-
-      try {
-        socket.send(payload);
-      } catch {
-        closeSocket(socket, 1013, "Log stream client is too slow");
-        sockets.delete(socket);
-      }
+    if (socket.readyState !== 1) {
+      sockets.delete(socket);
       continue;
     }
+    try {
+      const bufferedBytes = socket.getBufferedAmount?.() ?? 0;
+      if (payloadBytes + bufferedBytes <= maxSocketBufferedBytes) {
+        socket.send(payload);
+        continue;
+      }
+    } catch {}
+    closeSocket(socket, 1013, "Log stream client is too slow");
     sockets.delete(socket);
   }
   if (sockets.size === 0) {

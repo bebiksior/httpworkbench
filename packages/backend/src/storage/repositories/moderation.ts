@@ -1,9 +1,5 @@
-import {
-  GUEST_OWNER_ID,
-  type InstanceModeration,
-  UserNoticeSchema,
-} from "shared";
-import { eq, sql } from "drizzle-orm";
+import { GUEST_OWNER_ID, type InstanceModeration } from "shared";
+import { and, eq, sql } from "drizzle-orm";
 import { abusePolicy, instanceRemoval } from "../../config/abuse";
 import { preparedStatement, type DbTransaction } from "../db";
 import {
@@ -12,6 +8,7 @@ import {
   toUserNoticeRow,
 } from "../records";
 import { instanceModerations, instances, userNotices } from "../schema";
+import { activeInstanceCondition } from "./instances";
 
 const pruneStrikeTimestamps = (timestamps: number[], now: number) => {
   const cutoff = now - abusePolicy.strikeTimestampsMaxAgeMs;
@@ -82,16 +79,20 @@ const upsertModerationStatement = preparedStatement((db) =>
     .prepare(),
 );
 
-const instanceStateStatement = preparedStatement((db) =>
+const activeInstanceStateStatement = preparedStatement((db) =>
   db
     .select({
       ownerId: instances.ownerId,
-      expiresAt: instances.expiresAt,
       label: instances.label,
       isLocked: instances.isLocked,
     })
     .from(instances)
-    .where(eq(instances.id, sql.placeholder("instanceId")))
+    .where(
+      and(
+        eq(instances.id, sql.placeholder("instanceId")),
+        activeInstanceCondition(sql.placeholder("now")),
+      ),
+    )
     .prepare(),
 );
 
@@ -102,119 +103,73 @@ const getModerationByInstanceId = (
   return row === undefined ? undefined : toDomainModeration(row);
 };
 
-const getActiveInstanceState = (instanceId: string, now: number) => {
-  const row = instanceStateStatement().get({ instanceId });
-
-  if (row === undefined) {
-    return undefined;
-  }
-
-  if (row.expiresAt !== null && row.expiresAt <= now) {
-    return undefined;
-  }
-
-  return row;
-};
-
 export const recordRequestAndMaybeTombstoneInTransaction = (
   tx: DbTransaction,
   instanceId: string,
   now: number,
 ): "counted" | "tombstoned" | "inactive" => {
-  const instance = getActiveInstanceState(instanceId, now);
+  const instance = activeInstanceStateStatement().get({ instanceId, now });
   if (instance === undefined) {
     deleteModerationStatement().run({ instanceId });
     return "inactive";
   }
 
-  let moderation =
+  const moderation =
     getModerationByInstanceId(instanceId) ?? defaultModeration(instanceId, now);
 
   if (now >= moderation.lastMinuteBucketStartMs + abusePolicy.minuteBucketMs) {
-    moderation = {
-      ...moderation,
-      lastMinuteBucketStartMs: now,
-      requestsInCurrentMinute: 0,
-    };
+    moderation.lastMinuteBucketStartMs = now;
+    moderation.requestsInCurrentMinute = 0;
   }
 
   if (now >= moderation.window5mStartMs + abusePolicy.window5mMs) {
-    moderation = {
-      ...moderation,
-      window5mStartMs: now,
-      requestsInWindow5m: 0,
-      strikeCommittedForWindow: false,
-    };
+    moderation.window5mStartMs = now;
+    moderation.requestsInWindow5m = 0;
+    moderation.strikeCommittedForWindow = false;
   }
 
   if (now >= moderation.window15mStartMs + abusePolicy.window15mMs) {
-    moderation = {
-      ...moderation,
-      window15mStartMs: now,
-      requestsInWindow15m: 0,
-    };
+    moderation.window15mStartMs = now;
+    moderation.requestsInWindow15m = 0;
   }
 
-  moderation = {
-    ...moderation,
-    requestsInCurrentMinute: moderation.requestsInCurrentMinute + 1,
-    requestsInWindow5m: moderation.requestsInWindow5m + 1,
-    requestsInWindow15m: moderation.requestsInWindow15m + 1,
-  };
+  moderation.requestsInCurrentMinute += 1;
+  moderation.requestsInWindow5m += 1;
+  moderation.requestsInWindow15m += 1;
 
   if (
     moderation.requestsInCurrentMinute >=
     abusePolicy.discordMuteThresholdPerMinute
   ) {
-    moderation = {
-      ...moderation,
-      discordMutedUntilMs: now + abusePolicy.discordMuteDurationMs,
-    };
-  }
-
-  if (
+    moderation.discordMutedUntilMs = now + abusePolicy.discordMuteDurationMs;
+  } else if (
     moderation.discordMutedUntilMs !== undefined &&
     now >= moderation.discordMutedUntilMs
   ) {
-    const { discordMutedUntilMs: _, ...rest } = moderation;
-    moderation = rest;
+    moderation.discordMutedUntilMs = undefined;
   }
 
-  let shouldTombstone = false;
-  if (
-    moderation.requestsInWindow5m >= abusePolicy.immediateTombstoneRequests5m
-  ) {
-    shouldTombstone = true;
-  }
-  if (
-    moderation.requestsInWindow15m >= abusePolicy.immediateTombstoneRequests15m
-  ) {
-    shouldTombstone = true;
-  }
-
+  moderation.strikeTimestampsMs = pruneStrikeTimestamps(
+    moderation.strikeTimestampsMs,
+    now,
+  );
   if (
     moderation.requestsInWindow5m >= abusePolicy.strikeRequestThreshold5m &&
     !moderation.strikeCommittedForWindow
   ) {
-    moderation = {
-      ...moderation,
-      strikeCommittedForWindow: true,
-      strikeTimestampsMs: pruneStrikeTimestamps(
-        [...moderation.strikeTimestampsMs, now],
-        now,
-      ),
-    };
+    moderation.strikeCommittedForWindow = true;
+    moderation.strikeTimestampsMs.push(now);
   }
 
-  const strikes = pruneStrikeTimestamps(moderation.strikeTimestampsMs, now);
-  moderation = { ...moderation, strikeTimestampsMs: strikes };
-  if (strikes.length >= abusePolicy.strikesForTombstone) {
-    shouldTombstone = true;
-  }
+  const shouldTombstone =
+    moderation.requestsInWindow5m >= abusePolicy.immediateTombstoneRequests5m ||
+    moderation.requestsInWindow15m >=
+      abusePolicy.immediateTombstoneRequests15m ||
+    moderation.strikeTimestampsMs.length >= abusePolicy.strikesForTombstone;
 
   if (shouldTombstone && instanceRemoval.enabled && !instance.isLocked) {
     if (instance.ownerId !== GUEST_OWNER_ID) {
-      const notice = UserNoticeSchema.parse({
+      const notice = toUserNoticeRow({
         id: crypto.randomUUID(),
         userId: instance.ownerId,
         kind: "instance_removed_noise",
@@ -223,7 +178,7 @@ export const recordRequestAndMaybeTombstoneInTransaction = (
         requestsInWindow15m: moderation.requestsInWindow15m,
         createdAt: now,
       });
-      tx.insert(userNotices).values(toUserNoticeRow(notice)).run();
+      tx.insert(userNotices).values(notice).run();
     }
 
     tx.delete(instances).where(eq(instances.id, instanceId)).run();
